@@ -1,0 +1,79 @@
+import mongoose from "mongoose";
+
+// ==========================================
+// DRIP CAMPAIGN
+// A sequence of messages sent to each enrolled contact over time.
+// Each contact's progress lives in DripEnrollment.
+// ==========================================
+
+const DripStepSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    type: { type: String, enum: ["template", "text"], default: "template" },
+
+    // Wait before this step (step 1: after the campaign starts; later steps: after the previous step)
+    delayValue: { type: Number, default: 0 },
+    delayUnit: { type: String, enum: ["minutes", "hours", "days"], default: "days" },
+    sendTime: { type: String, default: "" }, // "HH:mm" (India time), only used with "days"
+
+    // Template step
+    templateName: { type: String, default: "" },
+    templateCategory: { type: String, default: "MARKETING" },
+    languageCode: { type: String, default: "en" },
+    headerFormat: { type: String, default: "" }, // IMAGE | VIDEO | DOCUMENT | TEXT | ""
+    mediaUrl: { type: String, default: "" },
+    variables: { type: [String], default: [] }, // supports {{name}} and {{phone}}
+    bodyText: { type: String, default: "" }, // template body, for chat history
+    buttons: { type: [String], default: [] }, // template button texts, for the "Filter by button reply" report
+
+    // Free-text step (only delivered inside the 24h customer-service window)
+    text: { type: String, default: "" },
+
+    // Stats
+    sentCount: { type: Number, default: 0 },
+    failedCount: { type: Number, default: 0 },
+    skippedCount: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+const DripCampaignSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  tenantId: { type: String, default: null, index: true },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+
+  name: { type: String, required: true, trim: true },
+  senderPhoneId: { type: String, required: true }, // whatsappPhoneNumberId
+  senderName: { type: String, default: "" },
+
+  status: {
+    type: String,
+    enum: ["draft", "active", "paused", "stopped", "completed"],
+    default: "draft",
+    index: true,
+  },
+
+  steps: { type: [DripStepSchema], default: [] },
+
+  // Audience (for reference)
+  includeTags: { type: [String], default: [] },
+  excludeTags: { type: [String], default: [] },
+  uploadedFileName: { type: String, default: "" },
+  fieldNames: { type: [String], default: [] }, // sheet columns stored per contact
+
+  totalContacts: { type: Number, default: 0 },
+  optedOutCount: { type: Number, default: 0 },
+
+  sheetUrl: { type: String, default: "" }, // tab in the user's combined "All Reports" Google Sheet
+  standaloneSheetUrl: { type: String, default: "" }, // separate Google Sheet for this campaign
+
+  startAt: { type: Date, default: Date.now },
+  lastError: { type: String, default: "" },
+  completedAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now },
+});
+
+// Always rebuild from this schema: reusing a model cached by an older version
+// of this file (dev hot reload) would reject new fields/statuses like "draft".
+if (mongoose.models.DripCampaign) mongoose.deleteModel("DripCampaign");
+export default mongoose.model("DripCampaign", DripCampaignSchema);

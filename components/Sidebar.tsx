@@ -43,7 +43,11 @@ import {
   // ✅ NEW UNIQUE ICONS ADDED BELOW
   SlidersHorizontal, 
   FilePlus2,        
-  ListTree,         
+  ListTree,
+  Droplets,
+  CirclePlus,
+  ListOrdered,
+  ChartPie,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 
@@ -84,6 +88,15 @@ const categories: NavCategory[] = [
       { name: "Create Campaign", icon: PlusCircle, href: "/campaigns/create" },
       { name: "Campaign Lists", icon: ListChecks, href: "/campaigns/list" },
       { name: "Reports & Analytics", icon: BarChart3, href: "/campaigns/reports" },
+    ],
+  },
+  {
+    title: "Drip Campaigns",
+    icon: Droplets,
+    items: [
+      { name: "Create Drip Campaign", icon: CirclePlus, href: "/drip-campaigns/create" },
+      { name: "Drip Campaign List", icon: ListOrdered, href: "/drip-campaigns" },
+      { name: "Drip Reports", icon: ChartPie, href: "/drip-campaigns/reports" },
     ],
   },
   {

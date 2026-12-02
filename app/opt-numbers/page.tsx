@@ -7,7 +7,7 @@ import { useSession } from "next-auth/react";
 import {
   Plus, Trash2, Loader2, PhoneCall, Download, User,
   Gauge, AlertTriangle, Infinity as InfinityIcon, X, Check,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, Search,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import * as XLSX from "xlsx"; // ✅ Import XLSX for Excel download
@@ -45,6 +45,7 @@ export default function OptNumbersPage() {
   const [adding, setAdding] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
+  const [searchQuery, setSearchQuery] = useState("");
   const [optLimit, setOptLimit] = useState<LimitInfo | null>(null);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
@@ -206,10 +207,22 @@ export default function OptNumbersPage() {
     );
   }
 
-  const totalPages = Math.ceil(numbers.length / ITEMS_PER_PAGE);
-  const indexOfLastNumber = currentPage * ITEMS_PER_PAGE;
+  // Search by number (ignores +, spaces, dashes) or by name
+  const query = searchQuery.trim().toLowerCase();
+  const queryDigits = query.replace(/\D/g, "");
+  const filteredNumbers = query
+    ? numbers.filter((n) => {
+        const digits = String(n.phoneNumber || "").replace(/\D/g, "");
+        if (queryDigits && digits.includes(queryDigits)) return true;
+        return String(n.name || "").toLowerCase().includes(query);
+      })
+    : numbers;
+
+  const totalPages = Math.ceil(filteredNumbers.length / ITEMS_PER_PAGE);
+  const safePage = Math.min(currentPage, Math.max(totalPages, 1));
+  const indexOfLastNumber = safePage * ITEMS_PER_PAGE;
   const indexOfFirstNumber = indexOfLastNumber - ITEMS_PER_PAGE;
-  const currentNumbers = numbers.slice(indexOfFirstNumber, indexOfLastNumber);
+  const currentNumbers = filteredNumbers.slice(indexOfFirstNumber, indexOfLastNumber);
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
@@ -453,7 +466,45 @@ export default function OptNumbersPage() {
               </div>
             </div>
 
-            {numbers.length === 0 ? (
+            {/* Search */}
+            {numbers.length > 0 && (
+              <div className="px-5 sm:px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="relative flex-1">
+                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                    placeholder="Search by number or name…"
+                    className="w-full pl-9 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400 focus:bg-white transition-all"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={() => { setSearchQuery(""); setCurrentPage(1); }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-md"
+                      title="Clear search"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                {query && (
+                  <span className="text-xs font-semibold text-slate-500 shrink-0">
+                    {filteredNumbers.length} of {numbers.length} match
+                  </span>
+                )}
+              </div>
+            )}
+
+            {numbers.length > 0 && filteredNumbers.length === 0 ? (
+              <div className="p-10 text-center">
+                <div className="w-14 h-14 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-300 mb-3 border border-slate-100 mx-auto">
+                  <Search size={24} />
+                </div>
+                <p className="font-bold text-slate-700">No matching numbers</p>
+                <p className="text-xs text-slate-400 mt-1">Nothing matches &quot;{searchQuery}&quot;. Try fewer digits.</p>
+              </div>
+            ) : numbers.length === 0 ? (
               <div className="p-10 text-center">
                 <div className="w-16 h-16 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-300 mb-4 border border-slate-100 mx-auto">
                   <PhoneCall size={28} />
@@ -536,8 +587,8 @@ export default function OptNumbersPage() {
                 {totalPages > 1 && (
                   <div className="flex items-center justify-center gap-2 px-5 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex-wrap">
                     <button
-                      onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                      disabled={currentPage === 1}
+                      onClick={() => setCurrentPage(Math.max(safePage - 1, 1))}
+                      disabled={safePage === 1}
                       className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       <ChevronLeft size={14} />
@@ -545,7 +596,7 @@ export default function OptNumbersPage() {
                     </button>
                     
                     <div className="flex items-center gap-1.5">
-                      {getPaginationPages(currentPage, totalPages).map((page, index) => {
+                      {getPaginationPages(safePage, totalPages).map((page, index) => {
                         if (page === '...') {
                           return (
                             <span key={`ellipsis-${index}`} className="text-slate-400 text-xs font-bold px-1 select-none">
@@ -559,7 +610,7 @@ export default function OptNumbersPage() {
                             key={page}
                             onClick={() => setCurrentPage(page as number)}
                             className={`w-7 h-7 flex items-center justify-center rounded-lg text-[11px] font-bold transition-all ${
-                              currentPage === page
+                              safePage === page
                                 ? "bg-cyan-500 text-white shadow-md scale-105"
                                 : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
                             }`}
@@ -571,8 +622,8 @@ export default function OptNumbersPage() {
                     </div>
 
                     <button
-                      onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-                      disabled={currentPage === totalPages}
+                      onClick={() => setCurrentPage(Math.min(safePage + 1, totalPages))}
+                      disabled={safePage === totalPages}
                       className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       Next

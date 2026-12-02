@@ -11,12 +11,28 @@ import Workflow from '../models/Workflow';
 import { Job, Cache } from '../lib/queue';
 import mongoose from 'mongoose';
 import { getMinPrice } from '../lib/billing';
+import { processDueDripEnrollments } from '../lib/drip';
 
 connectDB().then(async () => {
   console.log('✅ Utility Worker connected to MongoDB');
   startUtilityWorker();
   startScheduledCampaignsChecker();
+  startDripCampaignsWorker();
 });
+
+// Sends due drip-campaign steps every 30s (see lib/drip.ts).
+async function startDripCampaignsWorker() {
+  console.log("🚀 Worker started for: Drip Campaigns (Interval: 30s)");
+  while (true) {
+    try {
+      const handled = await processDueDripEnrollments();
+      if (handled > 0) console.log(`💧 Drip: processed ${handled} step(s)`);
+    } catch (err: any) {
+      console.error('Drip worker error:', err?.message || err);
+    }
+    await new Promise(r => setTimeout(r, 30000));
+  }
+}
 
 async function startUtilityWorker() {
   console.log('🚀 Worker started for queue: utility-processing');
