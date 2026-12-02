@@ -60,6 +60,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
 } from "lucide-react";
 
 import { useSession } from "next-auth/react";
@@ -1638,11 +1639,13 @@ function WorkflowCard({
   onEdit,
   onDelete,
   onToggleActive,
+  onExport,
 }: {
   wf: Workflow;
   onEdit: (wf: Workflow) => void;
   onDelete: (id: string) => void;
   onToggleActive: (id: string, currentActive: boolean) => void;
+  onExport: (wf: Workflow) => void;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rootStep = wf.steps[wf.rootStepId];
@@ -1741,6 +1744,13 @@ function WorkflowCard({
                   title={isActive ? "Deactivate" : "Activate"}
                 >
                   {isActive ? <Pause size={14} /> : <Zap size={14} />}
+                </button>
+                <button
+                  onClick={() => onExport(wf)}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-gray-400 hover:text-sky-600 hover:bg-sky-50 transition-colors"
+                  title="Download as JSON"
+                >
+                  <Download size={14} />
                 </button>
                 <button onClick={() => setConfirmDelete(true)} className="w-8 h-8 rounded-xl flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors">
                   <Trash2 size={14} />
@@ -1922,6 +1932,128 @@ export default function Home() {
     }
   };
 
+  // ==========================================
+  // JSON EXPORT / IMPORT
+  // Account-specific fields (_id, wabaPhoneNumberId) are left out of the
+  // export; an import is linked to the currently selected WABA number.
+  // ==========================================
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+
+  const exportWorkflow = async (wf: Workflow) => {
+    // Embed the tags & forms this workflow uses, so the import can recreate
+    // them in any account.
+    const stepList = Object.values(wf.steps || {});
+    const tagIds = new Set<string>();
+    const formIds = new Set<string>();
+    stepList.forEach((s) => {
+      if (s.selectedTag) tagIds.add(s.selectedTag);
+      if (s.selectedForm) formIds.add(s.selectedForm);
+      (s.buttons || []).forEach((b) => b.applyTagId && tagIds.add(b.applyTagId));
+    });
+
+    let tags: any[] = [];
+    let forms: any[] = [];
+    try {
+      const [tagsRes, formsRes] = await Promise.all([
+        tagIds.size ? fetch("/api/tags").then((r) => r.json()) : Promise.resolve({ tags: [] }),
+        formIds.size ? fetch("/api/forms").then((r) => r.json()) : Promise.resolve({ forms: [] }),
+      ]);
+      tags = (tagsRes.tags || []).filter((t: any) => tagIds.has(String(t._id))).map((t: any) => ({ _id: t._id, name: t.name }));
+      forms = (formsRes.forms || [])
+        .filter((f: any) => formIds.has(String(f._id)))
+        .map((f: any) => ({ _id: f._id, name: f.name, fields: f.fields, completionMessage: f.completionMessage, abandonmentMessage: f.abandonmentMessage }));
+    } catch {
+      showToast("Couldn't include tags/forms in the export", "error");
+    }
+
+    const data = {
+      type: "allchat-workflow",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      triggers: wf.triggers,
+      rootStepId: wf.rootStepId,
+      steps: wf.steps,
+      active: wf.active !== false,
+      resources: { tags, forms },
+    };
+    const firstKeyword = wf.triggers.find((t) => t.keyword)?.keyword || "workflow";
+    const safeName = (firstKeyword === "*" ? "any-message" : firstKeyword).replace(/[^a-z0-9-_]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "workflow";
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `workflow-${safeName}-${wf._id.slice(-6)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const importWorkflow = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file
+    if (!file) return;
+
+    if (isAtLimit) {
+      showToast("Workflow limit reached.", "error");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast("File too large (max 5MB).", "error");
+      return;
+    }
+
+    setImporting(true);
+    try {
+      let parsed: any;
+      try {
+        parsed = JSON.parse(await file.text());
+      } catch {
+        throw new Error("Invalid JSON file");
+      }
+
+      const wf = normalizeWorkflow(parsed);
+      const triggers = (wf.triggers || []).filter((t) => typeof t.keyword === "string" && t.keyword.trim() !== "");
+      if (triggers.length === 0) throw new Error("File has no valid triggers");
+      if (!wf.steps || typeof wf.steps !== "object" || !wf.rootStepId || !wf.steps[wf.rootStepId]) {
+        throw new Error("File has no valid root step");
+      }
+
+      // Server regenerates step/button IDs and remaps tags/forms to this account
+      const res = await fetch("/api/workflow/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          triggers,
+          steps: wf.steps,
+          rootStepId: wf.rootStepId,
+          active: parsed.active !== false,
+          resources: parsed.resources || {},
+          wabaPhoneNumberId: selectedWabaNumberId,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 429 && data.limitExceeded) {
+        showToast(data.message, "error");
+        return;
+      }
+      if (!res.ok) throw new Error(data.message || "Import failed");
+
+      if (data.unresolved > 0) {
+        showToast(`Workflow imported, but ${data.unresolved} tag/form reference(s) couldn't be found — please reselect them in the editor.`, "error");
+      } else {
+        showToast("Workflow imported!");
+      }
+      setCurrentPage(1);
+      load();
+    } catch (err: any) {
+      showToast(err.message || "Import failed", "error");
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const edit = (wf: Workflow) => {
     setEditId(wf._id);
     setEditData(wf);
@@ -2038,6 +2170,15 @@ export default function Home() {
                     className="w-full sm:w-64 pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition-all"
                   />
                 </div>
+                <input ref={importInputRef} type="file" accept=".json,application/json" className="hidden" onChange={importWorkflow} />
+                <button
+                  onClick={() => importInputRef.current?.click()}
+                  disabled={isAtLimit || importing}
+                  title="Import a workflow from a .json file"
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Import JSON
+                </button>
                 <button
                   onClick={startCreating}
                   disabled={isAtLimit}
@@ -2113,7 +2254,7 @@ export default function Home() {
 
           <div className="grid gap-4">
             {paginatedWorkflows.map((wf) => (
-              <WorkflowCard key={wf._id} wf={wf} onEdit={edit} onDelete={remove} onToggleActive={toggleActive} />
+              <WorkflowCard key={wf._id} wf={wf} onEdit={edit} onDelete={remove} onToggleActive={toggleActive} onExport={exportWorkflow} />
             ))}
           </div>
 
