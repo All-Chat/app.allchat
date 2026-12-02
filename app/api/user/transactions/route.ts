@@ -138,7 +138,35 @@ export async function GET(req: Request) {
         };
       });
 
-      let combined = [...testUsages, ...campaignUsages];
+      // Drip campaigns: one row per campaign, summed from their per-message charges
+      const dripAgg = await Transaction.aggregate([
+        { $match: { userId: { $in: userIdsToQuery }, "metadata.source": "drip", status: "success" } },
+        {
+          $group: {
+            _id: { $ifNull: ["$metadata.dripCampaignId", "$metadata.campaignName"] },
+            campaignName: { $last: "$metadata.campaignName" },
+            amount: { $sum: "$amount" },
+            messages: { $sum: 1 },
+            templates: { $addToSet: "$metadata.templateName" },
+            firstAt: { $min: "$createdAt" },
+          },
+        },
+      ]);
+      const dripUsages = dripAgg.map((d: any) => ({
+        _id: `drip-${d._id}`,
+        type: "usage",
+        amount: Math.round(Number(d.amount || 0) * 100) / 100,
+        description: "Drip Campaign Usage",
+        status: "success",
+        createdAt: d.firstAt,
+        metadata: {
+          campaignName: d.campaignName,
+          templateName: (d.templates || []).filter(Boolean).join(", "),
+          phone: `${d.messages} message${d.messages === 1 ? "" : "s"} charged`,
+        },
+      }));
+
+      let combined = [...testUsages, ...campaignUsages, ...dripUsages];
 
       if (search) {
         const searchNum = parseFloat(search);

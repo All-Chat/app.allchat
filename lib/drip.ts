@@ -145,7 +145,7 @@ function templateComponents(step: DripStep, vars: string[]) {
 }
 
 /** Charge one free-text message the same way the workflow webhook does. */
-async function chargeTextMessage(user: any, payer: any, phone: string, campaignName: string) {
+async function chargeTextMessage(user: any, payer: any, phone: string, campaignName: string, campaignId: string) {
   const self = await User.findById(user._id)
     .select("outgoingMessageBillingEnabled pricePerOutgoingMessage freeOutgoingMessages outgoingMessagesSent")
     .lean<any>();
@@ -163,7 +163,7 @@ async function chargeTextMessage(user: any, payer: any, phone: string, campaignN
   await Transaction.create({
     userId: payer._id, type: "debit", amount: price, status: "success",
     description: `Drip campaign message: ${campaignName}`,
-    metadata: { phone, campaignName, source: "drip" },
+    metadata: { phone, campaignName, dripCampaignId: campaignId, templateName: "Free text", source: "drip" },
   });
 }
 
@@ -251,7 +251,7 @@ async function processEnrollment(enr: any, cache: Map<string, Ctx>) {
       messaging_product: "whatsapp", to: enr.phone, type: "text", text: { body, preview_url: true },
     });
     if (r.ok) {
-      await chargeTextMessage(sender.user, sender.payer, enr.phone, campaign.name);
+      await chargeTextMessage(sender.user, sender.payer, enr.phone, campaign.name, String(campaign._id));
       await Message.create({
         userId: campaign.userId, phone: enr.phone, text: body, direction: "out", messageType: "text",
         status: "sent", whatsappMessageId: r.wamid, metaMessageId: r.wamid, whatsappPhoneNumberId: sender.phoneNumberId,
@@ -286,7 +286,7 @@ async function processEnrollment(enr: any, cache: Map<string, Ctx>) {
       await Transaction.create({
         userId: sender.payer._id, type: "campaign", amount: price, status: "success",
         description: `Drip campaign: ${campaign.name}`,
-        metadata: { phone: enr.phone, campaignName: campaign.name, templateName: step.templateName, wamid: r.wamid, source: "drip" },
+        metadata: { phone: enr.phone, campaignName: campaign.name, dripCampaignId: String(campaign._id), templateName: step.templateName, wamid: r.wamid, source: "drip" },
       }).catch(() => {});
     }
     let bodyText = step.bodyText || "";
@@ -298,6 +298,24 @@ async function processEnrollment(enr: any, cache: Map<string, Ctx>) {
     }).catch(() => {});
   }
   await finishStep(enr, ctx, r.ok ? { status: "sent", wamid: r.wamid } : { status: "failed", error: r.error });
+}
+
+// ---------- Editing a started campaign ----------
+
+/**
+ * Map one contact's progress from the old step list to the edited one.
+ * Steps are matched by id. The contact continues with the step right after the
+ * last step it already received (in the new order), so:
+ *  - sent messages are never re-sent;
+ *  - edited / inserted / added steps after that point are sent;
+ *  - steps placed before that point are skipped for this contact.
+ * Returns the new currentStep and the old→new index map for history (-1 = deleted).
+ */
+export function remapProgress(oldSteps: { id: string }[], newSteps: { id: string }[], currentStep: number) {
+  const newIndex = new Map(newSteps.map((s, i) => [s.id, i]));
+  const indexMap = oldSteps.map((s) => newIndex.get(s.id) ?? -1);
+  const doneMax = Math.max(-1, ...indexMap.slice(0, currentStep));
+  return { currentStep: doneMax + 1, indexMap };
 }
 
 // ---------- Replies per step ----------
@@ -404,11 +422,15 @@ export async function processDueDripEnrollments(maxPerTick = 300): Promise<numbe
     }
   }
 
-  // Campaigns with nobody left in progress are finished.
+  // Campaigns with nobody left in progress are finished — except campaigns linked
+  // to a Google Sheet: those stay active (new rows can arrive) until stopped.
   for (const id of activeIds) {
     const remaining = await DripEnrollment.exists({ campaignId: id, status: "active" });
     if (!remaining) {
-      await DripCampaign.updateOne({ _id: id, status: "active" }, { $set: { status: "completed", completedAt: new Date() } });
+      await DripCampaign.updateOne(
+        { _id: id, status: "active", $or: [{ "sheetSource.url": { $exists: false } }, { "sheetSource.url": "" }, { "sheetSource.url": null }] },
+        { $set: { status: "completed", completedAt: new Date() } }
+      );
     }
   }
   return handled;

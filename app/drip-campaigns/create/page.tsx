@@ -16,7 +16,7 @@ import Sidebar from "@/components/Sidebar";
 import {
   Droplets, Plus, Trash2, Upload, FileSpreadsheet, Tag as TagIcon, Ban, ChevronDown, X, Loader2,
   Clock, MessageSquare, LayoutTemplate, Users, ArrowDown, Send, AlertCircle, Check, ArrowUp,
-  ClipboardPaste, Link as LinkIcon, Image as ImageIcon, Film, FileText, Columns3, Eye, Copy, Save,
+  ClipboardPaste, Link as LinkIcon, Image as ImageIcon, Film, FileText, Columns3, Eye, Copy, Save, Sheet, RefreshCw,
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -133,6 +133,11 @@ function CreateDripCampaignInner() {
   const { status } = useSession();
   const search = useSearchParams();
   const fromId = search.get("from");
+  const editId = search.get("edit");
+  // Edit mode: the campaign being edited (draft, paused or stopped)
+  const [editing, setEditing] = useState<any>(null);
+  const [replaceContacts, setReplaceContacts] = useState(false);
+  const [removeSheet, setRemoveSheet] = useState(false);
 
   const [name, setName] = useState("");
   const [nameTaken, setNameTaken] = useState(false);
@@ -165,6 +170,15 @@ function CreateDripCampaignInner() {
   const [nameCol, setNameCol] = useState("");
   const [extraFields, setExtraFields] = useState<string[]>([]);
 
+  // Google Sheet link (alternative to uploading a file)
+  const [listSource, setListSource] = useState<"file" | "sheet">("file");
+  const [sheetUrl, setSheetUrl] = useState("");
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [sheetLoaded, setSheetLoaded] = useState(false);
+  const [autoSync, setAutoSync] = useState(true);
+  const [intervalValue, setIntervalValue] = useState(5);
+  const [intervalUnit, setIntervalUnit] = useState<"minutes" | "hours">("minutes");
+
   const [steps, setSteps] = useState<Step[]>([newStep(true)]);
   const [previewStep, setPreviewStep] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -194,25 +208,43 @@ function CreateDripCampaignInner() {
     }).catch(() => {});
   }, [status]);
 
-  // Duplicate an existing campaign (?from=<id>): copy settings and steps, not contacts
+  // Duplicate (?from=<id>) copies settings and steps; Edit (?edit=<id>) loads the campaign itself
   useEffect(() => {
-    if (status !== "authenticated" || !fromId) return;
-    fetch(`/api/drip-campaigns/${fromId}`).then((r) => r.json()).then((d) => {
-      if (!d.success) return;
+    const id = editId || fromId;
+    if (status !== "authenticated" || !id) return;
+    fetch(`/api/drip-campaigns/${id}`).then((r) => r.json()).then((d) => {
+      if (!d.success) { toast.error(d.message || "Campaign not found"); return; }
       const c = d.campaign;
-      setName(`${c.name} (copy)`);
+      if (editId) {
+        if (!["draft", "paused", "stopped"].includes(c.status)) {
+          toast.error("Pause the campaign before editing it");
+          setTimeout(() => (window.location.href = "/drip-campaigns"), 1200);
+          return;
+        }
+        setEditing(c);
+        setName(c.name);
+        if (c.sheetSource?.url) {
+          setSheetUrl(c.sheetSource.url);
+          setAutoSync(!!c.sheetSource.autoSync);
+          setIntervalValue(c.sheetSource.intervalValue || 5);
+          setIntervalUnit(c.sheetSource.intervalUnit === "hours" ? "hours" : "minutes");
+          if (c.sheetSource.countryCode) setCountryCode(c.sheetSource.countryCode);
+        }
+      } else {
+        setName(`${c.name} (copy)`);
+      }
       setSenderPhoneId(c.senderPhoneId);
-      setIncludeTags(c.includeTags || []);
+      setIncludeTags(editId ? [] : c.includeTags || []);
       setExcludeTags(c.excludeTags || []);
       setSteps(c.steps.map((s: any) => ({
-        ...newStep(false), id: uid(), type: s.type, delayValue: s.delayValue, delayUnit: s.delayUnit, sendTime: s.sendTime || "",
+        ...newStep(false), id: editId ? s.id : uid(), type: s.type, delayValue: s.delayValue, delayUnit: s.delayUnit, sendTime: s.sendTime || "",
         templateKey: s.templateName ? `${s.templateName}|${s.languageCode}` : "", variables: s.variables || [],
         mediaMode: s.mediaUrl && !s.mediaUrl.startsWith("http") ? "upload" : "link",
         mediaUrl: s.mediaUrl || "", mediaFileName: s.mediaUrl && !s.mediaUrl.startsWith("http") ? "Previously uploaded file" : "", text: s.text || "",
       })));
-      toast.info("Copied steps and tags. Add contacts and review before starting.");
+      if (!editId) toast.info("Copied steps and tags. Add contacts and review before starting.");
     }).catch(() => {});
-  }, [status, fromId]);
+  }, [status, fromId, editId]);
 
   // Name availability
   useEffect(() => {
@@ -220,7 +252,7 @@ function CreateDripCampaignInner() {
       if (!name.trim()) return setNameTaken(false);
       try {
         const d = await fetch("/api/drip-campaigns").then((r) => r.json());
-        setNameTaken((d.campaigns || []).some((c: any) => c.name.trim().toLowerCase() === name.trim().toLowerCase()));
+        setNameTaken((d.campaigns || []).some((c: any) => c._id !== editId && c.name.trim().toLowerCase() === name.trim().toLowerCase()));
       } catch { /* ignore */ }
     }, 500);
     return () => clearTimeout(t);
@@ -307,7 +339,30 @@ function CreateDripCampaignInner() {
       toast.error("Couldn't read that file. Use CSV, Excel (.xlsx/.xls) or ODS.");
     }
   };
-  const clearFile = () => { setFileName(""); setFileHeaders([]); setFileRows([]); setPhoneCol(""); setNameCol(""); setExtraFields([]); };
+  const clearFile = () => { setFileName(""); setFileHeaders([]); setFileRows([]); setPhoneCol(""); setNameCol(""); setExtraFields([]); setSheetLoaded(false); };
+
+  const fetchSheet = async () => {
+    if (!sheetUrl.trim()) return toast.error("Paste the Google Sheet link");
+    setSheetLoading(true);
+    try {
+      const d = await fetch("/api/drip-campaigns/sheet-preview", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: sheetUrl.trim() }),
+      }).then((r) => r.json());
+      if (!d.success) throw new Error(d.message || "Couldn't read the sheet");
+      setFileName("Google Sheet");
+      setFileHeaders(d.headers);
+      setFileRows(d.rows);
+      setPhoneCol(d.headers.find((h: string) => /phone|mobile|number|whatsapp|cell|contact/i.test(h)) || d.headers[0]);
+      setNameCol(d.headers.find((h: string) => /name/i.test(h)) || "");
+      setExtraFields([]);
+      setSheetLoaded(true);
+      toast.success(`Loaded ${d.rows.length.toLocaleString()} rows from the sheet`);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSheetLoading(false);
+    }
+  };
 
   // Columns that carry per-contact data (everything except the phone column)
   const dataColumns = fileHeaders.filter((h) => h !== phoneCol);
@@ -422,7 +477,10 @@ function CreateDripCampaignInner() {
     if (!name.trim()) return toast.error("Give the campaign a name");
     if (nameTaken) return toast.error("A drip campaign with this name already exists");
     if (!senderPhoneId) return toast.error("Choose the WhatsApp number to send from");
-    if (audience.list.length === 0) return toast.error("Add contacts using tags, typed numbers or an uploaded sheet");
+    const usingSheet = listSource === "sheet" && sheetLoaded;
+    if (listSource === "sheet" && sheetUrl.trim() && !sheetLoaded) return toast.error("Click “Fetch sheet” to load the Google Sheet first");
+    if (!editing && audience.list.length === 0 && !(usingSheet && autoSync)) return toast.error("Add contacts using tags, typed numbers, a file or a Google Sheet");
+    if (editing && replaceContacts && audience.list.length === 0 && !(usingSheet && autoSync)) return toast.error("Add the contacts that should replace the current list");
 
     const payloadSteps = [];
     for (const [i, s] of steps.entries()) {
@@ -449,17 +507,30 @@ function CreateDripCampaignInner() {
 
     setSaving(true);
     try {
-      const res = await fetch("/api/drip-campaigns", {
-        method: "POST",
+      const payload: any = {
+        name: name.trim(), senderPhoneId, steps: payloadSteps, includeTags, excludeTags,
+        contacts: audience.list, fieldNames: usedColumns, uploadedFileName: usingSheet ? "" : fileName,
+        sheetSource: usingSheet
+          ? { url: sheetUrl.trim(), phoneCol, nameCol, countryCode, autoSync, intervalValue, intervalUnit }
+          : null,
+      };
+      if (editing) {
+        payload.replaceContacts = replaceContacts;
+        payload.removeSheet = removeSheet;
+        if (!usingSheet && editing.sheetSource?.url && !removeSheet) payload.sheetSettings = { autoSync, intervalValue, intervalUnit };
+      }
+      const res = await fetch(editing ? `/api/drip-campaigns/${editing._id}` : "/api/drip-campaigns", {
+        method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(), senderPhoneId, steps: payloadSteps, includeTags, excludeTags,
-          contacts: audience.list, fieldNames: usedColumns, uploadedFileName: fileName,
-        }),
+        body: JSON.stringify(payload),
       });
       const d = await res.json();
       if (!res.ok || !d.success) throw new Error(d.message || "Couldn't save the campaign");
-      toast.success(`Draft saved with ${d.enrolled.toLocaleString()} contacts. Start it from the list when you're ready.`);
+      if (editing) {
+        toast.success(`Changes saved${d.added ? ` · ${d.added.toLocaleString()} new contact${d.added > 1 ? "s" : ""} added` : ""}.${editing.status !== "draft" ? " Resume the campaign from the list to continue sending." : ""}`);
+      } else {
+        toast.success(`Draft saved with ${d.enrolled.toLocaleString()} contacts. Start it from the list when you're ready.`);
+      }
       setTimeout(() => (window.location.href = "/drip-campaigns"), 900);
     } catch (e: any) {
       toast.error(e.message);
@@ -485,8 +556,8 @@ function CreateDripCampaignInner() {
           <div className="relative overflow-hidden bg-gradient-to-br from-emerald-50 to-teal-100 rounded-3xl p-6 sm:p-8 border border-emerald-100">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-emerald-900 flex items-center gap-3"><Droplets /> Create Drip Campaign</h1>
-                <p className="text-emerald-800/70 text-sm mt-2">Send a series of WhatsApp messages to each contact, spaced out over time.</p>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-emerald-900 flex items-center gap-3"><Droplets /> {editing ? "Edit Drip Campaign" : "Create Drip Campaign"}</h1>
+                <p className="text-emerald-800/70 text-sm mt-2">{editing ? editing.name : "Send a series of WhatsApp messages to each contact, spaced out over time."}</p>
               </div>
               <div className="flex gap-2">
                 <div className="bg-white/80 px-4 py-3 rounded-2xl flex items-center gap-2 font-bold text-emerald-800 shadow-sm text-sm"><Users size={16} /> {audience.list.length.toLocaleString()}</div>
@@ -494,6 +565,23 @@ function CreateDripCampaignInner() {
               </div>
             </div>
           </div>
+
+          {editing && (
+            <div className={`rounded-2xl border p-4 text-sm flex gap-3 ${editing.status === "draft" ? "bg-violet-50 border-violet-200 text-violet-900" : "bg-amber-50 border-amber-200 text-amber-900"}`}>
+              <AlertCircle size={18} className="shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                {editing.status === "draft" ? (
+                  <p><b>Draft — nothing has been sent.</b> Change anything you like. The {editing.totalContacts.toLocaleString()} contacts already in it stay; contacts you add below are added (or tick “Replace the contact list”).</p>
+                ) : (
+                  <>
+                    <p><b>This campaign is {editing.status}.</b> Messages already sent stay exactly as they are.</p>
+                    <p>Your changes apply from each contact&apos;s <b>next pending step</b>: a contact who already got step 1 will get your edited step 2, timed from their step 1. Steps you add after a contact&apos;s position will be sent to them; steps placed before it are skipped for them. Contacts you add below start at step 1.</p>
+                    <p>After saving, press <b>Resume</b> on the campaign list to continue sending.</p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* 1. Details */}
           <section className={card}>
@@ -526,6 +614,31 @@ function CreateDripCampaignInner() {
               </div>
             </div>
 
+            {editing && (
+              <div className="mb-4 rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 space-y-2">
+                <p><b>{editing.totalContacts.toLocaleString()}</b> contact{editing.totalContacts === 1 ? " is" : "s are"} already in this campaign and stay as they are. Anyone you add below (tags, numbers, a file or a sheet) is <b>added</b> — numbers already in the campaign are skipped.</p>
+                {editing.status === "draft" && (
+                  <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                    <input type="checkbox" checked={replaceContacts} onChange={(e) => setReplaceContacts(e.target.checked)} className="w-4 h-4 accent-red-500" />
+                    Replace the contact list (remove the current contacts and use only the ones below)
+                  </label>
+                )}
+                {editing.sheetSource?.url && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Sheet size={14} className="text-emerald-600" />
+                    <span className={removeSheet ? "line-through text-slate-400" : ""}>Linked Google Sheet ({editing.sheetSource.phoneCol} column)</span>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-red-600 cursor-pointer ml-auto">
+                      <input type="checkbox" checked={removeSheet} onChange={(e) => setRemoveSheet(e.target.checked)} className="accent-red-500" />
+                      Unlink this sheet (stop fetching new rows)
+                    </label>
+                  </div>
+                )}
+                {editing.sheetSource?.url && !removeSheet && (
+                  <p className="text-xs text-slate-500">To change the sheet&apos;s columns, open the “Google Sheet link” tab below and click “Re-fetch”. The auto-fetch settings there are saved either way.</p>
+                )}
+              </div>
+            )}
+
             {/* Tags */}
             <div className="grid sm:grid-cols-2 gap-4">
               <TagMultiSelect label="Include contacts with tags" icon={<TagIcon size={12} />} tags={tags} selected={includeTags}
@@ -555,17 +668,66 @@ function CreateDripCampaignInner() {
 
             {/* Sheet */}
             <div className="mt-5">
-              <label className={label}>Upload a sheet</label>
-              {!fileName ? (
+              <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                <label className={`${label} !mb-0`}>Contact list</label>
+                <div className="flex gap-1 bg-slate-100 p-1 rounded-lg">
+                  {([["file", "Upload file", <Upload key="u" size={12} />], ["sheet", "Google Sheet link", <Sheet key="s" size={12} />]] as const).map(([v, l, icon]) => (
+                    <button key={v} type="button" onClick={() => { if (listSource !== v) { clearFile(); setListSource(v); } }}
+                      className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1 ${listSource === v ? "bg-white shadow-sm text-emerald-700" : "text-slate-500"}`}>
+                      {icon} {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {listSource === "sheet" && (
+                <div className="space-y-3 mb-3">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input value={sheetUrl} onChange={(e) => { setSheetUrl(e.target.value); if (sheetLoaded) clearFile(); }}
+                      placeholder="https://docs.google.com/spreadsheets/d/…" className={input} />
+                    <button type="button" onClick={fetchSheet} disabled={sheetLoading || !sheetUrl.trim()}
+                      className="px-4 py-3 rounded-xl bg-slate-900 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-40 whitespace-nowrap">
+                      {sheetLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {sheetLoaded ? "Re-fetch" : "Fetch sheet"}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    In Google Sheets: <b>Share → General access → “Anyone with the link” (Viewer)</b>. The first row must be the column names. To use a specific tab, copy the link while that tab is open.
+                  </p>
+                  <div className="border border-sky-100 bg-sky-50/60 rounded-xl p-3 space-y-2">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-sky-900 cursor-pointer">
+                      <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} className="w-4 h-4 accent-emerald-600" />
+                      Keep adding new rows automatically
+                    </label>
+                    {autoSync && (
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-sky-900 pl-6">
+                        Fetch the sheet every
+                        <input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(Math.max(1, Number(e.target.value) || 1))}
+                          className="w-20 px-2 py-1 border border-sky-200 rounded-lg bg-white" />
+                        <select value={intervalUnit} onChange={(e) => setIntervalUnit(e.target.value as "minutes" | "hours")} className="px-2 py-1 border border-sky-200 rounded-lg bg-white">
+                          <option value="minutes">minutes</option>
+                          <option value="hours">hours</option>
+                        </select>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-sky-800/70 pl-6">
+                      {autoSync
+                        ? "Every new number added to the sheet joins the campaign and gets step 1 right away (after step 1's wait); its later steps are timed from its own step 1 — not from when the campaign started."
+                        : "Only the rows in the sheet now are added. You can still click “Fetch now” on the campaign list later."}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {listSource === "file" && !fileName ? (
                 <label className="flex flex-col items-center justify-center gap-1 w-full h-28 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50 hover:bg-emerald-50/40 hover:border-emerald-300 cursor-pointer text-sm text-slate-500">
                   <span className="flex items-center gap-2 font-medium"><Upload size={18} /> Click to upload</span>
                   <span className="text-xs text-slate-400">CSV, Excel (.xlsx, .xls, .xlsm, .xlsb), ODS, TSV or TXT · up to 50,000 rows</span>
                   <input type="file" accept={FILE_TYPES} className="hidden" onChange={handleFile} />
                 </label>
-              ) : (
+              ) : fileName ? (
                 <div className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-3">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                    <FileSpreadsheet size={16} className="text-emerald-600" /> {fileName}
+                    {listSource === "sheet" ? <Sheet size={16} className="text-emerald-600" /> : <FileSpreadsheet size={16} className="text-emerald-600" />} {fileName}
                     <span className="text-xs font-normal text-slate-400">({fileRows.length.toLocaleString()} rows · {fileHeaders.length} columns)</span>
                     <button onClick={clearFile} className="ml-auto text-slate-400 hover:text-red-600" title="Remove file"><X size={16} /></button>
                   </div>
@@ -584,20 +746,36 @@ function CreateDripCampaignInner() {
                       </select>
                     </div>
                   </div>
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1"><Columns3 size={12} /> Extra fields to keep in the report</span>
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {dataColumns.filter((h) => h !== nameCol).map((h) => {
-                        const on = extraFields.includes(h);
-                        return (
-                          <button key={h} type="button" onClick={() => setExtraFields((x) => (on ? x.filter((y) => y !== h) : [...x, h]))}
-                            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold ${on ? "bg-emerald-500 border-emerald-500 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-emerald-300"}`}>
-                            {h}
-                          </button>
-                        );
-                      })}
+                  <div className="space-y-2 pt-3 border-t border-slate-200">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-emerald-800 uppercase tracking-widest flex items-center gap-1.5"><Columns3 size={12} /> Additional Fields (Optional)</span>
+                      <button type="button" onClick={() => setExtraFields((x) => [...x, ""])}
+                        disabled={extraFields.length >= dataColumns.filter((h) => h !== nameCol).length}
+                        className="text-xs text-emerald-600 hover:text-emerald-700 flex items-center gap-1.5 font-bold bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg disabled:opacity-40">
+                        <Plus size={12} /> Add Field
+                      </button>
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-1.5">Template variables can also use any of these columns — pick them in the message steps below.</p>
+                    {extraFields.length === 0 && (
+                      <p className="text-[11px] text-slate-400 italic">
+                        Click “Add Field” to bring more columns from your {listSource === "sheet" ? "Google Sheet" : "file"} (e.g. Email, City, Model). They are saved with each contact and appear in the drip report, Excel and Google Sheet exports{listSource === "sheet" ? " — also for rows added to the sheet later" : ""}.
+                      </p>
+                    )}
+                    {extraFields.map((field, i) => (
+                      <div key={i} className="flex gap-2 items-center">
+                        <select value={field} onChange={(e) => setExtraFields((x) => x.map((f, k) => (k === i ? e.target.value : f)))}
+                          className="flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500">
+                          <option value="">-- Select Additional Column {i + 1} --</option>
+                          {dataColumns
+                            .filter((h) => h !== nameCol && (h === field || !extraFields.includes(h)))
+                            .map((h) => <option key={h} value={h}>📋 {h}</option>)}
+                        </select>
+                        <button type="button" onClick={() => setExtraFields((x) => x.filter((_, k) => k !== i))}
+                          className="p-2.5 bg-red-50 text-red-500 hover:bg-red-100 rounded-xl" title="Remove field">
+                          <X size={16} />
+                        </button>
+                      </div>
+                    ))}
+                    <p className="text-[11px] text-slate-400">Template variables in the message steps below can also use any column.</p>
                   </div>
                   {fileRows.length > 0 && (
                     <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
@@ -612,7 +790,7 @@ function CreateDripCampaignInner() {
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
             </div>
 
             {/* Summary */}
@@ -632,7 +810,7 @@ function CreateDripCampaignInner() {
             </div>
             {audience.list.length > 0 && (
               <p className="text-xs text-slate-500 mt-2">
-                From tags: {audience.stats.fromTags.toLocaleString()} · typed: {audience.stats.fromTyped.toLocaleString()} · sheet: {audience.stats.fromFile.toLocaleString()}
+                From tags: {audience.stats.fromTags.toLocaleString()} · typed: {audience.stats.fromTyped.toLocaleString()} · {listSource === "sheet" ? "Google Sheet" : "file"}: {audience.stats.fromFile.toLocaleString()}
               </p>
             )}
             {loadingTags && <p className="text-xs text-slate-400 mt-2 flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Loading tag contacts…</p>}
@@ -821,12 +999,15 @@ function CreateDripCampaignInner() {
           {/* Submit */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-10">
             <p className="text-xs text-slate-500 flex items-center gap-1.5">
-              <AlertCircle size={14} /> Nothing is sent yet: the campaign is saved as a draft. Start it (now or at a set time) from the Drip Campaign List.
+              <AlertCircle size={14} />
+              {editing
+                ? editing.status === "draft" ? "Still a draft after saving — start it from the Drip Campaign List." : "Nothing is sent until you press Resume on the Drip Campaign List."
+                : "Nothing is sent yet: the campaign is saved as a draft. Start it (now or at a set time) from the Drip Campaign List."}
             </p>
             <button onClick={submit} disabled={saving}
               className="px-6 py-3 rounded-xl bg-emerald-500 text-white font-semibold hover:bg-emerald-600 flex items-center justify-center gap-2 disabled:opacity-60">
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-              Save as draft
+              {editing ? "Save changes" : "Save as draft"}
             </button>
           </div>
         </div>

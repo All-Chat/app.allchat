@@ -12,6 +12,7 @@ import { Job, Cache } from '../lib/queue';
 import mongoose from 'mongoose';
 import { getMinPrice } from '../lib/billing';
 import { processDueDripEnrollments } from '../lib/drip';
+import { syncDueDripSheets } from '../lib/drip-sheet';
 
 connectDB().then(async () => {
   console.log('✅ Utility Worker connected to MongoDB');
@@ -25,6 +26,8 @@ async function startDripCampaignsWorker() {
   console.log("🚀 Worker started for: Drip Campaigns (Interval: 30s)");
   while (true) {
     try {
+      const added = await syncDueDripSheets();
+      if (added > 0) console.log(`💧 Drip: ${added} new contact(s) from Google Sheets`);
       const handled = await processDueDripEnrollments();
       if (handled > 0) console.log(`💧 Drip: processed ${handled} step(s)`);
     } catch (err: any) {

@@ -61,6 +61,21 @@ const DripCampaignSchema = new mongoose.Schema({
   uploadedFileName: { type: String, default: "" },
   fieldNames: { type: [String], default: [] }, // sheet columns stored per contact
 
+  // Google Sheet audience: new rows are added as contacts on every fetch.
+  // Each new contact starts at step 1 from the moment it is added.
+  sheetSource: {
+    url: { type: String, default: "" },
+    phoneCol: { type: String, default: "" },
+    nameCol: { type: String, default: "" },
+    countryCode: { type: String, default: "91" },
+    autoSync: { type: Boolean, default: false },
+    intervalValue: { type: Number, default: 5 },
+    intervalUnit: { type: String, enum: ["minutes", "hours"], default: "minutes" },
+    lastSyncedAt: { type: Date, default: null },
+    lastSyncStatus: { type: String, default: "" },
+    lastAdded: { type: Number, default: 0 },
+  },
+
   totalContacts: { type: Number, default: 0 },
   optedOutCount: { type: Number, default: 0 },
 

@@ -12,7 +12,7 @@ import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
 import {
   Droplets, Plus, Pause, Play, Square, Trash2, Loader2, ChevronDown, ChevronUp, Clock,
-  LayoutTemplate, MessageSquare, AlertTriangle, RefreshCw, Users, BarChart3, Copy, Reply,
+  LayoutTemplate, MessageSquare, AlertTriangle, RefreshCw, Users, BarChart3, Copy, Reply, Sheet, ExternalLink, Pencil,
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -183,6 +183,23 @@ export default function DripCampaignsPage() {
   const [startMode, setStartMode] = useState<"now" | "later">("now");
   const [startAt, setStartAt] = useState("");
 
+  const sheetAction = async (id: string, body: any) => {
+    setBusy(id);
+    try {
+      const d = await fetch(`/api/drip-campaigns/${id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      }).then((r) => r.json());
+      if (!d.success) throw new Error(d.message || "Failed");
+      if (body.action === "sync") toast.success(d.added ? `${d.added} new contact${d.added > 1 ? "s" : ""} added from the sheet` : "No new rows in the sheet");
+      else toast.success(body.autoSync ? "Auto-fetch turned on" : "Auto-fetch turned off");
+      load();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const startDraft = async () => {
     if (!startFor) return;
     if (startMode === "later" && (!startAt || new Date(startAt).getTime() < Date.now())) {
@@ -331,8 +348,11 @@ export default function DripCampaignsPage() {
                               <Play size={14} /> Start
                             </button>
                           )}
-                          {c.status === "active" && <button onClick={() => act(c._id, "pause")} title="Pause" className="w-9 h-9 rounded-xl flex items-center justify-center text-amber-600 hover:bg-amber-50"><Pause size={16} /></button>}
-                          {c.status === "paused" && <button onClick={() => act(c._id, "resume")} title="Resume" className="w-9 h-9 rounded-xl flex items-center justify-center text-emerald-600 hover:bg-emerald-50"><Play size={16} /></button>}
+                          {c.status === "active" && <button onClick={() => act(c._id, "pause")} title="Pause (then you can edit it)" className="w-9 h-9 rounded-xl flex items-center justify-center text-amber-600 hover:bg-amber-50"><Pause size={16} /></button>}
+                          {["paused", "stopped"].includes(c.status) && <button onClick={() => act(c._id, "resume")} title={c.status === "stopped" ? "Resume (restart stopped contacts from their next step)" : "Resume"} className="w-9 h-9 rounded-xl flex items-center justify-center text-emerald-600 hover:bg-emerald-50"><Play size={16} /></button>}
+                          {["draft", "paused", "stopped"].includes(c.status) && (
+                            <Link href={`/drip-campaigns/create?edit=${c._id}`} title="Edit" className="w-9 h-9 rounded-xl flex items-center justify-center text-violet-600 hover:bg-violet-50"><Pencil size={15} /></Link>
+                          )}
                           {["active", "paused"].includes(c.status) && <button onClick={() => act(c._id, "stop")} title="Stop for everyone" className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"><Square size={15} /></button>}
                           <Link href={`/drip-campaigns/reports?id=${c._id}`} title="Report" className="w-9 h-9 rounded-xl flex items-center justify-center text-sky-600 hover:bg-sky-50"><BarChart3 size={15} /></Link>
                           <Link href={`/drip-campaigns/create?from=${c._id}`} title="Duplicate" className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"><Copy size={15} /></Link>
@@ -341,6 +361,30 @@ export default function DripCampaignsPage() {
                       )}
                     </div>
                   </div>
+                  {c.sheetSource?.url && (
+                    <div className="px-4 sm:px-5 py-2.5 border-t border-slate-100 bg-sky-50/50 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-sky-900">
+                      <a href={c.sheetSource.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 font-semibold hover:underline">
+                        <Sheet size={13} className="text-emerald-600" /> Google Sheet <ExternalLink size={10} />
+                      </a>
+                      <span>
+                        {c.sheetSource.autoSync ? `Auto-fetch every ${c.sheetSource.intervalValue} ${c.sheetSource.intervalUnit}` : "Auto-fetch off"}
+                        {c.sheetSource.lastSyncedAt && ` · last fetched ${fmtDate(c.sheetSource.lastSyncedAt)}`}
+                      </span>
+                      {c.sheetSource.lastSyncStatus && (
+                        <span className={c.sheetSource.lastSyncStatus.startsWith("Error") ? "text-red-600 font-semibold" : "text-sky-700/70"}>{c.sheetSource.lastSyncStatus}</span>
+                      )}
+                      <div className="flex items-center gap-1.5 sm:ml-auto">
+                        <button onClick={() => sheetAction(c._id, { action: "sync" })} disabled={busy === c._id}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-sky-200 font-semibold hover:bg-sky-100 flex items-center gap-1 disabled:opacity-50">
+                          <RefreshCw size={11} /> Fetch now
+                        </button>
+                        <button onClick={() => sheetAction(c._id, { action: "autoSync", autoSync: !c.sheetSource.autoSync })} disabled={busy === c._id}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-sky-200 font-semibold hover:bg-sky-100 disabled:opacity-50">
+                          {c.sheetSource.autoSync ? "Turn auto-fetch off" : "Turn auto-fetch on"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {isOpen && <Detail id={c._id} />}
                 </div>
               );
