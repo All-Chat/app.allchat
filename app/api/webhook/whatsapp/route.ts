@@ -16,6 +16,11 @@ import SheetCampaign from "@/models/SheetCampaign";
 import SheetMessage from "@/models/SheetMessage";
 import Agent from "@/models/Agent";
 import { getAgentResponse } from "@/lib/ai-agent";
+import {
+  startAppointmentBooking,
+  handleAppointmentReply,
+  type BookingCtx,
+} from "@/lib/appointments";
 import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
@@ -1197,6 +1202,16 @@ async function executeWorkflowsForMessage(
       return true;
     }
 
+    // -------------------- Appointment booking continuation --------------------
+    if (activeSession?.appointment?.stage) {
+      const handledByBooking = await handleAppointmentReply(
+        buildBookingCtx(num, msg.from, baseUrl),
+        activeSession,
+        msg
+      );
+      if (handledByBooking) return true;
+    }
+
     // -------------------- Find matching workflows --------------------
     let workflows = await Workflow.find({
       userId: num.userId,
@@ -1521,6 +1536,38 @@ async function handleAIAgentMessage(
 }
 
 // ===========================================================================
+// APPOINTMENT BOOKING CONTEXT (lib/appointments.ts)
+// ===========================================================================
+function buildBookingCtx(num: any, customerNumber: string, baseUrl: string): BookingCtx {
+  const userId = num.userId.toString();
+  return {
+    userId,
+    tenantId: num.tenantId || null,
+    accessToken: num.accessToken,
+    phoneNumberId: num.phoneNumberId,
+    customerPhone: customerNumber,
+    onCharge: (description) => chargeOutgoingMessage(userId, customerNumber, description),
+    continueWith: async (nextStepId) => {
+      const session: any = await Session.findOne({ phone: customerNumber }).lean();
+      const wf: any =
+        num.workflow || (session?.workflowId ? await Workflow.findById(session.workflowId) : null);
+      if (!wf?.steps?.[nextStepId]) return;
+      await processWorkflowStep(
+        nextStepId,
+        wf.steps,
+        wf,
+        num.accessToken,
+        num.phoneNumberId,
+        customerNumber,
+        userId,
+        num.tenantId || null,
+        baseUrl
+      );
+    },
+  };
+}
+
+// ===========================================================================
 // WORKFLOW STEP PROCESSOR
 // ===========================================================================
 async function processWorkflowStep(
@@ -1604,6 +1651,19 @@ async function processWorkflowStep(
       );
     }
 
+    return;
+  }
+
+  if (step.stepType === "appointment_node") {
+    await startAppointmentBooking(
+      buildBookingCtx(
+        { userId, tenantId, accessToken, phoneNumberId, workflow: matchedWorkflow },
+        customerNumber,
+        baseUrl
+      ),
+      step,
+      matchedWorkflow._id
+    );
     return;
   }
 

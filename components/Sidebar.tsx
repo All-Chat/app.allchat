@@ -48,6 +48,8 @@ import {
   CirclePlus,
   ListOrdered,
   ChartPie,
+  CalendarClock,
+  CalendarCheck,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 
@@ -133,6 +135,13 @@ const categories: NavCategory[] = [
     items: [
       { name: "Lead Pipeline", icon: Kanban, href: "/lead-management" },
       { name: "Calendar", icon: CalendarDays, href: "/calendar" },
+    ],
+  },
+  {
+    title: "Appointments",
+    icon: CalendarClock,
+    items: [
+      { name: "Appointments", icon: CalendarCheck, href: "/appointments" },
     ],
   },
   {

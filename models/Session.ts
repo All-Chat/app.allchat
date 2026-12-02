@@ -9,7 +9,10 @@ const SessionSchema = new mongoose.Schema({
   // 🔴 NEW FORM FIELDS
   formId: { type: mongoose.Schema.Types.ObjectId, ref: "Form", default: null },
   formFieldIndex: { type: Number, default: 0 },
-  
+
+  // Appointment booking conversation state (lib/appointments.ts)
+  appointment: { type: mongoose.Schema.Types.Mixed, default: null },
+
   updatedAt: { type: Date, default: Date.now },
 });
 

@@ -13,13 +13,30 @@ import mongoose from 'mongoose';
 import { getMinPrice } from '../lib/billing';
 import { processDueDripEnrollments } from '../lib/drip';
 import { syncDueDripSheets } from '../lib/drip-sheet';
+import { runAppointmentJobs } from '../lib/appointments';
 
 connectDB().then(async () => {
   console.log('✅ Utility Worker connected to MongoDB');
   startUtilityWorker();
   startScheduledCampaignsChecker();
   startDripCampaignsWorker();
+  startAppointmentsWorker();
 });
+
+// Appointment reminders + birthday wishes every 60s (see lib/appointments.ts).
+// Each send is claimed atomically, so it is never sent twice.
+async function startAppointmentsWorker() {
+  console.log("🚀 Worker started for: Appointments (reminders & birthdays, Interval: 60s)");
+  while (true) {
+    try {
+      const { reminders, birthdays } = await runAppointmentJobs();
+      if (reminders || birthdays) console.log(`📅 Appointments: sent ${reminders} reminder(s), ${birthdays} birthday wish(es)`);
+    } catch (err: any) {
+      console.error('Appointments worker error:', err?.message || err);
+    }
+    await new Promise(r => setTimeout(r, 60000));
+  }
+}
 
 // Sends due drip-campaign steps every 30s (see lib/drip.ts).
 async function startDripCampaignsWorker() {

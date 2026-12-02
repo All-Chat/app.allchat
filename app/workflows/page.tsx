@@ -61,6 +61,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  CalendarClock,
 } from "lucide-react";
 
 import { useSession } from "next-auth/react";
@@ -92,6 +93,7 @@ type Step = {
     | "opt_in_node"
     | "form_node"
     | "delay_node"
+    | "appointment_node"
     | "inactivity_node";
   message: string;
   buttons: Button[];
@@ -510,6 +512,69 @@ const DelayNode = ({ data, id }: any) => {
           />
           <span className="text-xs font-semibold text-gray-600">seconds</span>
         </div>
+      </div>
+    </div>
+  );
+};
+
+/* --- Appointment Booking Node --- */
+// Palette icon classes are built dynamically; keep them visible to Tailwind: bg-cyan-100 text-cyan-600
+const AppointmentNode = ({ data, id }: any) => {
+  const { setNodes, deleteElements } = useReactFlow();
+  const update = (patch: any) => {
+    setNodes((nds: Node[]) => nds.map((n: Node) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)));
+  };
+  const updateMessage = (val: string) => update({ message: val });
+  const mode = data.bookingMode === "menu" ? "menu" : "ai";
+  return (
+    <div className="w-72 bg-white border border-cyan-200 shadow-lg rounded-2xl overflow-hidden group">
+      <Handle type="target" position={Position.Left} className="!bg-cyan-500 !w-3 !h-3 !border-2 !border-white" />
+      <Handle type="source" position={Position.Right} id="appt-out" className="!bg-cyan-500 !w-3 !h-3 !border-2 !border-white" />
+      <div className="p-3 border-b border-gray-100 flex justify-between items-center bg-gradient-to-r from-cyan-50 to-white">
+        <div className="flex items-center gap-2 text-cyan-700">
+          <CalendarClock size={14} />
+          <span className="text-xs font-bold uppercase tracking-wider">Book Appointment</span>
+        </div>
+        <button
+          onClick={() => deleteElements({ nodes: [{ id }] })}
+          className="text-gray-300 hover:text-red-500 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
+        >
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <div className="p-3 space-y-2">
+        <div className="nodrag grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1">
+          {[
+            { v: "ai", label: "✨ Smart chat" },
+            { v: "menu", label: "📋 Simple menu" },
+          ].map((o) => (
+            <button
+              key={o.v}
+              onClick={() => update({ bookingMode: o.v })}
+              className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                mode === o.v ? "bg-white text-cyan-700 shadow-sm" : "text-gray-500 hover:text-gray-700"
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[9px] text-gray-500 leading-tight">
+          {mode === "ai"
+            ? "✨ Asks \"When are you free?\" and chats naturally (\"tomorrow evening\", \"sat 11am\", \"kal shaam\"). Checks busy days & free slots, suggests times, confirms, asks name/birthday, and handles reschedule & cancel. No external AI needed."
+            : "📋 Sends a list of free dates, then a list of free times. Busy days are skipped."}{" "}
+          Connect the right handle to continue after booking.
+        </p>
+        <textarea
+          rows={2}
+          value={data.message || ""}
+          onChange={(e) => updateMessage(e.target.value)}
+          placeholder="Opening line, e.g. Hi {name}! Let's book your test drive 🚗"
+          className="nodrag w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-400 resize-none"
+        />
+        <a href="/appointments" target="_blank" className="block text-[10px] font-semibold text-cyan-700 hover:underline">
+          Set hours & busy days →
+        </a>
       </div>
     </div>
   );
@@ -1000,6 +1065,7 @@ const nodeTypes = {
   opt_in_node: OptOutNode, // Mapped to renamed component
   form_node: FormNode,
   delay_node: DelayNode,
+  appointment_node: AppointmentNode,
   inactivity_node: InactivityNode,
 };
 
@@ -1081,6 +1147,7 @@ function FlowCanvas({
           listButtonText: step.listButtonText || "",
           delaySeconds: step.delaySeconds || (step.stepType === "inactivity_node" ? 30 : 10),
           repeatCount: step.repeatCount || 1,
+          bookingMode: step.bookingMode || "ai",
         },
         draggable: true,
       });
@@ -1165,6 +1232,18 @@ function FlowCanvas({
           type: "default",
           markerEnd: { type: MarkerType.ArrowClosed, color: "#0ea5e9" },
           style: { stroke: "#0ea5e9", strokeWidth: 2 },
+        });
+      }
+      if (step.stepType === "appointment_node" && step.nextStepId) {
+        initEdges.push({
+          id: uid(),
+          source: step.id,
+          sourceHandle: "appt-out",
+          target: step.nextStepId,
+          animated: true,
+          type: "default",
+          markerEnd: { type: MarkerType.ArrowClosed, color: "#06b6d4" },
+          style: { stroke: "#06b6d4", strokeWidth: 2 },
         });
       }
       if (step.stepType === "url_action" && step.nextStepId) {
@@ -1256,6 +1335,7 @@ function FlowCanvas({
           if (targetCategory === "tag") strokeColor = "#6366f1";
           if (targetCategory === "opt_in") strokeColor = "#f97316";
           if (sourceHandle === "delay-out") strokeColor = "#0ea5e9";
+          if (sourceHandle === "appt-out") strokeColor = "#06b6d4";
           if (sourceHandle === "url-out") strokeColor = "#a855f7";
           if (sourceHandle === "call-out") strokeColor = "#f43f5e";
           if (sourceHandle === "tag-out") strokeColor = "#6366f1";
@@ -1292,6 +1372,7 @@ function FlowCanvas({
       if (type === "opt_in_node") newData = {};
       if (type === "form_node") newData = { selectedForm: "" };
       if (type === "delay_node") newData = { delaySeconds: 10 };
+      if (type === "appointment_node") newData = { message: "Hi {name}! Let's book your test drive 🚗", bookingMode: "ai" };
       if (type === "inactivity_node") newData = { message: "Hey! We noticed you haven't responded. Are you still there? 🙂", delaySeconds: 30, repeatCount: 1 };
       setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
     },
@@ -1311,6 +1392,7 @@ function FlowCanvas({
     if (type === "opt_in_node") newData = {};
     if (type === "form_node") newData = { selectedForm: "" };
     if (type === "delay_node") newData = { delaySeconds: 10 };
+    if (type === "appointment_node") newData = { message: "Hi {name}! Let's book your test drive 🚗", bookingMode: "ai" };
     if (type === "inactivity_node") newData = { message: "Hey! We noticed you haven't responded. Are you still there? 🙂", delaySeconds: 30, repeatCount: 1 };
     setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
   };
@@ -1347,7 +1429,7 @@ function FlowCanvas({
     // ✅ Find the MAIN flow root step (Message, URL, Call, Form, Delay)
     const mainFlowEdge = triggerEdges.find((e) => {
       const t = nodes.find((n) => n.id === e.target);
-      return t && ["message", "url_action", "call_action", "form_node", "delay_node"].includes(t.type || "");
+      return t && ["message", "url_action", "call_action", "form_node", "delay_node", "appointment_node"].includes(t.type || "");
     });
     const rootStepId = mainFlowEdge ? mainFlowEdge.target : null;
 
@@ -1357,7 +1439,7 @@ function FlowCanvas({
       .map((e) => ({ stepId: e.target, type: nodes.find((n) => n.id === e.target)?.type }));
 
     nodes
-      .filter((n) => ["message", "url_action", "call_action", "tag_node", "opt_in_node", "form_node", "delay_node", "inactivity_node"].includes(n.type || ""))
+      .filter((n) => ["message", "url_action", "call_action", "tag_node", "opt_in_node", "form_node", "delay_node", "appointment_node", "inactivity_node"].includes(n.type || ""))
       .forEach((n) => {
         const buttonsWithLinks = n.data.buttons
           ? n.data.buttons.map((btn: Button) => {
@@ -1413,6 +1495,11 @@ function FlowCanvas({
           stepData.nextStepId = delayTargetEdge?.target || null;
           stepData.delaySeconds = n.data.delaySeconds || 10;
         }
+        if (stepType === "appointment_node") {
+          const apptTargetEdge = edges.find((e) => e.source === n.id && e.sourceHandle === "appt-out");
+          stepData.nextStepId = apptTargetEdge?.target || null;
+          stepData.bookingMode = n.data.bookingMode === "menu" ? "menu" : "ai";
+        }
         if (stepType === "url_action") {
           const urlTargetEdge = edges.find((e) => e.source === n.id && e.sourceHandle === "url-out");
           stepData.nextStepId = urlTargetEdge?.target || null;
@@ -1431,7 +1518,7 @@ function FlowCanvas({
       });
 
     if (!cleanTriggers.length || !rootStepId) {
-      alert("Need at least one trigger and a valid main flow step (Message, URL, Call, Form, Delay).");
+      alert("Need at least one trigger and a valid main flow step (Message, URL, Call, Form, Delay, Book Appointment).");
       return;
     }
 
@@ -1524,6 +1611,7 @@ function FlowCanvas({
               { type: "tag_node", icon: TagIcon, label: "Tag Action", sub: "Apply tag", color: "indigo" },
               { type: "opt_in_node", icon: UserMinus, label: "Opt-out", sub: "Save number", color: "orange" },
               { type: "form_node", icon: ClipboardList, label: "Form Action", sub: "Send form", color: "teal" },
+              { type: "appointment_node", icon: CalendarClock, label: "Book Appointment", sub: "Pick date & slot", color: "cyan" },
             ].map(({ type, icon: Icon, label, sub, color }) => (
               <div
                 key={type}
@@ -1579,6 +1667,8 @@ function FlowCanvas({
                   ? "#0ea5e9"
                   : n.type === "inactivity_node"
                   ? "#d946ef"
+                  : n.type === "appointment_node"
+                  ? "#06b6d4"
                   : "#10b981"
               }
             />
