@@ -292,8 +292,9 @@ async function book(ctx: BookingCtx, settings: any, state: any) {
       appt.date = date;
       appt.time = time;
       appt.startAt = zonedToUtc(date, time, settings.timezone || "Asia/Kolkata");
-      const insideWindow = appt.startAt.getTime() - Date.now() <= (Number(settings.reminderHoursBefore) || 24) * 3600000;
-      appt.reminderSentAt = insideWindow ? new Date() : null;
+      appt.scheduledAt = new Date();
+      appt.remindersSent = [];
+      appt.reminderSentAt = null;
       appt.reminderError = null;
       await appt.save();
       await saveState(ctx.customerPhone, null);

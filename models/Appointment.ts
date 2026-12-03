@@ -31,6 +31,24 @@ const AppointmentSchema = new mongoose.Schema(
     workflowId: { type: mongoose.Schema.Types.ObjectId, ref: "Workflow", default: null },
     phoneNumberId: { type: String, default: null },
 
+    // When the date/time was last set (booking or reschedule): reminders that were
+    // already due by then are skipped.
+    scheduledAt: { type: Date, default: null },
+    remindersSent: {
+      type: [
+        {
+          reminderId: String,
+          label: String,
+          at: Date,
+          ok: { type: Boolean, default: null },
+          skipped: { type: Boolean, default: false },
+          error: { type: String, default: null },
+          _id: false,
+        },
+      ],
+      default: [],
+    },
+    // Older single-reminder fields
     reminderSentAt: { type: Date, default: null },
     reminderError: { type: String, default: null },
   },

@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import AppointmentSettings from "@/models/AppointmentSettings";
 import { getAppointmentAuth } from "@/lib/appointments-auth";
 import { getAppointmentSettings } from "@/lib/appointments";
+import { effectiveReminders } from "@/lib/appointment-reminders";
+import { isOwnedMedia } from "@/lib/appointment-media";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -24,16 +26,50 @@ function numbersOf(user: any) {
 export async function GET() {
   const auth = await getAppointmentAuth();
   if (!auth) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
-  const settings = await getAppointmentSettings(auth.userId, auth.tenantId);
+  const settings: any = await getAppointmentSettings(auth.userId, auth.tenantId);
+  // Show the older single reminder as the first item of the list until the list is saved.
+  if (!settings.remindersConfigured) settings.reminders = effectiveReminders(settings);
   return NextResponse.json({ success: true, settings, numbers: numbersOf(auth.user) });
 }
 
-function cleanTemplate(t: any) {
+function cleanTemplate(t: any, userId: string) {
+  const strList = (v: any, max = 10) => (Array.isArray(v) ? v.map((p: any) => String(p ?? "").slice(0, 500)).slice(0, max) : []);
+  const headerType = String(t?.headerType || "").toUpperCase();
+  const file = String(t?.media?.file || "");
+  const url = String(t?.media?.url || "").trim();
   return {
     name: String(t?.name || "").trim(),
     language: String(t?.language || "en").trim() || "en",
-    params: Array.isArray(t?.params) ? t.params.map((p: any) => String(p ?? "")).slice(0, 10) : [],
+    params: strList(t?.params, 20),
+    headerType: ["TEXT", "IMAGE", "VIDEO", "DOCUMENT"].includes(headerType) ? headerType : "",
+    headerParams: strList(t?.headerParams, 1),
+    buttonParams: Array.isArray(t?.buttonParams)
+      ? t.buttonParams
+          .filter((x: any) => x && Number.isInteger(Number(x.index)))
+          .map((x: any) => ({ index: Number(x.index), value: String(x.value || "").slice(0, 500) }))
+          .slice(0, 3)
+      : [],
+    media:
+      (file && isOwnedMedia(file, userId)) || /^https:\/\//i.test(url)
+        ? {
+            file: file && isOwnedMedia(file, userId) ? file : "",
+            url: file ? "" : url.slice(0, 1000),
+            filename: String(t?.media?.filename || "").slice(0, 120),
+          }
+        : null,
   };
+}
+
+function cleanReminders(list: any[], userId: string) {
+  return list.slice(0, 10).map((r: any, i: number) => ({
+    id: /^[A-Za-z0-9_-]{1,40}$/.test(String(r?.id || "")) ? String(r.id) : `r${Date.now().toString(36)}${i}`,
+    enabled: r?.enabled !== false,
+    amount: Math.min(10000, Math.max(0, Math.round(Number(r?.amount) || 0))),
+    unit: ["minutes", "hours", "days"].includes(r?.unit) ? r.unit : "hours",
+    direction: r?.direction === "after" ? "after" : "before",
+    message: String(r?.message || "").slice(0, 1000),
+    template: cleanTemplate(r?.template, userId),
+  }));
 }
 
 export async function PUT(req: NextRequest) {
@@ -84,8 +120,13 @@ export async function PUT(req: NextRequest) {
   if (Array.isArray(b.workingDays))
     set.workingDays = [...new Set(b.workingDays.map(Number).filter((d: number) => d >= 0 && d <= 6))];
   if (b.defaultPhoneNumberId !== undefined) set.defaultPhoneNumberId = b.defaultPhoneNumberId || null;
-  if (b.reminderTemplate !== undefined) set.reminderTemplate = cleanTemplate(b.reminderTemplate);
-  if (b.birthdayTemplate !== undefined) set.birthdayTemplate = cleanTemplate(b.birthdayTemplate);
+  const uid = String(auth.userId);
+  if (b.reminderTemplate !== undefined) set.reminderTemplate = cleanTemplate(b.reminderTemplate, uid);
+  if (b.birthdayTemplate !== undefined) set.birthdayTemplate = cleanTemplate(b.birthdayTemplate, uid);
+  if (Array.isArray(b.reminders)) {
+    set.reminders = cleanReminders(b.reminders, uid);
+    set.remindersConfigured = true;
+  }
 
   if (Array.isArray(b.busyBlocks)) {
     set.busyBlocks = b.busyBlocks
@@ -109,5 +150,6 @@ export async function PUT(req: NextRequest) {
     { $set: { ...set, tenantId: auth.tenantId } },
     { new: true }
   ).lean();
+  if (settings && !(settings as any).remindersConfigured) (settings as any).reminders = effectiveReminders(settings);
   return NextResponse.json({ success: true, settings });
 }

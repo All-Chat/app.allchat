@@ -25,6 +25,7 @@ import {
   Check,
   Search,
   Info,
+  Upload,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 
@@ -43,6 +44,7 @@ type Appt = {
   source: "whatsapp" | "manual";
   notes: string;
   reminderSentAt: string | null;
+  remindersSent?: { label: string; at: string; ok: boolean | null; skipped: boolean; error: string | null }[];
   reminderError: string | null;
   createdAt: string;
 };
@@ -58,7 +60,24 @@ type Birthday = {
   lastWishError: string | null;
 };
 type BusyBlock = { _id?: string; date: string; start: string; end: string; reason: string };
-type TemplateRef = { name: string; language: string; params: string[] };
+type TemplateRef = {
+  name: string;
+  language: string;
+  params: string[];
+  headerType?: string;
+  headerParams?: string[];
+  buttonParams?: { index: number; value: string }[];
+  media?: { file?: string; url?: string; filename?: string } | null;
+};
+type Reminder = {
+  id: string;
+  enabled: boolean;
+  amount: number;
+  unit: "minutes" | "hours" | "days";
+  direction: "before" | "after";
+  message: string;
+  template: TemplateRef;
+};
 type Settings = {
   serviceName: string;
   timezone: string;
@@ -77,6 +96,7 @@ type Settings = {
   reminderHoursBefore: number;
   reminderMessage: string;
   reminderTemplate: TemplateRef;
+  reminders: Reminder[];
   birthdayEnabled: boolean;
   birthdaySendHour: number;
   birthdayMessage: string;
@@ -125,11 +145,6 @@ const todayIn = (tz: string) => {
 const addDays = (date: string, n: number) => {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-};
-const countTemplateVars = (tpl: any) => {
-  const body = (tpl?.components || []).find((c: any) => c.type === "BODY");
-  const matches = String(body?.text || "").match(/\{\{\s*\d+\s*\}\}/g) || [];
-  return new Set(matches.map((m) => m.replace(/\D/g, ""))).size;
 };
 
 async function api(url: string, init?: RequestInit) {
@@ -1005,7 +1020,19 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
                   <td className="px-4 py-3 text-xs font-semibold text-emerald-700">{a.serviceName}</td>
                   <td className="px-4 py-3 text-xs text-slate-600">{a.source === "whatsapp" ? "WhatsApp chat" : "Manual"}</td>
                   <td className="px-4 py-3 text-xs">
-                    {a.reminderError ? (
+                    {a.remindersSent && a.remindersSent.length ? (
+                      <div className="space-y-0.5">
+                        {a.remindersSent.map((r, k) => (
+                          <p
+                            key={k}
+                            title={r.error || (r.skipped ? "Booked after this reminder was due" : "")}
+                            className={r.skipped ? "text-slate-400" : r.ok ? "text-emerald-700" : r.ok === false && r.error ? "text-rose-600" : "text-slate-500"}
+                          >
+                            {r.skipped ? "↷" : r.ok ? "✓" : r.error ? "✗" : "…"} {r.label}
+                          </p>
+                        ))}
+                      </div>
+                    ) : a.reminderError ? (
                       <span className="text-rose-600" title={a.reminderError}>
                         Failed
                       </span>
@@ -1257,61 +1284,6 @@ function SettingsTab({
     setSaving(false);
   };
 
-  const templatePicker = (field: "reminderTemplate" | "birthdayTemplate", hint: string) => {
-    const value = s[field] || { name: "", language: "en", params: [] };
-    const tpl = templates.find((t) => t.name === value.name && t.language === value.language);
-    const varCount = tpl ? countTemplateVars(tpl) : value.params.length;
-    return (
-      <div className="space-y-2">
-        <label className={labelCls}>WhatsApp template (needed to message customers outside the 24-hour window)</label>
-        <select
-          className={inputCls}
-          value={value.name ? `${value.name}|${value.language}` : ""}
-          onChange={(e) => {
-            if (!e.target.value) return set(field, { name: "", language: "en", params: [] });
-            const [name, language] = e.target.value.split("|");
-            const t = templates.find((x) => x.name === name && x.language === language);
-            const n = countTemplateVars(t);
-            const defaults = field === "reminderTemplate" ? ["{name}", "{date}", "{time}", "{service}"] : ["{name}"];
-            set(field, { name, language, params: Array.from({ length: n }, (_, i) => defaults[i] || "") });
-          }}
-        >
-          <option value="">No template: send plain text only if the customer messaged in the last 24h</option>
-          {value.name && !tpl && (
-            <option value={`${value.name}|${value.language}`}>
-              {value.name} ({value.language})
-            </option>
-          )}
-          {templates.map((t) => (
-            <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>
-              {t.name} ({t.language}) · {t.category}
-            </option>
-          ))}
-        </select>
-        {tplError && <p className="text-xs text-amber-600">{tplError}</p>}
-        {value.name && varCount > 0 && (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {Array.from({ length: varCount }, (_, i) => (
-              <div key={i}>
-                <label className={labelCls}>{`Variable {{${i + 1}}}`}</label>
-                <input
-                  className={inputCls}
-                  value={value.params[i] ?? ""}
-                  placeholder={hint}
-                  onChange={(e) => {
-                    const params = [...value.params];
-                    params[i] = e.target.value;
-                    set(field, { ...value, params });
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-800">
@@ -1415,21 +1387,14 @@ function SettingsTab({
           </div>
         </Card>
 
-        <Card title="Appointment reminders" icon={<Bell size={16} />}>
-          <Toggle checked={s.reminderEnabled} onChange={(v) => set("reminderEnabled", v)} label="Send a reminder before each appointment" />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelCls}>Hours before</label>
-              <input type="number" min={1} max={168} className={inputCls} value={s.reminderHoursBefore} onChange={(e) => set("reminderHoursBefore", Number(e.target.value))} />
-            </div>
-          </div>
-          {templatePicker("reminderTemplate", "{name} / {date} / {time} / {service}")}
-          <div>
-            <label className={labelCls}>Plain-text reminder (used when no template is selected)</label>
-            <textarea rows={2} className={inputCls} value={s.reminderMessage} onChange={(e) => set("reminderMessage", e.target.value)} />
-          </div>
-          <p className="text-xs text-slate-400">Bookings made inside the reminder window skip the reminder, since they just got a confirmation.</p>
-        </Card>
+        <div className="xl:col-span-2">
+          <RemindersEditor
+            reminders={s.reminders || []}
+            onChange={(list) => set("reminders", list)}
+            templates={templates}
+            tplError={tplError}
+          />
+        </div>
 
         <Card title="Birthday wishes" icon={<Cake size={16} />}>
           <Toggle checked={s.birthdayEnabled} onChange={(v) => set("birthdayEnabled", v)} label="Send a WhatsApp wish on the customer's birthday" />
@@ -1445,7 +1410,13 @@ function SettingsTab({
               </select>
             </div>
           </div>
-          {templatePicker("birthdayTemplate", "{name}")}
+          <TemplateEditor
+            value={s.birthdayTemplate}
+            onChange={(v) => set("birthdayTemplate", v)}
+            templates={templates}
+            tplError={tplError}
+            defaults={["{name}"]}
+          />
           <div>
             <label className={labelCls}>Plain-text wish (used when no template is selected)</label>
             <textarea rows={2} className={inputCls} value={s.birthdayMessage} onChange={(e) => set("birthdayMessage", e.target.value)} />
@@ -1463,6 +1434,398 @@ function SettingsTab({
         </button>
       </div>
     </div>
+  );
+}
+
+/* =========================================================================
+   TEMPLATE EDITOR (header text/media, body and URL-button variables)
+   ========================================================================= */
+const MEDIA_ACCEPT: Record<string, string> = {
+  IMAGE: ".jpg,.jpeg,.png",
+  VIDEO: ".mp4,.3gp",
+  DOCUMENT: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt",
+};
+const VAR_EXAMPLES: Record<string, string> = {
+  "{name}": "Ravi",
+  "{date}": "Sat, 06 Dec, 2026",
+  "{time}": "11:00 AM",
+  "{service}": "Consultation",
+  "{phone}": "919876543210",
+};
+
+function analyzeTemplate(t: any) {
+  const comps: any[] = t?.components || [];
+  const header = comps.find((c) => c.type === "HEADER");
+  const body = comps.find((c) => c.type === "BODY");
+  const buttons: any[] = comps.find((c) => c.type === "BUTTONS")?.buttons || [];
+  const countVars = (text: string) => new Set((String(text || "").match(/\{\{\s*\d+\s*\}\}/g) || []).map((m) => m.replace(/\D/g, ""))).size;
+  return {
+    headerType: header ? String(header.format || "TEXT").toUpperCase() : "",
+    headerText: header?.text || "",
+    headerVars: header && String(header.format || "TEXT").toUpperCase() === "TEXT" ? countVars(header.text) : 0,
+    bodyText: body?.text || "",
+    bodyVars: countVars(body?.text),
+    urlButtons: buttons
+      .map((b, index) => ({ index, text: b.text, url: b.url || "" }))
+      .filter((b) => b.url && /\{\{\s*1\s*\}\}/.test(b.url) && buttons[b.index]?.type === "URL"),
+  };
+}
+
+function fillExample(text: string, values: string[]) {
+  return String(text || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => {
+    const v = values[Number(n) - 1] || "";
+    return v ? v.replace(/\{\w+\}/g, (k) => VAR_EXAMPLES[k] || k) : `{{${n}}}`;
+  });
+}
+
+function TemplateEditor({
+  value,
+  onChange,
+  templates,
+  tplError,
+  defaults,
+}: {
+  value: TemplateRef;
+  onChange: (v: TemplateRef) => void;
+  templates: any[];
+  tplError: string;
+  defaults: string[];
+}) {
+  const v: TemplateRef = value || { name: "", language: "en", params: [] };
+  const tpl = templates.find((t) => t.name === v.name && t.language === v.language);
+  const info = tpl
+    ? analyzeTemplate(tpl)
+    : {
+        headerType: v.headerType || "",
+        headerText: "",
+        headerVars: (v.headerParams || []).length,
+        bodyText: "",
+        bodyVars: (v.params || []).length,
+        urlButtons: (v.buttonParams || []).map((b) => ({ index: b.index, text: `Button ${b.index + 1}`, url: "" })),
+      };
+  const isMedia = ["IMAGE", "VIDEO", "DOCUMENT"].includes(info.headerType);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [linkMode, setLinkMode] = useState(!!v.media?.url && !v.media?.file);
+
+  const pick = (key: string) => {
+    if (!key) return onChange({ name: "", language: "en", params: [], headerType: "", headerParams: [], buttonParams: [], media: null });
+    const [name, language] = key.split("|");
+    const t = templates.find((x) => x.name === name && x.language === language);
+    const a = analyzeTemplate(t);
+    onChange({
+      name,
+      language,
+      headerType: a.headerType,
+      headerParams: a.headerVars ? ["{service}"] : [],
+      params: Array.from({ length: a.bodyVars }, (_, i) => defaults[i] || ""),
+      buttonParams: a.urlButtons.map((b) => ({ index: b.index, value: "" })),
+      media: null,
+    });
+  };
+
+  const upload = async (file: File) => {
+    setUploadError("");
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", info.headerType);
+      const res = await fetch("/api/appointments/media", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Upload failed");
+      onChange({ ...v, headerType: info.headerType, media: { file: data.file, url: "", filename: data.filename } });
+    } catch (e: any) {
+      setUploadError(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const mediaSrc = v.media?.file ? `/api/appointments/media?file=${encodeURIComponent(v.media.file)}` : v.media?.url || "";
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className={labelCls}>WhatsApp template (needed to message customers outside the 24-hour window)</label>
+        <select className={inputCls} value={v.name ? `${v.name}|${v.language}` : ""} onChange={(e) => pick(e.target.value)}>
+          <option value="">No template: plain text, only if the customer messaged in the last 24h</option>
+          {v.name && !tpl && (
+            <option value={`${v.name}|${v.language}`}>
+              {v.name} ({v.language})
+            </option>
+          )}
+          {templates.map((t) => (
+            <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>
+              {t.name} ({t.language}) · {t.category}
+            </option>
+          ))}
+        </select>
+        {tplError && <p className="mt-1 text-xs text-amber-600">{tplError}</p>}
+      </div>
+
+      {v.name && (
+        <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+          {/* Header media */}
+          {isMedia && (
+            <div>
+              <label className={labelCls}>
+                Header {info.headerType.toLowerCase()} <span className="font-normal text-rose-500">(required by this template)</span>
+              </label>
+              {v.media?.file || v.media?.url ? (
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2">
+                  {info.headerType === "IMAGE" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={mediaSrc} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                  ) : info.headerType === "VIDEO" ? (
+                    <video src={mediaSrc} className="h-14 w-20 rounded-lg bg-black object-cover" muted />
+                  ) : (
+                    <span className="flex h-14 w-14 items-center justify-center rounded-lg bg-slate-100 text-lg">📄</span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-slate-700">{v.media?.filename || v.media?.url}</p>
+                    <p className="text-xs text-slate-400">{v.media?.file ? "Uploaded" : "Link"}</p>
+                  </div>
+                  <button onClick={() => onChange({ ...v, media: null })} className="text-slate-400 hover:text-rose-600" aria-label="Remove media">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ) : linkMode ? (
+                <div className="flex gap-2">
+                  <input
+                    className={inputCls}
+                    placeholder="https://… (public link to the file)"
+                    onBlur={(e) => e.target.value && onChange({ ...v, headerType: info.headerType, media: { file: "", url: e.target.value.trim(), filename: "" } })}
+                  />
+                  <button onClick={() => setLinkMode(false)} className="shrink-0 text-xs font-semibold text-slate-500">
+                    Upload instead
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50">
+                    {uploading ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                    Upload {info.headerType.toLowerCase()}
+                    <input
+                      type="file"
+                      accept={MEDIA_ACCEPT[info.headerType]}
+                      className="hidden"
+                      disabled={uploading}
+                      onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
+                    />
+                  </label>
+                  <button onClick={() => setLinkMode(true)} className="text-xs font-semibold text-slate-500 hover:text-slate-700">
+                    or paste a link
+                  </button>
+                </div>
+              )}
+              {uploadError && <p className="mt-1 text-xs text-rose-600">{uploadError}</p>}
+            </div>
+          )}
+
+          {/* Header text variable */}
+          {info.headerVars > 0 && (
+            <div>
+              <label className={labelCls}>Header variable {"{{1}}"}</label>
+              <input
+                className={inputCls}
+                value={(v.headerParams || [])[0] ?? ""}
+                placeholder="{service}"
+                onChange={(e) => onChange({ ...v, headerParams: [e.target.value] })}
+              />
+            </div>
+          )}
+
+          {/* Body variables */}
+          {info.bodyVars > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Array.from({ length: info.bodyVars }, (_, i) => (
+                <div key={i}>
+                  <label className={labelCls}>{`Body variable {{${i + 1}}}`}</label>
+                  <input
+                    className={inputCls}
+                    value={v.params[i] ?? ""}
+                    placeholder="{name} / {date} / {time} / {service}"
+                    onChange={(e) => {
+                      const params = [...(v.params || [])];
+                      params[i] = e.target.value;
+                      onChange({ ...v, params });
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* URL button variables */}
+          {info.urlButtons.map((b) => {
+            const current = (v.buttonParams || []).find((x) => x.index === b.index)?.value || "";
+            return (
+              <div key={b.index}>
+                <label className={labelCls}>
+                  Button &quot;{b.text}&quot; link ending {b.url && <span className="font-normal text-slate-400">({b.url})</span>}
+                </label>
+                <input
+                  className={inputCls}
+                  value={current}
+                  placeholder="e.g. {phone} or a booking code"
+                  onChange={(e) => {
+                    const rest = (v.buttonParams || []).filter((x) => x.index !== b.index);
+                    onChange({ ...v, buttonParams: [...rest, { index: b.index, value: e.target.value }].sort((x, y) => x.index - y.index) });
+                  }}
+                />
+              </div>
+            );
+          })}
+
+          {/* Preview */}
+          {info.bodyText && (
+            <div className="rounded-xl bg-[#e5ddd5] p-2.5">
+              <div className="max-w-[90%] rounded-lg rounded-tl-none bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 shadow-sm">
+                {isMedia && (
+                  <p className="mb-1.5 rounded bg-slate-100 py-3 text-center text-[11px] text-slate-500">
+                    {v.media?.file || v.media?.url ? `📎 ${info.headerType.toLowerCase()}` : `⚠️ add a ${info.headerType.toLowerCase()} above`}
+                  </p>
+                )}
+                {info.headerType === "TEXT" && info.headerText && <p className="mb-1 font-bold">{fillExample(info.headerText, v.headerParams || [])}</p>}
+                <p className="whitespace-pre-line">{fillExample(info.bodyText, v.params || [])}</p>
+              </div>
+              <p className="mt-1 text-center text-[10px] text-slate-500">Preview with example values</p>
+            </div>
+          )}
+          {info.headerVars === 0 && info.bodyVars === 0 && !isMedia && info.urlButtons.length === 0 && (
+            <p className="text-xs text-slate-400">This template has no variables to fill.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* =========================================================================
+   REMINDERS EDITOR (any number, before/after, minutes/hours/days)
+   ========================================================================= */
+const REMINDER_PRESETS: { label: string; r: Partial<Reminder> }[] = [
+  { label: "1 day before", r: { amount: 1, unit: "days", direction: "before" } },
+  { label: "2 hours before", r: { amount: 2, unit: "hours", direction: "before" } },
+  { label: "30 min before", r: { amount: 30, unit: "minutes", direction: "before" } },
+  {
+    label: "1 day after (feedback)",
+    r: { amount: 1, unit: "days", direction: "after", message: "Thanks for visiting, {name}! 🙏 How was your {service}? We'd love your feedback." },
+  },
+];
+
+const newReminder = (r: Partial<Reminder> = {}): Reminder => ({
+  id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+  enabled: true,
+  amount: 1,
+  unit: "days",
+  direction: "before",
+  message: "⏰ Reminder: your {service} is on *{date}* at *{time}*. See you soon, {name}!",
+  template: { name: "", language: "en", params: [] },
+  ...r,
+});
+
+function RemindersEditor({
+  reminders,
+  onChange,
+  templates,
+  tplError,
+}: {
+  reminders: Reminder[];
+  onChange: (list: Reminder[]) => void;
+  templates: any[];
+  tplError: string;
+}) {
+  const update = (i: number, patch: Partial<Reminder>) => onChange(reminders.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+
+  return (
+    <Card title={`Reminders (${reminders.filter((r) => r.enabled).length} active)`} icon={<Bell size={16} />}>
+      <p className="text-xs leading-5 text-slate-500">
+        Add as many as you like: before the appointment (e.g. 1 day and 2 hours before) or after it (e.g. a feedback message the
+        next day). Each one can use its own template. A &quot;before&quot; reminder whose time had already passed when the
+        customer booked is skipped, since they just got the confirmation.
+      </p>
+
+      {reminders.length === 0 && (
+        <div className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-400">No reminders. Add one below.</div>
+      )}
+
+      <div className="space-y-3">
+        {reminders.map((r, i) => (
+          <div key={r.id} className={`rounded-2xl border p-4 ${r.enabled ? "border-emerald-200 bg-white" : "border-slate-200 bg-slate-50 opacity-70"}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{i + 1}</span>
+              <span className="text-sm text-slate-600">Send</span>
+              <input
+                type="number"
+                min={0}
+                className="w-20 rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm"
+                value={r.amount}
+                onChange={(e) => update(i, { amount: Math.max(0, Number(e.target.value)) })}
+              />
+              <select className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm" value={r.unit} onChange={(e) => update(i, { unit: e.target.value as Reminder["unit"] })}>
+                <option value="minutes">minutes</option>
+                <option value="hours">hours</option>
+                <option value="days">days</option>
+              </select>
+              <select
+                className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm"
+                value={r.direction}
+                onChange={(e) => update(i, { direction: e.target.value as Reminder["direction"] })}
+              >
+                <option value="before">before</option>
+                <option value="after">after</option>
+              </select>
+              <span className="text-sm text-slate-600">the appointment {r.direction === "after" ? "ends" : "starts"}</span>
+              <div className="ml-auto flex items-center gap-3">
+                <Toggle checked={r.enabled} onChange={(v) => update(i, { enabled: v })} label="" />
+                <button onClick={() => onChange(reminders.filter((_, k) => k !== i))} className="text-slate-400 hover:text-rose-600" aria-label="Remove reminder">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-4 lg:grid-cols-2">
+              <TemplateEditor
+                value={r.template}
+                onChange={(t) => update(i, { template: t })}
+                templates={templates}
+                tplError={tplError}
+                defaults={["{name}", "{date}", "{time}", "{service}"]}
+              />
+              <div>
+                <label className={labelCls}>Plain-text message (used when no template is selected)</label>
+                <textarea rows={4} className={inputCls} value={r.message} onChange={(e) => update(i, { message: e.target.value })} />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Placeholders: <code>{"{name}"}</code> <code>{"{date}"}</code> <code>{"{time}"}</code> <code>{"{service}"}</code>{" "}
+                  <code>{"{phone}"}</code>
+                </p>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        <button
+          onClick={() => onChange([...reminders, newReminder()])}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-bold text-white hover:bg-emerald-700"
+        >
+          <Plus size={15} /> Add reminder
+        </button>
+        <span className="text-xs text-slate-400">Quick add:</span>
+        {REMINDER_PRESETS.map((p) => (
+          <button
+            key={p.label}
+            onClick={() => onChange([...reminders, newReminder(p.r)])}
+            className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
+          >
+            + {p.label}
+          </button>
+        ))}
+      </div>
+    </Card>
   );
 }
 

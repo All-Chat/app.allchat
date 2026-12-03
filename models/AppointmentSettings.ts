@@ -9,8 +9,37 @@ const TemplateRefSchema = new mongoose.Schema(
     name: { type: String, default: "" },
     language: { type: String, default: "en" },
     // Values for the template body variables {{1}}, {{2}}, ... in order.
-    // Placeholders: {name} {date} {time} {service}
+    // Placeholders: {name} {date} {time} {service} {phone}
     params: { type: [String], default: [] },
+    // Header of the approved template: "", TEXT, IMAGE, VIDEO or DOCUMENT
+    headerType: { type: String, default: "" },
+    headerParams: { type: [String], default: [] },
+    // Dynamic part of URL buttons, by button index
+    buttonParams: {
+      type: [{ index: Number, value: String, _id: false }],
+      default: [],
+    },
+    // Header media: a file stored on this server (lib/appointment-media.ts) or a public link
+    media: {
+      type: new mongoose.Schema(
+        { file: { type: String, default: "" }, url: { type: String, default: "" }, filename: { type: String, default: "" } },
+        { _id: false }
+      ),
+      default: null,
+    },
+  },
+  { _id: false }
+);
+
+const ReminderSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    enabled: { type: Boolean, default: true },
+    amount: { type: Number, default: 24 },
+    unit: { type: String, enum: ["minutes", "hours", "days"], default: "hours" },
+    direction: { type: String, enum: ["before", "after"], default: "before" },
+    message: { type: String, default: "" },
+    template: { type: TemplateRefSchema, default: () => ({}) },
   },
   { _id: false }
 );
@@ -62,7 +91,10 @@ const AppointmentSettingsSchema = new mongoose.Schema(
         "Sorry, there are no free slots right now. Our team will get back to you shortly.",
     },
 
-    // Reminders
+    // Reminders: any number, before or after the appointment (lib/appointment-reminders.ts).
+    // Until the list is saved once, the older single reminder below is used.
+    reminders: { type: [ReminderSchema], default: [] },
+    remindersConfigured: { type: Boolean, default: false },
     reminderEnabled: { type: Boolean, default: true },
     reminderHoursBefore: { type: Number, default: 24 },
     reminderMessage: {

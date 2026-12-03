@@ -30,6 +30,13 @@ function serialize(a: any) {
     source: a.source,
     notes: a.notes || "",
     reminderSentAt: a.reminderSentAt,
+    remindersSent: (a.remindersSent || []).map((r: any) => ({
+      label: r.label,
+      at: r.at,
+      ok: r.ok,
+      skipped: !!r.skipped,
+      error: r.error,
+    })),
     reminderError: a.reminderError,
     createdAt: a.createdAt,
   };
@@ -131,6 +138,8 @@ export async function PATCH(req: NextRequest) {
     appt.date = date;
     appt.time = time;
     appt.startAt = zonedToUtc(date, time, settings.timezone || "Asia/Kolkata");
+    appt.scheduledAt = new Date();
+    appt.remindersSent = [];
     appt.reminderSentAt = null;
     appt.reminderError = null;
     if (appt.status !== "booked" && !body.status) appt.status = "booked";

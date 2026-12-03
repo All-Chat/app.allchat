@@ -14,7 +14,6 @@ import Appointment from "../models/Appointment";
 import CustomerBirthday from "../models/CustomerBirthday";
 import Session from "../models/Session";
 import Message from "../models/Message";
-import User from "../models/User";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -245,9 +244,6 @@ export async function createAppointment(opts: {
     if (!free.includes(opts.time)) return { ok: false as const, error: "Slot is no longer available" };
   }
   const startAt = zonedToUtc(opts.date, opts.time, tz);
-  const hoursBefore = Number(settings.reminderHoursBefore) || 24;
-  // Booked inside the reminder window → the confirmation already acts as the reminder.
-  const insideWindow = startAt.getTime() - Date.now() <= hoursBefore * 3600000;
 
   const appt = await Appointment.create({
     userId: opts.userId,
@@ -263,7 +259,11 @@ export async function createAppointment(opts: {
     notes: opts.notes || "",
     workflowId: opts.workflowId || null,
     phoneNumberId: opts.phoneNumberId || null,
-    reminderSentAt: insideWindow ? new Date() : null,
+    // Reminders whose send time had already passed when this was booked are skipped
+    // (the booking confirmation covers them). See lib/appointment-reminders.ts.
+    scheduledAt: new Date(),
+    remindersSent: [],
+    reminderSentAt: null,
   });
   return { ok: true as const, appointment: appt };
 }
@@ -358,7 +358,7 @@ export type BookingCtx = {
   continueWith?: (nextStepId: string) => Promise<void>;
 };
 
-async function graphSend(accessToken: string, phoneNumberId: string, payload: any) {
+export async function graphSend(accessToken: string, phoneNumberId: string, payload: any) {
   try {
     const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
       method: "POST",
@@ -377,7 +377,7 @@ async function graphSend(accessToken: string, phoneNumberId: string, payload: an
   }
 }
 
-async function logOutgoing(
+export async function logOutgoing(
   userId: any,
   phone: string,
   phoneNumberId: string,
@@ -745,191 +745,9 @@ export async function handleAppointmentReply(ctx: BookingCtx, session: any, msg:
 }
 
 // ===========================================================================
-// BACKGROUND JOBS: REMINDERS + BIRTHDAYS
+// BACKGROUND JOBS: REMINDERS + BIRTHDAYS (lib/appointment-reminders.ts)
 // ===========================================================================
-async function resolveSender(userId: any, preferred?: string | null, fallback?: string | null) {
-  const user: any = await User.findById(userId)
-    .select("whatsappNumbers whatsappPhoneNumberId whatsappAccessToken")
-    .lean();
-  if (!user) return null;
-  const nums: any[] = (user.whatsappNumbers || []).filter(
-    (n: any) => n.whatsappPhoneNumberId && n.whatsappAccessToken
-  );
-  for (const want of [preferred, fallback]) {
-    if (!want) continue;
-    const hit = nums.find((n) => n.whatsappPhoneNumberId === want);
-    if (hit) return { phoneNumberId: hit.whatsappPhoneNumberId, accessToken: hit.whatsappAccessToken };
-    if (user.whatsappPhoneNumberId === want && user.whatsappAccessToken)
-      return { phoneNumberId: want, accessToken: user.whatsappAccessToken };
-  }
-  const active = nums.find((n) => n.isActive) || nums[0];
-  if (active) return { phoneNumberId: active.whatsappPhoneNumberId, accessToken: active.whatsappAccessToken };
-  if (user.whatsappPhoneNumberId && user.whatsappAccessToken)
-    return { phoneNumberId: user.whatsappPhoneNumberId, accessToken: user.whatsappAccessToken };
-  return null;
-}
-
-async function inServiceWindow(userId: any, phone: string) {
-  const since = new Date(Date.now() - 23.5 * 3600000);
-  const m = await Message.findOne({ userId, phone, direction: "in", createdAt: { $gte: since } })
-    .select("_id")
-    .lean();
-  return !!m;
-}
-
-/** Sends via approved template if configured, else free text inside the 24h window. */
-export async function notifyCustomer(opts: {
-  userId: any;
-  phone: string;
-  template?: { name?: string; language?: string; params?: string[] } | null;
-  text: string;
-  vars: Record<string, string>;
-  preferredNumberId?: string | null;
-  fallbackNumberId?: string | null;
-}) {
-  const sender = await resolveSender(opts.userId, opts.preferredNumberId, opts.fallbackNumberId);
-  if (!sender) return { ok: false, error: "No connected WhatsApp number" };
-  const body = fillPlaceholders(opts.text, opts.vars);
-
-  if (opts.template?.name) {
-    const params = (opts.template.params || []).filter((p) => p !== undefined);
-    const payload: any = {
-      to: opts.phone,
-      type: "template",
-      template: {
-        name: opts.template.name,
-        language: { code: opts.template.language || "en" },
-        ...(params.length
-          ? {
-              components: [
-                {
-                  type: "body",
-                  parameters: params.map((p) => ({
-                    type: "text",
-                    text: fillPlaceholders(p, opts.vars) || "-",
-                  })),
-                },
-              ],
-            }
-          : {}),
-      },
-    };
-    const res = await graphSend(sender.accessToken, sender.phoneNumberId, payload);
-    if (res.ok) {
-      await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, `[Template: ${opts.template.name}] ${body}`, res.id, {
-        messageType: "template",
-      });
-    }
-    return res;
-  }
-
-  if (!(await inServiceWindow(opts.userId, opts.phone))) {
-    return { ok: false, error: "Outside 24h window and no template selected" };
-  }
-  const res = await graphSend(sender.accessToken, sender.phoneNumberId, {
-    to: opts.phone,
-    type: "text",
-    text: { body },
-  });
-  if (res.ok) await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, body, res.id);
-  return res;
-}
-
-async function runReminders() {
-  const now = Date.now();
-  const due = await Appointment.find({
-    status: "booked",
-    reminderSentAt: null,
-    startAt: { $gt: new Date(now), $lte: new Date(now + 7 * 24 * 3600000) },
-  })
-    .limit(200)
-    .lean();
-  const settingsCache = new Map<string, any>();
-  let sent = 0;
-
-  for (const appt of due as any[]) {
-    const key = String(appt.userId);
-    if (!settingsCache.has(key)) settingsCache.set(key, await getAppointmentSettings(appt.userId, appt.tenantId));
-    const settings = settingsCache.get(key);
-    if (!settings.reminderEnabled) continue;
-    const hours = Number(settings.reminderHoursBefore) || 24;
-    if (new Date(appt.startAt).getTime() - now > hours * 3600000) continue;
-
-    const claimed = await Appointment.findOneAndUpdate(
-      { _id: appt._id, reminderSentAt: null },
-      { $set: { reminderSentAt: new Date() } }
-    );
-    if (!claimed) continue;
-
-    const res = await notifyCustomer({
-      userId: appt.userId,
-      phone: appt.phone,
-      template: settings.reminderTemplate,
-      text: settings.reminderMessage,
-      vars: {
-        name: appt.customerName,
-        date: formatDateLabel(appt.date, true),
-        time: formatTimeLabel(appt.time),
-        service: appt.serviceName,
-      },
-      preferredNumberId: appt.phoneNumberId,
-      fallbackNumberId: settings.defaultPhoneNumberId,
-    });
-    await Appointment.updateOne({ _id: appt._id }, { $set: { reminderError: res.ok ? null : res.error } });
-    if (res.ok) sent++;
-  }
-  return sent;
-}
-
-async function runBirthdays() {
-  const allSettings: any[] = await AppointmentSettings.find({ birthdayEnabled: true }).lean();
-  let sent = 0;
-  for (const settings of allSettings) {
-    const today = partsInTz(new Date(), settings.timezone || "Asia/Kolkata");
-    if (today.hour < (Number(settings.birthdaySendHour) || 0)) continue;
-
-    const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-    const dayMatch: any[] = [{ month: today.month, day: today.day }];
-    if (today.month === 2 && today.day === 28 && !isLeap(today.year)) dayMatch.push({ month: 2, day: 29 });
-
-    const people: any[] = await CustomerBirthday.find({
-      userId: settings.userId,
-      $or: dayMatch,
-      lastWishedYear: { $ne: today.year },
-    })
-      .limit(500)
-      .lean();
-
-    for (const person of people) {
-      const claimed = await CustomerBirthday.findOneAndUpdate(
-        { _id: person._id, lastWishedYear: { $ne: today.year } },
-        { $set: { lastWishedYear: today.year } }
-      );
-      if (!claimed) continue;
-      const res = await notifyCustomer({
-        userId: settings.userId,
-        phone: person.phone,
-        template: settings.birthdayTemplate,
-        text: settings.birthdayMessage,
-        vars: { name: person.name, date: "", time: "", service: settings.serviceName || "" },
-        preferredNumberId: person.phoneNumberId,
-        fallbackNumberId: settings.defaultPhoneNumberId,
-      });
-      await CustomerBirthday.updateOne({ _id: person._id }, { $set: { lastWishError: res.ok ? null : res.error } });
-      if (res.ok) sent++;
-    }
-  }
-  return sent;
-}
-
 export async function runAppointmentJobs() {
-  const reminders = await runReminders().catch((e) => {
-    console.error("[Appointments] Reminder job error:", e?.message || e);
-    return 0;
-  });
-  const birthdays = await runBirthdays().catch((e) => {
-    console.error("[Appointments] Birthday job error:", e?.message || e);
-    return 0;
-  });
-  return { reminders, birthdays };
+  const { runAppointmentJobs: run } = await import("./appointment-reminders");
+  return run();
 }

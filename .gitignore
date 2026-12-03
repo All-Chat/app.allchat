@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# appointment reminder media uploaded at runtime (lib/appointment-media.ts)
+/storage
