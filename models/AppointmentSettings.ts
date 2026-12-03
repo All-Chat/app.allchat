@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 
 /**
- * Per-user configuration for the Appointment / Test Drive booking system.
+ * Per-user configuration for the appointment booking system.
  * Kept separate from everything else so the existing calendar is untouched.
  */
 const TemplateRefSchema = new mongoose.Schema(
@@ -36,7 +36,7 @@ const AppointmentSettingsSchema = new mongoose.Schema(
     },
     tenantId: { type: String, default: null, index: true },
 
-    serviceName: { type: String, default: "Test Drive" },
+    serviceName: { type: String, default: "Appointment" },
     timezone: { type: String, default: "Asia/Kolkata" },
 
     // 0 = Sunday ... 6 = Saturday

@@ -17,6 +17,8 @@ import {
   saveState,
   customerName,
   getAppointmentSettings,
+  nodeOverrides,
+  applyOverrides,
   getAvailableDates,
   getFreeSlots,
   createAppointment,
@@ -326,6 +328,7 @@ async function upcomingFor(ctx: BookingCtx, settings: any) {
     userId: ctx.userId,
     phone: ctx.customerPhone,
     status: "booked",
+    serviceName: settings.serviceName || "Appointment",
     date: { $gte: today },
     startAt: { $gte: new Date() },
   })
@@ -337,7 +340,8 @@ async function upcomingFor(ctx: BookingCtx, settings: any) {
    Entry points
    ------------------------------------------------------------------------- */
 export async function startAiBooking(ctx: BookingCtx, step: any, workflowId: any) {
-  const settings = await getAppointmentSettings(ctx.userId, ctx.tenantId);
+  const overrides = nodeOverrides(step);
+  const settings = applyOverrides(await getAppointmentSettings(ctx.userId, ctx.tenantId), overrides);
   const state: any = {
     mode: "ai",
     stage: "chat",
@@ -347,6 +351,7 @@ export async function startAiBooking(ctx: BookingCtx, step: any, workflowId: any
     nextStepId: step.nextStepId || null,
     options: [],
     misses: 0,
+    overrides,
   };
   const name = firstName(await customerName(ctx.userId, ctx.customerPhone));
   const service = settings.serviceName || "appointment";
@@ -368,7 +373,7 @@ export async function startAiBooking(ctx: BookingCtx, step: any, workflowId: any
   }
 
   await saveState(ctx.customerPhone, state);
-  let intro = (step.message || "").trim() || `Let's book your ${service}! 🚗`;
+  let intro = (step.message || "").trim() || `Let's book your ${service}! 📅`;
   if (!name) intro = intro.replace(/\s*\{name\}/g, "");
   await say(ctx, {
     text: `${fillPlaceholders(intro, { name, service })}\n\nWhen are you free? You can say things like *tomorrow evening*, *Saturday 11am* or *next week*.`,
@@ -395,7 +400,7 @@ export async function handleAiReply(ctx: BookingCtx, state: any, msg: any) {
   ).trim();
   if (!id && !text) return false;
 
-  const settings = await getAppointmentSettings(ctx.userId, ctx.tenantId);
+  const settings = applyOverrides(await getAppointmentSettings(ctx.userId, ctx.tenantId), state.overrides);
   const tz = settings.timezone || "Asia/Kolkata";
   const today = partsInTz(new Date(), tz).date;
   const p = parseMessage(id ? "" : text, today);

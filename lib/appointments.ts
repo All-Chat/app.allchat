@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Appointment / Test Drive booking engine.
+ * Appointment booking engine (any service: test drives, dental visits, consultations...).
  *
  *  - Time & slot helpers (all dates are in the business timezone)
  *  - WhatsApp booking conversation (started by the workflow "appointment_node")
@@ -107,6 +107,24 @@ const isValidDateStr = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 // ===========================================================================
 // SETTINGS
 // ===========================================================================
+/**
+ * Per-node settings from the workflow "Book Appointment" node. They override the
+ * page-level defaults for that one conversation (e.g. "Dental Check-up").
+ */
+export function nodeOverrides(step: any) {
+  const o: any = {};
+  const name = String(step?.serviceName || "").trim();
+  if (name) o.serviceName = name.slice(0, 60);
+  if (typeof step?.askDob === "boolean") o.askDob = step.askDob;
+  const confirm = String(step?.confirmationMessage || "").trim();
+  if (confirm) o.confirmationMessage = confirm;
+  return o;
+}
+
+export function applyOverrides(settings: any, overrides: any) {
+  return overrides ? { ...settings, ...overrides } : settings;
+}
+
 export async function getAppointmentSettings(userId: any, tenantId: string | null = null) {
   let settings: any = await AppointmentSettings.findOne({ userId }).lean();
   if (!settings) {
@@ -218,6 +236,7 @@ export async function createAppointment(opts: {
   workflowId?: any;
   phoneNumberId?: string | null;
   skipAvailabilityCheck?: boolean;
+  serviceName?: string;
 }) {
   const { settings } = opts;
   const tz = settings.timezone || "Asia/Kolkata";
@@ -235,7 +254,7 @@ export async function createAppointment(opts: {
     tenantId: opts.tenantId,
     phone: opts.phone,
     customerName: opts.customerName || "Customer",
-    serviceName: settings.serviceName || "Appointment",
+    serviceName: opts.serviceName || settings.serviceName || "Appointment",
     date: opts.date,
     time: opts.time,
     startAt,
@@ -540,7 +559,8 @@ async function finishBooking(ctx: BookingCtx, settings: any, state: any) {
 
 /** Entry point from the workflow engine (stepType "appointment_node"). */
 export async function startAppointmentBooking(ctx: BookingCtx, step: any, workflowId: any) {
-  const settings = await getAppointmentSettings(ctx.userId, ctx.tenantId);
+  const overrides = nodeOverrides(step);
+  const settings = applyOverrides(await getAppointmentSettings(ctx.userId, ctx.tenantId), overrides);
   await Session.findOneAndUpdate(
     { phone: ctx.customerPhone },
     {
@@ -570,6 +590,7 @@ export async function startAppointmentBooking(ctx: BookingCtx, step: any, workfl
     stepId: step.id,
     nextStepId: step.nextStepId || null,
     intro: (step.message || "").trim(),
+    overrides,
   };
   await sendDatePicker(ctx, settings, state);
 }
@@ -616,7 +637,7 @@ export async function handleAppointmentReply(ctx: BookingCtx, session: any, msg:
     return true;
   }
 
-  const settings = await getAppointmentSettings(ctx.userId, ctx.tenantId);
+  const settings = applyOverrides(await getAppointmentSettings(ctx.userId, ctx.tenantId), state.overrides);
   const tz = settings.timezone || "Asia/Kolkata";
 
   // ---------------- DATE ----------------

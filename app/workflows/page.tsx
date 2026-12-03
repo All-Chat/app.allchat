@@ -519,21 +519,37 @@ const DelayNode = ({ data, id }: any) => {
 
 /* --- Appointment Booking Node --- */
 // Palette icon classes are built dynamically; keep them visible to Tailwind: bg-cyan-100 text-cyan-600
+const APPT_PRESETS = ["Test Drive", "Dental Appointment", "Consultation", "Salon Booking", "Site Visit", "Demo Call"];
+const APPT_DEFAULT_SERVICE = "Test Drive";
+const APPT_DEFAULT_MESSAGE = "Hi {name}! Let's book your {service} 📅";
+const APPT_DEFAULT_CONFIRM = "✅ Your {service} is booked for *{date}* at *{time}*. We look forward to seeing you, {name}!";
+
 const AppointmentNode = ({ data, id }: any) => {
   const { setNodes, deleteElements } = useReactFlow();
+  const [showMore, setShowMore] = useState(false);
   const update = (patch: any) => {
     setNodes((nds: Node[]) => nds.map((n: Node) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)));
   };
-  const updateMessage = (val: string) => update({ message: val });
   const mode = data.bookingMode === "menu" ? "menu" : "ai";
+  const service = (data.serviceName ?? APPT_DEFAULT_SERVICE) || "";
+  const askDob = data.askDob !== false;
+  const fill = (t: string) =>
+    t.replace(/\{service\}/g, service.trim() || "appointment").replace(/\{name\}/g, "Ravi").replace(/\{date\}/g, "Sat, 06 Dec").replace(/\{time\}/g, "11:00 AM");
+  const opening = fill((data.message || "").trim() || `Let's book your {service}! 📅`);
+  const inputCls =
+    "nodrag w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-400";
+
   return (
-    <div className="w-72 bg-white border border-cyan-200 shadow-lg rounded-2xl overflow-hidden group">
+    <div className="w-80 bg-white border border-cyan-200 shadow-lg rounded-2xl overflow-hidden group">
       <Handle type="target" position={Position.Left} className="!bg-cyan-500 !w-3 !h-3 !border-2 !border-white" />
       <Handle type="source" position={Position.Right} id="appt-out" className="!bg-cyan-500 !w-3 !h-3 !border-2 !border-white" />
-      <div className="p-3 border-b border-gray-100 flex justify-between items-center bg-gradient-to-r from-cyan-50 to-white">
-        <div className="flex items-center gap-2 text-cyan-700">
-          <CalendarClock size={14} />
-          <span className="text-xs font-bold uppercase tracking-wider">Book Appointment</span>
+      <div className="p-3 border-b border-gray-100 flex justify-between items-start bg-gradient-to-r from-cyan-50 to-white">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-cyan-700">
+            <CalendarClock size={13} />
+            <span className="text-[10px] font-bold uppercase tracking-wider">Book Appointment</span>
+          </div>
+          <p className="mt-0.5 truncate text-sm font-bold text-gray-900">{service.trim() || "Untitled service"}</p>
         </div>
         <button
           onClick={() => deleteElements({ nodes: [{ id }] })}
@@ -542,7 +558,37 @@ const AppointmentNode = ({ data, id }: any) => {
           <Trash2 size={14} />
         </button>
       </div>
-      <div className="p-3 space-y-2">
+
+      <div className="p-3 space-y-2.5">
+        {/* Service name */}
+        <div>
+          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">What is being booked?</label>
+          <input
+            value={service}
+            maxLength={60}
+            onChange={(e) => update({ serviceName: e.target.value })}
+            placeholder="e.g. Test Drive, Dental Appointment"
+            className={inputCls}
+          />
+          <div className="nodrag mt-1.5 flex flex-wrap gap-1">
+            {APPT_PRESETS.map((p) => (
+              <button
+                key={p}
+                onClick={() => update({ serviceName: p })}
+                className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold transition ${
+                  service === p ? "border-cyan-500 bg-cyan-500 text-white" : "border-gray-200 bg-white text-gray-500 hover:border-cyan-300 hover:text-cyan-700"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[9px] leading-tight text-gray-400">
+            Used in every WhatsApp message as <code>{"{service}"}</code>, and saved on the booking.
+          </p>
+        </div>
+
+        {/* Mode */}
         <div className="nodrag grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1">
           {[
             { v: "ai", label: "✨ Smart chat" },
@@ -561,20 +607,63 @@ const AppointmentNode = ({ data, id }: any) => {
         </div>
         <p className="text-[9px] text-gray-500 leading-tight">
           {mode === "ai"
-            ? "✨ Asks \"When are you free?\" and chats naturally (\"tomorrow evening\", \"sat 11am\", \"kal shaam\"). Checks busy days & free slots, suggests times, confirms, asks name/birthday, and handles reschedule & cancel. No external AI needed."
-            : "📋 Sends a list of free dates, then a list of free times. Busy days are skipped."}{" "}
-          Connect the right handle to continue after booking.
+            ? "Asks \"When are you free?\" and understands replies like \"tomorrow evening\", \"sat 11am\" or \"kal shaam\". Suggests free slots, confirms, and handles reschedule & cancel."
+            : "Sends a list of free dates, then a list of free times."}{" "}
+          Busy days and full slots are never offered.
         </p>
-        <textarea
-          rows={2}
-          value={data.message || ""}
-          onChange={(e) => updateMessage(e.target.value)}
-          placeholder="Opening line, e.g. Hi {name}! Let's book your test drive 🚗"
-          className="nodrag w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-400 resize-none"
-        />
-        <a href="/appointments" target="_blank" className="block text-[10px] font-semibold text-cyan-700 hover:underline">
-          Set hours & busy days →
-        </a>
+
+        {/* Opening line */}
+        <div>
+          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">Opening message</label>
+          <textarea
+            rows={2}
+            value={data.message || ""}
+            onChange={(e) => update({ message: e.target.value })}
+            placeholder={APPT_DEFAULT_MESSAGE}
+            className={`${inputCls} resize-none`}
+          />
+        </div>
+
+        {/* Live preview */}
+        <div className="rounded-xl bg-[#e5ddd5] p-2">
+          <div className="ml-auto max-w-[92%] rounded-lg rounded-tr-none bg-[#dcf8c6] px-2.5 py-1.5 text-[11px] leading-snug text-gray-800 shadow-sm whitespace-pre-line">
+            {opening}
+            {mode === "ai" ? "\n\nWhen are you free? You can say things like tomorrow evening, Saturday 11am or next week." : "\n\nPlease choose a date:"}
+          </div>
+          <p className="mt-1 text-center text-[8px] text-gray-500">Preview: what the customer sees ({"{name}"} shown as Ravi)</p>
+        </div>
+
+        {/* Options */}
+        <label className="nodrag flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-gray-100 px-2.5 py-2 text-[11px] text-gray-700">
+          <span>🎂 Ask date of birth (customer can skip)</span>
+          <input type="checkbox" checked={askDob} onChange={(e) => update({ askDob: e.target.checked })} className="h-3.5 w-3.5 accent-cyan-600" />
+        </label>
+
+        <button onClick={() => setShowMore(!showMore)} className="nodrag flex w-full items-center justify-between text-[10px] font-bold text-cyan-700">
+          <span>Custom confirmation message</span>
+          <ChevronDown size={12} className={`transition ${showMore ? "rotate-180" : ""}`} />
+        </button>
+        {showMore && (
+          <div className="space-y-1">
+            <textarea
+              rows={3}
+              value={data.confirmationMessage || ""}
+              onChange={(e) => update({ confirmationMessage: e.target.value })}
+              placeholder={APPT_DEFAULT_CONFIRM}
+              className={`${inputCls} resize-none text-xs`}
+            />
+            <p className="text-[9px] leading-tight text-gray-400">
+              Leave empty to use the one from the Appointments settings. Placeholders: {"{name} {service} {date} {time}"}
+            </p>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between border-t border-gray-100 pt-2">
+          <a href="/appointments" target="_blank" className="text-[10px] font-semibold text-cyan-700 hover:underline">
+            Hours & busy days →
+          </a>
+          <span className="text-[9px] text-gray-400">Right handle: after booking</span>
+        </div>
       </div>
     </div>
   );
@@ -1148,6 +1237,9 @@ function FlowCanvas({
           delaySeconds: step.delaySeconds || (step.stepType === "inactivity_node" ? 30 : 10),
           repeatCount: step.repeatCount || 1,
           bookingMode: step.bookingMode || "ai",
+          serviceName: step.serviceName,
+          askDob: step.askDob,
+          confirmationMessage: step.confirmationMessage || "",
         },
         draggable: true,
       });
@@ -1372,7 +1464,7 @@ function FlowCanvas({
       if (type === "opt_in_node") newData = {};
       if (type === "form_node") newData = { selectedForm: "" };
       if (type === "delay_node") newData = { delaySeconds: 10 };
-      if (type === "appointment_node") newData = { message: "Hi {name}! Let's book your test drive 🚗", bookingMode: "ai" };
+      if (type === "appointment_node") newData = { serviceName: APPT_DEFAULT_SERVICE, message: APPT_DEFAULT_MESSAGE, bookingMode: "ai", askDob: true, confirmationMessage: "" };
       if (type === "inactivity_node") newData = { message: "Hey! We noticed you haven't responded. Are you still there? 🙂", delaySeconds: 30, repeatCount: 1 };
       setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
     },
@@ -1392,7 +1484,7 @@ function FlowCanvas({
     if (type === "opt_in_node") newData = {};
     if (type === "form_node") newData = { selectedForm: "" };
     if (type === "delay_node") newData = { delaySeconds: 10 };
-    if (type === "appointment_node") newData = { message: "Hi {name}! Let's book your test drive 🚗", bookingMode: "ai" };
+    if (type === "appointment_node") newData = { serviceName: APPT_DEFAULT_SERVICE, message: APPT_DEFAULT_MESSAGE, bookingMode: "ai", askDob: true, confirmationMessage: "" };
     if (type === "inactivity_node") newData = { message: "Hey! We noticed you haven't responded. Are you still there? 🙂", delaySeconds: 30, repeatCount: 1 };
     setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
   };
@@ -1499,6 +1591,9 @@ function FlowCanvas({
           const apptTargetEdge = edges.find((e) => e.source === n.id && e.sourceHandle === "appt-out");
           stepData.nextStepId = apptTargetEdge?.target || null;
           stepData.bookingMode = n.data.bookingMode === "menu" ? "menu" : "ai";
+          stepData.serviceName = String(n.data.serviceName ?? APPT_DEFAULT_SERVICE).trim();
+          stepData.askDob = n.data.askDob !== false;
+          stepData.confirmationMessage = String(n.data.confirmationMessage || "").trim();
         }
         if (stepType === "url_action") {
           const urlTargetEdge = edges.find((e) => e.source === n.id && e.sourceHandle === "url-out");

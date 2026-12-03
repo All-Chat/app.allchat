@@ -12,7 +12,7 @@ const AppointmentSchema = new mongoose.Schema(
 
     phone: { type: String, required: true, index: true },
     customerName: { type: String, default: "Customer" },
-    serviceName: { type: String, default: "Test Drive" },
+    serviceName: { type: String, default: "Appointment" },
 
     date: { type: String, required: true }, // YYYY-MM-DD (business timezone)
     time: { type: String, required: true }, // HH:mm (business timezone)

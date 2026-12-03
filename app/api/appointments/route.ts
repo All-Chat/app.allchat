@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
   const to = sp.get("to");
   const status = sp.get("status");
   const q = (sp.get("q") || "").trim();
+  const service = sp.get("service");
 
   const query: any = { ...auth.filter };
   if (isDate(from) || isDate(to)) {
@@ -53,13 +54,21 @@ export async function GET(req: NextRequest) {
     if (isDate(to)) query.date.$lte = to;
   }
   if (status && status !== "all") query.status = status;
+  if (service && service !== "all") query.serviceName = service;
   if (q) {
     const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     query.$or = [{ customerName: rx }, { phone: rx }, { notes: rx }];
   }
 
-  const rows = await Appointment.find(query).sort({ date: 1, time: 1 }).limit(2000).lean();
-  return NextResponse.json({ success: true, appointments: rows.map(serialize) });
+  const [rows, services] = await Promise.all([
+    Appointment.find(query).sort({ date: 1, time: 1 }).limit(2000).lean(),
+    Appointment.distinct("serviceName", auth.filter),
+  ]);
+  return NextResponse.json({
+    success: true,
+    appointments: rows.map(serialize),
+    services: (services as string[]).filter(Boolean).sort(),
+  });
 }
 
 // POST /api/appointments  { phone, customerName, date, time, notes, force }
@@ -84,6 +93,7 @@ export async function POST(req: NextRequest) {
     time: body.time,
     source: "manual",
     notes: String(body.notes || ""),
+    serviceName: String(body.serviceName || "").trim().slice(0, 60) || undefined,
     phoneNumberId: settings.defaultPhoneNumberId || null,
     skipAvailabilityCheck: !!body.force,
   });

@@ -218,7 +218,7 @@ export default function AppointmentsPage() {
               <div>
                 <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white/80 px-3 py-1 text-xs font-semibold text-emerald-700 shadow-sm">
                   <CalendarClock size={14} />
-                  {(settings?.serviceName || "Appointment").toUpperCase()} MANAGEMENT
+                  APPOINTMENT MANAGEMENT
                 </div>
                 <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Appointments</h1>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
@@ -243,7 +243,7 @@ export default function AppointmentsPage() {
                     <Bell size={16} />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-800">Today&apos;s {settings?.serviceName || "appointments"}</p>
+                    <p className="text-sm font-bold text-slate-800">Today&apos;s appointments</p>
                     <p className="mt-1 text-sm text-slate-600">
                       {todaysAppts
                         .slice(0, 6)
@@ -520,6 +520,7 @@ function CalendarTab({
                   {list.slice(0, 3).map((a) => (
                     <div
                       key={a.id}
+                      title={`${a.serviceName} · ${a.customerName}`}
                       className={`truncate rounded border px-1 py-0.5 text-[10px] font-medium ${STATUS_META[a.status].chip}`}
                     >
                       {fmtTime(a.time)} {a.customerName}
@@ -585,7 +586,7 @@ function DayPanel({
   const [reason, setReason] = useState("");
   const [range, setRange] = useState({ start: "12:00", end: "14:00", reason: "" });
   const [slots, setSlots] = useState<string[]>([]);
-  const [form, setForm] = useState({ customerName: "", phone: "", time: "", notes: "" });
+  const [form, setForm] = useState({ customerName: "", phone: "", time: "", notes: "", serviceName: settings.serviceName || "Appointment" });
   const [saving, setSaving] = useState(false);
 
   const loadSlots = useCallback(async () => {
@@ -609,7 +610,7 @@ function DayPanel({
     try {
       await api("/api/appointments", { method: "POST", body: JSON.stringify({ ...form, date }) });
       notify("ok", "Appointment booked");
-      setForm({ customerName: "", phone: "", time: "", notes: "" });
+      setForm((f) => ({ customerName: "", phone: "", time: "", notes: "", serviceName: f.serviceName }));
       reload();
     } catch (e: any) {
       notify("err", e.message);
@@ -726,6 +727,7 @@ function DayPanel({
                     <p className="text-sm font-bold text-slate-800">
                       {fmtTime(a.time)} · {a.customerName}
                     </p>
+                    <p className="text-xs font-semibold text-emerald-700">{a.serviceName}</p>
                     <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
                       <Phone size={11} /> +{a.phone} · {a.source === "whatsapp" ? "via WhatsApp" : "added manually"}
                     </p>
@@ -767,13 +769,14 @@ function DayPanel({
                 </option>
               ))}
             </select>
-            <input className={inputCls} placeholder="Notes (car model, etc.)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <input className={inputCls} placeholder="Service, e.g. Consultation" value={form.serviceName} onChange={(e) => setForm({ ...form, serviceName: e.target.value })} />
+            <input className={inputCls} placeholder="Notes (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             <button
               onClick={book}
               disabled={saving}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              {saving && <Loader2 size={15} className="animate-spin" />} Book {settings.serviceName}
+              {saving && <Loader2 size={15} className="animate-spin" />} Book appointment
             </button>
           </div>
         )}
@@ -789,6 +792,8 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
   const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const [to, setTo] = useState(addDays(today, 30));
   const [status, setStatus] = useState("all");
+  const [service, setService] = useState("all");
+  const [services, setServices] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Appt[]>([]);
   const [loading, setLoading] = useState(true);
@@ -797,15 +802,16 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const p = new URLSearchParams({ from, to, status, q });
+      const p = new URLSearchParams({ from, to, status, q, service });
       const data = await api(`/api/appointments?${p}`);
       setRows(data.appointments || []);
+      setServices(data.services || []);
     } catch (e: any) {
       notify("err", e.message);
     } finally {
       setLoading(false);
     }
-  }, [from, to, status, q]);
+  }, [from, to, status, q, service]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -867,7 +873,7 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
   return (
     <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           <div>
             <label className={labelCls}>From</label>
             <input type="date" className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -883,6 +889,17 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
               {Object.entries(STATUS_META).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Service</label>
+            <select className={inputCls} value={service} onChange={(e) => setService(e.target.value)}>
+              <option value="all">All services</option>
+              {services.map((x) => (
+                <option key={x} value={x}>
+                  {x}
                 </option>
               ))}
             </select>
@@ -921,6 +938,7 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
             <tr>
               <th className="px-4 py-3">When</th>
               <th className="px-4 py-3">Customer</th>
+              <th className="px-4 py-3">Service</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Reminder</th>
               <th className="px-4 py-3">Status</th>
@@ -930,13 +948,13 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin text-emerald-600" />
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                   No appointments in this range.
                 </td>
               </tr>
@@ -984,6 +1002,7 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
                     <p className="text-xs text-slate-500">+{a.phone}</p>
                     {a.notes && <p className="mt-1 max-w-xs text-xs text-slate-500">{a.notes}</p>}
                   </td>
+                  <td className="px-4 py-3 text-xs font-semibold text-emerald-700">{a.serviceName}</td>
                   <td className="px-4 py-3 text-xs text-slate-600">{a.source === "whatsapp" ? "WhatsApp chat" : "Manual"}</td>
                   <td className="px-4 py-3 text-xs">
                     {a.reminderError ? (
@@ -1300,10 +1319,11 @@ function SettingsTab({
         <div className="space-y-1">
           <p className="font-semibold">How customers book in chat</p>
           <p>
-            Open <b>Workflows</b>, drag the <b>Book Appointment</b> node onto the canvas and connect it (for example from a
-            &quot;Book test drive&quot; button). The bot then shows free dates, then free times, asks for the date of birth
-            (optional), confirms the booking and continues to the next connected node. Busy days, closed days and full slots are
-            never offered.
+            Open <b>Workflows</b>, drag the <b>Book Appointment</b> node onto the canvas, give it a service name (for example
+            &quot;Consultation&quot;, &quot;Dental Check-up&quot; or &quot;Site Visit&quot;) and connect it, for example from a
+            &quot;Book now&quot; button. The assistant asks when the customer is free, suggests open slots, confirms the booking
+            and continues to the next connected node. Busy days, closed days and full slots are never offered, and every service
+            shares this one calendar.
           </p>
           <p className="text-xs text-sky-700">
             Placeholders you can use in messages: <code>{"{name}"}</code> <code>{"{date}"}</code> <code>{"{time}"}</code>{" "}
@@ -1316,8 +1336,9 @@ function SettingsTab({
         <Card title="Booking rules" icon={<CalendarClock size={16} />}>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Service name</label>
-              <input className={inputCls} value={s.serviceName} onChange={(e) => set("serviceName", e.target.value)} placeholder="Test Drive" />
+              <label className={labelCls}>Default service name</label>
+              <input className={inputCls} value={s.serviceName} onChange={(e) => set("serviceName", e.target.value)} placeholder="Appointment" />
+              <p className="mt-1 text-[11px] text-slate-400">Used for manual bookings and any workflow node without its own name.</p>
             </div>
             <div>
               <label className={labelCls}>Timezone</label>
