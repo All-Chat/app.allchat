@@ -8,6 +8,7 @@ const TemplateRefSchema = new mongoose.Schema(
   {
     name: { type: String, default: "" },
     language: { type: String, default: "en" },
+    category: { type: String, default: "" }, // MARKETING | UTILITY | AUTHENTICATION
     // Values for the template body variables {{1}}, {{2}}, ... in order.
     // Placeholders: {name} {date} {time} {service} {phone}
     params: { type: [String], default: [] },

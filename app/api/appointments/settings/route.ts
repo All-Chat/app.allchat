@@ -40,6 +40,9 @@ function cleanTemplate(t: any, userId: string) {
   return {
     name: String(t?.name || "").trim(),
     language: String(t?.language || "en").trim() || "en",
+    category: ["MARKETING", "UTILITY", "AUTHENTICATION"].includes(String(t?.category || "").toUpperCase())
+      ? String(t.category).toUpperCase()
+      : "",
     params: strList(t?.params, 20),
     headerType: ["TEXT", "IMAGE", "VIDEO", "DOCUMENT"].includes(headerType) ? headerType : "",
     headerParams: strList(t?.headerParams, 1),

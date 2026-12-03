@@ -63,6 +63,7 @@ type BusyBlock = { _id?: string; date: string; start: string; end: string; reaso
 type TemplateRef = {
   name: string;
   language: string;
+  category?: string;
   params: string[];
   headerType?: string;
   headerParams?: string[];
@@ -1031,10 +1032,11 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
                             {r.skipped ? "↷" : r.ok ? "✓" : r.error ? "✗" : "…"} {r.label}
                           </p>
                         ))}
+                        {a.reminderError?.startsWith("Insufficient") && <p className="text-amber-600">⚠ {a.reminderError}</p>}
                       </div>
                     ) : a.reminderError ? (
-                      <span className="text-rose-600" title={a.reminderError}>
-                        Failed
+                      <span className={a.reminderError.startsWith("Insufficient") ? "text-amber-600" : "text-rose-600"} title={a.reminderError}>
+                        {a.reminderError.startsWith("Insufficient") ? `⚠ ${a.reminderError}` : "Failed"}
                       </span>
                     ) : a.reminderSentAt ? (
                       <span className="text-emerald-700">Sent</span>
@@ -1516,6 +1518,7 @@ function TemplateEditor({
     onChange({
       name,
       language,
+      category: String(t?.category || "").toUpperCase(),
       headerType: a.headerType,
       headerParams: a.headerVars ? ["{service}"] : [],
       params: Array.from({ length: a.bodyVars }, (_, i) => defaults[i] || ""),

@@ -13,6 +13,9 @@ import Appointment from "../models/Appointment";
 import CustomerBirthday from "../models/CustomerBirthday";
 import Message from "../models/Message";
 import User from "../models/User";
+import Template from "../models/Template";
+import Transaction from "../models/Transaction";
+import { getPriceForCategory } from "./billing";
 import {
   formatDateLabel,
   formatTimeLabel,
@@ -26,6 +29,7 @@ import { metaMediaIdFor } from "./appointment-media";
 export type TemplateRef = {
   name?: string;
   language?: string;
+  category?: string; // MARKETING | UTILITY | AUTHENTICATION (sets the price)
   params?: string[]; // body {{1}}, {{2}}...
   headerType?: string; // "" | TEXT | IMAGE | VIDEO | DOCUMENT
   headerParams?: string[];
@@ -127,6 +131,82 @@ async function inServiceWindow(userId: any, phone: string) {
   return !!(await Message.findOne({ userId, phone, direction: "in", createdAt: { $gte: since } }).select("_id").lean());
 }
 
+// ---------------------------------------------------------------------------
+// Billing: same rules as drip campaigns and the workflow webhook
+// ---------------------------------------------------------------------------
+/** The account that pays: the parent tenant for sub-users, otherwise the user. */
+async function loadPayer(userId: any) {
+  const user: any = await User.findById(userId).lean();
+  if (!user) return null;
+  let payer: any = user;
+  if (user.parentTenantId) {
+    const parent = await User.findOne({ tenantId: user.parentTenantId }).lean();
+    if (parent) payer = parent;
+  }
+  return { user, payer };
+}
+
+async function templateCategory(userId: any, tpl: TemplateRef) {
+  if (tpl.category) return String(tpl.category).toUpperCase();
+  const t: any = await Template.findOne({ userId, name: tpl.name }).select("category").lean();
+  return String(t?.category || "MARKETING").toUpperCase();
+}
+
+/** Price of one template send, and whether the payer can afford it right now. */
+export async function templateCost(userId: any, tpl?: TemplateRef | null) {
+  if (!tpl?.name) return { price: 0, affordable: true, category: "" };
+  const who = await loadPayer(userId);
+  if (!who) return { price: 0, affordable: false, category: "" };
+  const category = await templateCategory(userId, tpl);
+  const price = Number(getPriceForCategory(who.payer, category)) || 0;
+  return { price, affordable: price <= 0 || Number(who.payer.balance || 0) >= price, category };
+}
+
+async function chargeTemplate(userId: any, phone: string, tpl: TemplateRef, purpose: string, wamid?: string) {
+  const who = await loadPayer(userId);
+  if (!who) return 0;
+  const category = await templateCategory(userId, tpl);
+  const price = Number(getPriceForCategory(who.payer, category)) || 0;
+  if (price <= 0) return 0;
+  await User.updateOne({ _id: who.payer._id }, { $inc: { balance: -price } });
+  await Transaction.create({
+    userId: who.payer._id,
+    type: "campaign",
+    amount: price,
+    status: "success",
+    description: purpose,
+    metadata: { phone, templateName: tpl.name, category, wamid: wamid || null, source: "appointments" },
+  }).catch(() => {});
+  return price;
+}
+
+/** Plain-text send: outgoing-message price with the free quota, like the workflow webhook. */
+async function chargeText(userId: any, phone: string, purpose: string) {
+  const who = await loadPayer(userId);
+  if (!who) return 0;
+  const self = who.user;
+  let enabled = self.outgoingMessageBillingEnabled;
+  let price = Number(self.pricePerOutgoingMessage || 0);
+  if (!enabled && String(who.payer._id) !== String(self._id)) {
+    enabled = who.payer.outgoingMessageBillingEnabled;
+    price = Number(who.payer.pricePerOutgoingMessage || 0);
+  }
+  await User.updateOne({ _id: self._id }, { $inc: { outgoingMessagesSent: 1 } });
+  if (!enabled || price <= 0) return 0;
+  const free = Number(self.freeOutgoingMessages || 0);
+  if (free > 0 && Number(self.outgoingMessagesSent || 0) < free) return 0;
+  await User.updateOne({ _id: who.payer._id }, { $inc: { balance: -price } });
+  await Transaction.create({
+    userId: who.payer._id,
+    type: "debit",
+    amount: price,
+    status: "success",
+    description: purpose,
+    metadata: { phone, source: "appointments" },
+  }).catch(() => {});
+  return price;
+}
+
 const MEDIA_TYPES = ["IMAGE", "VIDEO", "DOCUMENT"];
 
 /** Builds the WhatsApp template "components" array. Pure, so it can be tested. */
@@ -164,7 +244,10 @@ export async function notifyCustomer(opts: {
   vars: Record<string, string>;
   preferredNumberId?: string | null;
   fallbackNumberId?: string | null;
-}): Promise<{ ok: boolean; error?: string }> {
+  /** Shown in Transactions, e.g. "Appointment reminder (1 day before)" */
+  purpose?: string;
+}): Promise<{ ok: boolean; error?: string; charged?: number }> {
+  const purpose = opts.purpose || "Appointment message";
   const sender = await resolveSender(opts.userId, opts.preferredNumberId, opts.fallbackNumberId);
   if (!sender) return { ok: false, error: "No connected WhatsApp number" };
   const body = fillPlaceholders(opts.text || "", opts.vars);
@@ -194,13 +277,13 @@ export async function notifyCustomer(opts: {
         ...(components.length ? { components } : {}),
       },
     });
-    if (res.ok) {
-      await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, `[Template: ${tpl.name}] ${body}`.trim(), res.id, {
-        messageType: "template",
-        templateName: tpl.name,
-      });
-    }
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
+    if (!res.ok) return { ok: false, error: res.error };
+    await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, `[Template: ${tpl.name}] ${body}`.trim(), res.id, {
+      messageType: "template",
+      templateName: tpl.name,
+    });
+    const charged = await chargeTemplate(opts.userId, opts.phone, tpl, purpose, res.id);
+    return { ok: true, charged };
   }
 
   if (!body.trim()) return { ok: false, error: "No template selected and no message text" };
@@ -208,8 +291,10 @@ export async function notifyCustomer(opts: {
     return { ok: false, error: "Outside the 24h window and no template selected" };
   }
   const res = await graphSend(sender.accessToken, sender.phoneNumberId, { to: opts.phone, type: "text", text: { body } });
-  if (res.ok) await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, body, res.id);
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  if (!res.ok) return { ok: false, error: res.error };
+  await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, body, res.id);
+  const charged = await chargeText(opts.userId, opts.phone, purpose);
+  return { ok: true, charged };
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +324,18 @@ async function runReminders() {
       for (const rule of rules) {
         const state = reminderState(rule, appt, now);
         if (state !== "due" && state !== "skip") continue;
+
+        if (state === "due") {
+          const cost = await templateCost(appt.userId, rule.template);
+          if (!cost.affordable) {
+            // Not claimed, so it is tried again every minute until recharged (or too late).
+            await Appointment.updateOne(
+              { _id: appt._id },
+              { $set: { reminderError: `Insufficient balance for "${reminderLabel(rule)}" reminder: will send after recharge` } }
+            );
+            continue;
+          }
+        }
 
         const claimed = await Appointment.findOneAndUpdate(
           { _id: appt._id, "remindersSent.reminderId": { $ne: rule.id } },
@@ -271,7 +368,9 @@ async function runReminders() {
           },
           preferredNumberId: appt.phoneNumberId,
           fallbackNumberId: settings.defaultPhoneNumberId,
+          purpose: `Appointment reminder (${reminderLabel(rule)}): ${appt.serviceName}`,
         });
+        if (res.ok) await Appointment.updateOne({ _id: appt._id, reminderError: /^Insufficient balance/ }, { $set: { reminderError: null } });
         await Appointment.updateOne(
           { _id: appt._id, "remindersSent.reminderId": rule.id },
           { $set: { "remindersSent.$.ok": res.ok, "remindersSent.$.error": res.ok ? null : res.error || "Failed" } }
@@ -306,6 +405,14 @@ async function runBirthdays() {
       .lean();
 
     for (const person of people) {
+      const cost = await templateCost(settings.userId, settings.birthdayTemplate);
+      if (!cost.affordable) {
+        await CustomerBirthday.updateOne(
+          { _id: person._id },
+          { $set: { lastWishError: "Insufficient balance: will send after recharge (today only)" } }
+        );
+        continue;
+      }
       const claimed = await CustomerBirthday.findOneAndUpdate(
         { _id: person._id, lastWishedYear: { $ne: today.year } },
         { $set: { lastWishedYear: today.year } }
@@ -319,6 +426,7 @@ async function runBirthdays() {
         vars: { name: person.name, date: "", time: "", service: settings.serviceName || "", phone: person.phone },
         preferredNumberId: person.phoneNumberId,
         fallbackNumberId: settings.defaultPhoneNumberId,
+        purpose: `Birthday wish: ${person.name}`,
       });
       await CustomerBirthday.updateOne({ _id: person._id }, { $set: { lastWishError: res.ok ? null : res.error } });
       if (res.ok) sent++;
