@@ -522,6 +522,7 @@ const DelayNode = ({ data, id }: any) => {
 const APPT_PRESETS = ["Test Drive", "Dental Appointment", "Consultation", "Salon Booking", "Site Visit", "Demo Call"];
 const APPT_DEFAULT_SERVICE = "Test Drive";
 const APPT_DEFAULT_MESSAGE = "Hi {name}! Let's book your {service} 📅";
+const APPT_LEGACY_MESSAGES = ["Let's book your test drive! 🚗", "Hi {name}! Let's book your test drive 🚗"];
 const APPT_DEFAULT_CONFIRM = "✅ Your {service} is booked for *{date}* at *{time}*. We look forward to seeing you, {name}!";
 
 const AppointmentNode = ({ data, id }: any) => {
@@ -1224,7 +1225,10 @@ function FlowCanvas({
         type: step.stepType || "message",
         position: step.position || { x: Math.random() * 400, y: Math.random() * 400 },
         data: {
-          message: step.message,
+          message:
+            step.stepType === "appointment_node" && APPT_LEGACY_MESSAGES.includes((step.message || "").trim())
+              ? APPT_DEFAULT_MESSAGE
+              : step.message,
           buttons: step.buttons || [],
           mediaUrl: step.mediaUrl || null,
           mediaType: step.mediaType || null,

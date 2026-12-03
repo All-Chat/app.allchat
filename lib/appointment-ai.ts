@@ -373,7 +373,11 @@ export async function startAiBooking(ctx: BookingCtx, step: any, workflowId: any
   }
 
   await saveState(ctx.customerPhone, state);
-  let intro = (step.message || "").trim() || `Let's book your ${service}! 📅`;
+  // Nodes created before per-node service names saved a fixed "test drive" opening line.
+  // Treat those old defaults as "not customised" so the node's service name is used.
+  const LEGACY_INTROS = ["Let's book your test drive! 🚗", "Hi {name}! Let's book your test drive 🚗"];
+  const savedIntro = (step.message || "").trim();
+  let intro = savedIntro && !LEGACY_INTROS.includes(savedIntro) ? savedIntro : "Hi {name}! Let's book your {service} 📅";
   if (!name) intro = intro.replace(/\s*\{name\}/g, "");
   await say(ctx, {
     text: `${fillPlaceholders(intro, { name, service })}\n\nWhen are you free? You can say things like *tomorrow evening*, *Saturday 11am* or *next week*.`,
