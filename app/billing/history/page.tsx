@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
+import { AreaChart, DonutChart, ChartCard, StatCard, bucketByDay } from "@/components/ui/Charts";
 import {
   Wallet, ArrowDownCircle, ArrowUpCircle, Loader2, Search,
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FileText, Send, CheckCircle2, XCircle,
@@ -102,6 +104,21 @@ export default function TransactionHistoryPage() {
 
   const itemsPerPage = 10;
 
+  // Chart data: a larger, unpaginated slice of each tab, loaded once
+  const [chartTx, setChartTx] = useState<{ recharge: Transaction[]; usage: Transaction[]; messages: Transaction[] } | null>(null);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const load = (t: string) =>
+      fetch(`/api/user/transactions?type=${t}&page=1&limit=500`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => (d?.success ? (d.transactions as Transaction[]) || [] : []))
+        .catch(() => [] as Transaction[]);
+    Promise.all([load("recharge"), load("usage"), load("messages")]).then(([recharge, usage, messages]) =>
+      setChartTx({ recharge, usage, messages })
+    );
+  }, [status]);
+
   useEffect(() => {
     if (status === "unauthenticated") {
       router.push("/");
@@ -147,9 +164,7 @@ export default function TransactionHistoryPage() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -173,43 +188,47 @@ export default function TransactionHistoryPage() {
           </div>
 
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Current Balance</p>
-                <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
-                  {formatINR(summary.currentBalance)}
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-50">
-                <Wallet className="w-5 h-5 text-emerald-600" />
-              </div>
-            </div>
-
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Total Recharged</p>
-                <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1">
-                  {formatINR(summary.totalRecharged)}
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-50">
-                <TrendingUp className="w-5 h-5 text-emerald-600" />
-              </div>
-            </div>
-
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Total Spent</p>
-                <p className="text-xl sm:text-2xl font-extrabold text-red-600 mt-1">
-                  {formatINR(summary.totalSpent)}
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-red-50">
-                <TrendingDown className="w-5 h-5 text-red-600" />
-              </div>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 ac-stagger">
+            <StatCard label="Current Balance" value={summary.currentBalance} icon={Wallet} tone="emerald" format={formatINR} />
+            <StatCard label="Total Recharged" value={summary.totalRecharged} icon={TrendingUp} tone="sky" format={formatINR} />
+            <StatCard label="Total Spent" value={summary.totalSpent} icon={TrendingDown} tone="rose" format={formatINR} />
           </div>
+
+          {/* Charts */}
+          {chartTx && (() => {
+            const amt = (t: Transaction) => Math.abs(Number(t.amount) || 0);
+            const inflow = bucketByDay(chartTx.recharge, (t) => t.createdAt, 30, amt);
+            const outflow = bucketByDay([...chartTx.usage, ...chartTx.messages], (t) => t.createdAt, 30, amt);
+            const sum = (rows: Transaction[]) => Math.round(rows.reduce((a, t) => a + amt(t), 0) * 100) / 100;
+            const bySource = (src: string) => chartTx.usage.filter((t) => (t.metadata?.source || "campaign") === src);
+            const otherUsage = chartTx.usage.filter((t) => !["drip", "appointments"].includes(t.metadata?.source || "campaign"));
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <ChartCard className="lg:col-span-2" title="Money in vs money out" subtitle="Recharges and spending over the last 30 days (₹)">
+                  <AreaChart
+                    labels={inflow.labels}
+                    series={[
+                      { name: "Recharged", data: inflow.values.map((v) => Math.round(v * 100) / 100), color: "#10b981" },
+                      { name: "Spent", data: outflow.values.map((v) => Math.round(v * 100) / 100), color: "#f43f5e" },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Where the money went" subtitle="Spending by source (recent records)">
+                  <DonutChart
+                    size={150}
+                    thickness={18}
+                    centerLabel="Spent ₹"
+                    data={[
+                      { name: "Campaigns", value: sum(otherUsage), color: "#8b5cf6" },
+                      { name: "Drip campaigns", value: sum(bySource("drip")), color: "#0ea5e9" },
+                      { name: "Appointments", value: sum(bySource("appointments")), color: "#f59e0b" },
+                      { name: "Message charges", value: sum(chartTx.messages), color: "#f43f5e" },
+                    ].filter((d) => d.value > 0)}
+                  />
+                </ChartCard>
+              </div>
+            );
+          })()}
 
           {/* Tabs & Search — 3 tabs now */}
           <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">

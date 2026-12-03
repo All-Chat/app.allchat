@@ -4,11 +4,12 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import Link from "next/link";
 import {
   Eye, X, Search, Filter, Loader2, Trash2, FileSpreadsheet, 
-  PlusCircle, Link2, User, Phone, Tag, Calendar, Database, Settings
-} from "lucide-react";
+  PlusCircle, Link2, User, Phone, Tag, Calendar, Database, Settings, SlidersHorizontal } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useRouter } from "next/navigation";
@@ -108,9 +109,7 @@ export default function SheetSyncList() {
 
   if (status === "loading" || loading) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -184,26 +183,17 @@ export default function SheetSyncList() {
       <div className="md:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
           
-          {/* Beautiful Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-blue-100 shadow-lg shadow-blue-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-[#93C5FD]/40 rounded-full blur-3xl"></div>
-            <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 z-10">
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-blue-900 flex items-center gap-2">
-                  <FileSpreadsheet className="w-7 h-7 text-blue-600" /> Sheet Configurations
-                </h1>
-                <p className="text-blue-700/80 text-xs sm:text-sm mt-2 font-medium">
-                  View and manage your saved Google Sheet mappings.
-                </p>
-              </div>
-              <a 
-                href="/dashboard/google-sheet-manager" 
-                className="px-5 sm:px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-600 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all hover:scale-105 text-sm"
-              >
-                <PlusCircle size={16} /> New Sync
+          {/* Header */}
+          <PageHeader
+            icon={SlidersHorizontal}
+            title="Sheet Configurations"
+            description="View and manage your saved Google Sheet mappings."
+            actions={
+              <a href="/dashboard/google-sheet-manager" className={headerBtn.primary}>
+                <PlusCircle className="w-4 h-4" /> New Sync
               </a>
-            </div>
-          </div>
+            }
+          />
 
           {/* Toolbar */}
           <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 sm:gap-4">

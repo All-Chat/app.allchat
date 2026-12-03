@@ -11,6 +11,7 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Search, Send, Loader2, MessageSquare, CheckCheck,
   MoreVertical, Paperclip, Smile, Mic, Phone, Video,
@@ -997,9 +998,7 @@ export default function ChatPage() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 

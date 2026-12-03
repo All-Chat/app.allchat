@@ -4,6 +4,8 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
+import { StatCard, AreaChart, DonutChart, ChartCard, bucketByDay } from "@/components/ui/Charts";
 import {
   Send, Phone, FileText, Loader2, CheckCircle, XCircle,
   CheckCheck, Eye, X, Search, Filter, RefreshCw, Wallet,
@@ -107,6 +109,15 @@ export default function TestMessagesPage() {
 
   const itemsPerPage = 10;
 
+  // Chart data: recent messages regardless of the table's page/filter
+  const [chartMessages, setChartMessages] = useState<TestMessage[] | null>(null);
+  useEffect(() => {
+    fetch(`/api/whatsapp/test-messages?page=1&limit=500&search=&status=all`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setChartMessages(d?.success ? d.messages || [] : []))
+      .catch(() => setChartMessages([]));
+  }, []);
+
   const fetchBilling = async () => {
     try {
       const res = await fetch("/api/billing");
@@ -208,9 +219,7 @@ export default function TestMessagesPage() {
 
   if (sessionStatus === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -358,61 +367,12 @@ export default function TestMessagesPage() {
           </div>
 
           {/* ===================== STATS CARDS ===================== */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
-            {/* Total */}
-            <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center">
-                  <Inbox size={14} className="text-slate-500" />
-                </div>
-                <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">Total</p>
-              </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-slate-900">{stats.total}</p>
-            </div>
-
-            {/* Sent */}
-            <div className="bg-blue-50 p-3 sm:p-4 rounded-2xl border border-blue-100 shadow-sm">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-7 h-7 rounded-lg bg-blue-100 flex items-center justify-center">
-                  <CheckCircle size={14} className="text-blue-500" />
-                </div>
-                <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-blue-600">Sent</p>
-              </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-blue-700">{stats.sent}</p>
-            </div>
-
-            {/* Delivered */}
-            <div className="bg-cyan-50 p-3 sm:p-4 rounded-2xl border border-cyan-100 shadow-sm">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-7 h-7 rounded-lg bg-cyan-100 flex items-center justify-center">
-                  <CheckCheck size={14} className="text-cyan-500" />
-                </div>
-                <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-cyan-600">Delivered</p>
-              </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-cyan-700">{stats.delivered}</p>
-            </div>
-
-            {/* Read */}
-            <div className="bg-purple-50 p-3 sm:p-4 rounded-2xl border border-purple-100 shadow-sm">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-7 h-7 rounded-lg bg-purple-100 flex items-center justify-center">
-                  <Eye size={14} className="text-purple-500" />
-                </div>
-                <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-purple-600">Read</p>
-              </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-purple-700">{stats.read}</p>
-            </div>
-
-            {/* Failed */}
-            <div className="bg-red-50 p-3 sm:p-4 rounded-2xl border border-red-100 shadow-sm">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-7 h-7 rounded-lg bg-red-100 flex items-center justify-center">
-                  <XCircle size={14} className="text-red-500" />
-                </div>
-                <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-red-600">Failed</p>
-              </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-red-700">{stats.failed}</p>
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 ac-stagger">
+            <StatCard label="Total" value={stats.total} icon={Inbox} tone="slate" />
+            <StatCard label="Sent" value={stats.sent} icon={CheckCircle} tone="sky" />
+            <StatCard label="Delivered" value={stats.delivered} icon={CheckCheck} tone="emerald" />
+            <StatCard label="Read" value={stats.read} icon={Eye} tone="violet" />
+            <StatCard label="Failed" value={stats.failed} icon={XCircle} tone="rose" />
           </div>
 
           {/* ===================== DELIVERY OVERVIEW ===================== */}
@@ -488,6 +448,38 @@ export default function TestMessagesPage() {
               </div>
             </div>
           )}
+
+          {/* ===================== CHARTS ===================== */}
+          {chartMessages && chartMessages.length > 0 && (() => {
+            const all = bucketByDay(chartMessages, (m) => m.createdAt, 14);
+            const failed = bucketByDay(chartMessages.filter((m) => m.status === "failed"), (m) => m.createdAt, 14);
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <ChartCard className="lg:col-span-2" title="Daily test messages" subtitle="Messages sent and failed over the last 14 days">
+                  <AreaChart
+                    labels={all.labels}
+                    series={[
+                      { name: "All messages", data: all.values, color: "#0ea5e9" },
+                      { name: "Failed", data: failed.values, color: "#ef4444" },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Status breakdown" subtitle="Across all your test messages">
+                  <DonutChart
+                    size={150}
+                    thickness={18}
+                    centerLabel="Messages"
+                    data={[
+                      { name: "Read", value: stats.read, color: "#8b5cf6" },
+                      { name: "Delivered", value: stats.delivered, color: "#06b6d4" },
+                      { name: "Sent", value: stats.sent, color: "#3b82f6" },
+                      { name: "Failed", value: stats.failed, color: "#ef4444" },
+                    ].filter((d) => d.value > 0)}
+                  />
+                </ChartCard>
+              </div>
+            );
+          })()}
 
           {/* ===================== SEARCH & FILTER ===================== */}
           <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 sm:gap-4">

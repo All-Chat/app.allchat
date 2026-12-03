@@ -1,1 +1,465 @@
 @import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================
+   AllChat design layer — tokens, motion, shared components
+   ============================================================ */
+
+:root {
+  --ac-bg: #f4f7fb;
+  --ac-surface: #ffffff;
+  --ac-fg: #0f172a;
+  --ac-muted: #64748b;
+  --ac-border: #e2e8f0;
+  --ac-primary: #059669;
+  --ac-primary-2: #10b981;
+  --ac-primary-soft: #ecfdf5;
+  --ac-accent: #0ea5e9;
+  --ac-ring: rgba(16, 185, 129, 0.35);
+  --ac-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.08);
+  --ac-shadow-lg: 0 10px 40px -12px rgba(15, 23, 42, 0.18);
+  --ac-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background:
+    radial-gradient(1200px 600px at 100% -10%, rgba(16, 185, 129, 0.06), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(14, 165, 233, 0.05), transparent 60%),
+    var(--ac-bg);
+  background-attachment: fixed;
+  color: var(--ac-fg);
+}
+
+::selection {
+  background: #a7f3d0;
+  color: #064e3b;
+}
+
+/* ---------- Scrollbars ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+  background-clip: padding-box;
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes ac-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ac-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ac-scale-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes ac-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+@keyframes ac-progress {
+  0% { transform: translateX(-100%); }
+  50% { transform: translateX(-20%); }
+  100% { transform: translateX(0); }
+}
+@keyframes ac-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes ac-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes ac-grow-y {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes ac-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+}
+
+/* ---------- Motion utilities ---------- */
+.ac-animate-fade-up { animation: ac-fade-up 0.5s var(--ac-ease) backwards; }
+.ac-animate-fade-in { animation: ac-fade-in 0.4s ease both; }
+.ac-animate-scale-in { animation: ac-scale-in 0.35s var(--ac-ease) backwards; }
+.ac-float { animation: ac-float 3s ease-in-out infinite; }
+.ac-pulse-dot { animation: ac-pulse-ring 1.8s ease-out infinite; }
+
+/* Staggered children */
+.ac-stagger > * { animation: ac-fade-up 0.5s var(--ac-ease) backwards; }
+.ac-stagger > *:nth-child(1) { animation-delay: 0.02s; }
+.ac-stagger > *:nth-child(2) { animation-delay: 0.07s; }
+.ac-stagger > *:nth-child(3) { animation-delay: 0.12s; }
+.ac-stagger > *:nth-child(4) { animation-delay: 0.17s; }
+.ac-stagger > *:nth-child(5) { animation-delay: 0.22s; }
+.ac-stagger > *:nth-child(6) { animation-delay: 0.27s; }
+.ac-stagger > *:nth-child(7) { animation-delay: 0.32s; }
+.ac-stagger > *:nth-child(n + 8) { animation-delay: 0.36s; }
+
+/* Every page's <main> fades in on navigation.
+   Entrance animations use fill-mode "backwards" (never "both"/"forwards"): a
+   transform left on an ancestor would trap position:fixed children such as
+   full-screen editors and modals inside it. */
+main {
+  animation: ac-fade-up 0.45s var(--ac-ease) backwards;
+}
+
+/* ---------- Shared component classes ---------- */
+.ac-card {
+  background: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+  border-radius: 1rem;
+  box-shadow: var(--ac-shadow);
+  transition: box-shadow 0.25s var(--ac-ease), transform 0.25s var(--ac-ease), border-color 0.25s;
+}
+.ac-card-hover:hover {
+  box-shadow: var(--ac-shadow-lg);
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+}
+
+.ac-glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+}
+
+.ac-gradient-text {
+  background: linear-gradient(90deg, #047857, #10b981 45%, #0ea5e9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ac-skeleton {
+  background: linear-gradient(90deg, #eef2f7 0px, #f8fafc 120px, #eef2f7 240px);
+  background-size: 800px 100%;
+  animation: ac-shimmer 1.3s linear infinite;
+  border-radius: 0.5rem;
+}
+
+.ac-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: linear-gradient(135deg, #059669, #10b981);
+  color: #fff;
+  font-weight: 600;
+  border-radius: 0.75rem;
+  padding: 0.6rem 1rem;
+  box-shadow: 0 6px 16px -6px rgba(5, 150, 105, 0.55);
+  transition: transform 0.2s var(--ac-ease), box-shadow 0.2s, filter 0.2s;
+}
+.ac-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -8px rgba(5, 150, 105, 0.6);
+  filter: brightness(1.04);
+}
+.ac-btn-primary:active { transform: translateY(0) scale(0.98); }
+
+/* ---------- Global polish applied to existing pages ---------- */
+
+/* Buttons & links: tactile press feedback */
+button:not(:disabled),
+a {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity, filter;
+  transition-duration: 0.18s;
+  transition-timing-function: var(--ac-ease);
+}
+button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+/* Inputs: consistent focus ring */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+select,
+textarea {
+  transition: border-color 0.18s, box-shadow 0.18s, background-color 0.18s;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--ac-primary-2);
+  box-shadow: 0 0 0 4px var(--ac-ring);
+  outline: none;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--ac-primary);
+}
+
+/* Tables: sticky-feel headers and row hover */
+table thead th {
+  letter-spacing: 0.02em;
+}
+table tbody tr {
+  transition: background-color 0.15s ease;
+}
+table tbody tr:hover {
+  background-color: rgba(16, 185, 129, 0.045);
+}
+
+/* Cards built from utility classes get a softer shadow & lift */
+main .bg-white.rounded-2xl.border,
+main .bg-white.rounded-xl.border {
+  box-shadow: var(--ac-shadow);
+}
+
+/* Modals: animate any full-screen overlay's dialog */
+.fixed.inset-0 > .bg-white,
+.fixed.inset-0 > div > .bg-white {
+  animation: ac-scale-in 0.28s var(--ac-ease) backwards;
+}
+.fixed.inset-0.bg-black\/50,
+.fixed.inset-0.bg-black\/40,
+.fixed.inset-0.bg-black\/60,
+.fixed.inset-0.bg-slate-900\/50,
+.fixed.inset-0.bg-slate-900\/40,
+.fixed.inset-0.bg-slate-900\/60 {
+  animation: ac-fade-in 0.2s ease both;
+  backdrop-filter: blur(4px);
+}
+
+/* Toasts */
+.Toastify__toast {
+  border-radius: 0.875rem !important;
+  box-shadow: var(--ac-shadow-lg) !important;
+  font-size: 0.875rem;
+}
+
+/* ---------- Page-level polish (every page inside the app shell) ---------- */
+/* Pages sit in a container offset by the sidebar: `.md:ml-64` */
+
+/* 1. One consistent page title style */
+.md\:ml-64 h1 {
+  font-size: clamp(1.5rem, 1.15rem + 0.9vw, 1.875rem) !important;
+  line-height: 1.2 !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em !important;
+  color: #0f172a !important;
+}
+.md\:ml-64 h1 + p {
+  color: #64748b;
+}
+.dark .md\:ml-64 h1 { color: #f1f5f9 !important; }
+
+/* 2. Section headings get the same weight everywhere */
+.md\:ml-64 h2 {
+  letter-spacing: -0.01em;
+}
+
+/* 3. Cards in grids and lists ease in one after another */
+.md\:ml-64 .grid > .bg-white,
+.md\:ml-64 .grid > a > .bg-white,
+.md\:ml-64 .space-y-3 > .bg-white,
+.md\:ml-64 .space-y-4 > .bg-white {
+  animation: ac-fade-up 0.45s var(--ac-ease) backwards;
+}
+.md\:ml-64 .grid > :nth-child(2),
+.md\:ml-64 .space-y-3 > :nth-child(2),
+.md\:ml-64 .space-y-4 > :nth-child(2) { animation-delay: 0.04s; }
+.md\:ml-64 .grid > :nth-child(3),
+.md\:ml-64 .space-y-3 > :nth-child(3),
+.md\:ml-64 .space-y-4 > :nth-child(3) { animation-delay: 0.08s; }
+.md\:ml-64 .grid > :nth-child(4),
+.md\:ml-64 .space-y-3 > :nth-child(4),
+.md\:ml-64 .space-y-4 > :nth-child(4) { animation-delay: 0.12s; }
+.md\:ml-64 .grid > :nth-child(5),
+.md\:ml-64 .space-y-3 > :nth-child(5),
+.md\:ml-64 .space-y-4 > :nth-child(5) { animation-delay: 0.16s; }
+.md\:ml-64 .grid > :nth-child(n + 6),
+.md\:ml-64 .space-y-3 > :nth-child(n + 6),
+.md\:ml-64 .space-y-4 > :nth-child(n + 6) { animation-delay: 0.2s; }
+
+/* 4. Clickable cards lift slightly on hover */
+.md\:ml-64 a.bg-white.rounded-xl,
+.md\:ml-64 a.bg-white.rounded-2xl,
+.md\:ml-64 .cursor-pointer.bg-white.rounded-xl,
+.md\:ml-64 .cursor-pointer.bg-white.rounded-2xl {
+  transition: transform 0.22s var(--ac-ease), box-shadow 0.22s var(--ac-ease), border-color 0.22s;
+}
+.md\:ml-64 a.bg-white.rounded-xl:hover,
+.md\:ml-64 a.bg-white.rounded-2xl:hover,
+.md\:ml-64 .cursor-pointer.bg-white.rounded-xl:hover,
+.md\:ml-64 .cursor-pointer.bg-white.rounded-2xl:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ac-shadow-lg);
+}
+
+/* 5. Solid green action buttons: soft brand glow + lift */
+button.bg-emerald-500.text-white:not(:disabled),
+button.bg-emerald-600.text-white:not(:disabled),
+a.bg-emerald-500.text-white,
+a.bg-emerald-600.text-white {
+  box-shadow: 0 6px 14px -6px rgba(5, 150, 105, 0.55);
+}
+button.bg-emerald-500.text-white:not(:disabled):hover,
+button.bg-emerald-600.text-white:not(:disabled):hover,
+a.bg-emerald-500.text-white:hover,
+a.bg-emerald-600.text-white:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px -8px rgba(5, 150, 105, 0.6);
+}
+
+/* 6. Empty states: softer, centred, gently tinted */
+.md\:ml-64 .border-dashed.text-center {
+  background-image: radial-gradient(400px 140px at 50% 0%, rgba(16, 185, 129, 0.05), transparent 70%);
+}
+
+/* 7. Small pill badges: crisper text */
+.md\:ml-64 .rounded-full.text-\[10px\],
+.md\:ml-64 .rounded-md.text-\[9px\],
+.md\:ml-64 .rounded-full.text-\[9px\] {
+  letter-spacing: 0.03em;
+}
+
+/* 8. Full-page loading spinners: add a soft pulsing halo */
+.min-h-screen.items-center.justify-center > .animate-spin {
+  filter: drop-shadow(0 0 10px rgba(16, 185, 129, 0.35));
+}
+
+/* 9. Table headers: subtle tinted background, consistent text */
+.md\:ml-64 table thead {
+  background-color: #f8fafc;
+}
+.dark .md\:ml-64 table thead { background-color: #0f172a; }
+.md\:ml-64 table thead th {
+  color: #64748b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+/* While a full-screen editor is open, hide floating widgets that would cover its controls */
+body.ac-editor-fullscreen .chatbot-fab,
+body.ac-editor-fullscreen .chatbot-window {
+  display: none !important;
+}
+
+/* ---------- Charts ---------- */
+.ac-chart-line {
+  /* paths set pathLength="1", so this works for any line length */
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ac-draw 1.4s var(--ac-ease) forwards;
+}
+.ac-chart-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: ac-grow-y 0.8s var(--ac-ease) both;
+}
+.ac-chart-area {
+  animation: ac-fade-in 1s ease 0.3s both;
+}
+
+/* ---------- Dark mode (opt-in via theme toggle) ---------- */
+.dark {
+  color-scheme: dark;
+  --ac-bg: #0b1220;
+  --ac-surface: #111a2e;
+  --ac-fg: #e2e8f0;
+  --ac-muted: #94a3b8;
+  --ac-border: #1e293b;
+  --ac-primary-soft: rgba(16, 185, 129, 0.12);
+  --ac-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px -4px rgba(0, 0, 0, 0.4);
+}
+.dark body { color: var(--ac-fg); }
+.dark .bg-white { background-color: var(--ac-surface) !important; }
+.dark .bg-white\/80,
+.dark .ac-glass { background-color: rgba(17, 26, 46, 0.8) !important; }
+.dark .bg-slate-50,
+.dark .bg-gray-50 { background-color: #0f172a !important; }
+/* Translucent white/slate variants (e.g. bg-white/95, bg-slate-50/80) */
+.dark [class*="bg-white/"]:not(.ac-glass) { background-color: rgba(17, 26, 46, 0.92) !important; }
+.dark [class*="bg-slate-50/"],
+.dark [class*="bg-gray-50/"] { background-color: rgba(15, 23, 42, 0.85) !important; }
+.dark [class*="hover:bg-slate-50"]:hover,
+.dark [class*="hover:bg-slate-100"]:hover,
+.dark [class*="hover:bg-gray-50"]:hover,
+.dark [class*="hover:bg-gray-100"]:hover { background-color: #1e293b !important; }
+/* Light pastel gradients (from-*-50 / to-white) become dark tinted panels */
+.dark [class*="bg-gradient-to"][class*="-50 "],
+.dark [class*="bg-gradient-to"][class$="-50"],
+.dark [class*="bg-gradient-to"][class*="to-white"] {
+  background-image: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(17, 26, 46, 0.95)) !important;
+}
+/* Keep the brand logo readable on dark surfaces */
+.dark .ac-logo {
+  background: #fff;
+  border-radius: 0.6rem;
+  padding: 2px 8px;
+}
+.dark .bg-slate-100,
+.dark .bg-gray-100 { background-color: #1e293b !important; }
+.dark .border-slate-200,
+.dark .border-slate-100,
+.dark .border-gray-200,
+.dark .border-gray-100 { border-color: var(--ac-border) !important; }
+.dark .text-slate-900,
+.dark .text-gray-900,
+.dark .text-slate-800,
+.dark .text-gray-800 { color: #f1f5f9 !important; }
+.dark .text-slate-700,
+.dark .text-gray-700,
+.dark .text-slate-600,
+.dark .text-gray-600 { color: #cbd5e1 !important; }
+.dark .text-slate-500,
+.dark .text-gray-500 { color: #94a3b8 !important; }
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+.dark .ac-skeleton {
+  background: linear-gradient(90deg, #1e293b 0px, #273449 120px, #1e293b 240px);
+  background-size: 800px 100%;
+}
+.dark table tbody tr:hover { background-color: rgba(16, 185, 129, 0.08); }
+.dark .bg-emerald-50,
+.dark .bg-green-50 { background-color: rgba(16, 185, 129, 0.12) !important; }
+.dark .bg-red-50 { background-color: rgba(239, 68, 68, 0.12) !important; }
+.dark .bg-amber-50 { background-color: rgba(245, 158, 11, 0.12) !important; }
+.dark .bg-blue-50 { background-color: rgba(59, 130, 246, 0.12) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+
+
+
+
+
+
+
+

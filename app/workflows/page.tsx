@@ -9,6 +9,8 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import ReactFlow, {
   Background,
   Controls,
@@ -61,8 +63,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  CalendarClock,
-} from "lucide-react";
+  CalendarClock, GitBranch } from "lucide-react";
 
 import { useSession } from "next-auth/react";
 
@@ -1180,6 +1181,23 @@ function FlowCanvas({
   onWabaNumberChange: (id: string | null) => void;
 }) {
   const [isFullScreen, setIsFullScreen] = useState(false);
+
+  // Full-screen editor: Esc exits, and the page behind it stops scrolling.
+  useEffect(() => {
+    if (!isFullScreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullScreen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.body.classList.add("ac-editor-fullscreen");
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.classList.remove("ac-editor-fullscreen");
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isFullScreen]);
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition } = useReactFlow();
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
@@ -1627,7 +1645,7 @@ function FlowCanvas({
   return (
     <div
       className={`overflow-hidden flex flex-col transition-all duration-300 ease-in-out ${
-        isFullScreen ? "fixed inset-0 z-50 bg-white h-screen w-screen" : "bg-white rounded-2xl border border-gray-200 shadow-sm relative h-[80vh]"
+        isFullScreen ? "fixed inset-0 z-[100] bg-white h-screen w-screen" : "bg-white rounded-2xl border border-gray-200 shadow-sm relative h-[80vh]"
       }`}
     >
       <div className="p-3 border-b border-gray-100 bg-white z-30 flex items-center justify-between shadow-sm shrink-0">
@@ -1690,6 +1708,8 @@ function FlowCanvas({
           </button>
           <button
             onClick={() => setIsFullScreen(!isFullScreen)}
+            title={isFullScreen ? "Exit full screen (Esc)" : "Full screen"}
+            aria-label={isFullScreen ? "Exit full screen" : "Full screen"}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors border border-gray-200"
           >
             {isFullScreen ? <Minimize size={16} /> : <Maximize size={16} />}
@@ -2276,9 +2296,7 @@ export default function Home() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -2313,13 +2331,11 @@ export default function Home() {
       <Sidebar />
       <main className="ml-0 md:ml-64 min-h-screen flex flex-col">
         <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-          <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-gray-200 -mx-4 sm:-mx-6 px-4 sm:px-6 py-4">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div>
-                  <h1 className="text-xl font-bold text-gray-900">Workflows</h1>
-                  <p className="text-sm text-gray-400 mt-0.5">Drag, drop, and connect nodes like n8n</p>
-                </div>
+          <PageHeader
+            icon={GitBranch}
+            title="Workflows"
+            description="Drag, drop and connect nodes to automate your conversations."
+            actions={<>
                 {workflowLimit && (
                   <div
                     className={`hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
@@ -2343,28 +2359,12 @@ export default function Home() {
                     )}
                   </div>
                 )}
-              </div>
-              <div className="flex flex-col sm:flex-row w-full sm:w-auto items-stretch sm:items-center gap-3">
-                <div className="relative flex-1 sm:flex-none">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <circle cx="11" cy="11" r="8" />
-                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                    </svg>
-                  </span>
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search workflows…"
-                    className="w-full sm:w-64 pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition-all"
-                  />
-                </div>
                 <input ref={importInputRef} type="file" accept=".json,application/json" className="hidden" onChange={importWorkflow} />
                 <button
                   onClick={() => importInputRef.current?.click()}
                   disabled={isAtLimit || importing}
                   title="Import a workflow from a .json file"
-                  className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50/50 hover:text-emerald-700 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Import JSON
                 </button>
@@ -2377,11 +2377,27 @@ export default function Home() {
                 >
                   {isAtLimit ? <AlertTriangle size={16} /> : <Plus size={16} />} {isAtLimit ? "Limit Reached" : "Create Workflow"}
                 </button>
-              </div>
-            </div>
+            </>}
+          >
+                <div className="relative w-full sm:max-w-md">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </span>
+                  <input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search workflows…"
+                    className="w-full pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition-all"
+                  />
+                </div>
+          </PageHeader>
+
             {isLimitActive && (
               <div
-                className={`mt-3 rounded-xl p-3 flex items-center gap-3 text-sm border ${
+                className={`rounded-xl p-3 flex items-center gap-3 text-sm border ${
                   isAtLimit
                     ? "bg-red-50 border-red-200 text-red-700"
                     : usagePercent >= 80
@@ -2405,7 +2421,6 @@ export default function Home() {
                 <span className="text-xs font-bold shrink-0">{usagePercent}%</span>
               </div>
             )}
-          </header>
 
           {editId !== null && (
             <WorkflowForm

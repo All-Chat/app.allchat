@@ -10,6 +10,7 @@ import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Droplets, Plus, Pause, Play, Square, Trash2, Loader2, ChevronDown, ChevronUp, Clock,
   LayoutTemplate, MessageSquare, AlertTriangle, RefreshCw, Users, BarChart3, Copy, Reply, Sheet, ExternalLink, Pencil,
@@ -262,7 +263,7 @@ export default function DripCampaignsPage() {
   };
 
   if (status === "loading" || campaigns === null) {
-    return <div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>;
+    return <PageLoader />;
   }
 
   return (

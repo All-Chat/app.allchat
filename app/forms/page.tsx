@@ -4,12 +4,13 @@
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Loader2, Plus, Trash2, FileText, Save, Sparkles, Type, Mail, Hash, 
   Clock, CheckCircle2, AlertCircle, Eye, Pencil, X,AlignCenter,
   Gauge, Infinity as InfinityIcon,
-  AlertTriangle,
-} from "lucide-react";
+  AlertTriangle, FormInput } from "lucide-react";
 import { toast } from "react-toastify";
 
 interface LimitInfo {
@@ -226,9 +227,7 @@ export default function FormsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -239,25 +238,11 @@ export default function FormsPage() {
       <div className="md:ml-64 p-4 sm:p-6 lg:p-10 overflow-y-auto min-h-screen">
         <div className="max-w-7xl mx-auto space-y-8">
 
-          {/* Gradient Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-emerald-100 shadow-lg shadow-emerald-100/50">
-            <div className="absolute -top-12 -right-12 w-48 h-48 bg-[#6EE7B7]/30 rounded-full blur-3xl"></div>
-            <div className="relative flex items-center justify-between gap-4 z-10">
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white flex items-center justify-center shadow-md">
-                  <Sparkles className="text-emerald-600" size={20} />
-                </div>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-emerald-900">
-                    Form Builder
-                  </h1>
-                  <p className="text-emerald-700/80 text-xs sm:text-sm mt-1 font-medium">
-                    Create custom conversational forms with smart reminders.
-                  </p>
-                </div>
-              </div>
-
-              {/* ✅ Limit Badge in Header */}
+          <PageHeader
+            icon={FormInput}
+            title="Form Builder"
+            description="Create custom conversational forms with smart reminders."
+            actions={<>
               {formLimit && (
                 <div
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
@@ -288,8 +273,8 @@ export default function FormsPage() {
                   )}
                 </div>
               )}
-            </div>
-          </div>
+            </>}
+          />
 
           {/* ✅ Limit Warning Bar */}
           {isLimitActive && (

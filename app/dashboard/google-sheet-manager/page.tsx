@@ -4,10 +4,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   FileSpreadsheet, Link as LinkIcon, RefreshCw, PlusCircle, Save,
-  CheckCircle, X, Tag, Database, Loader2, Eye, ArrowLeft
-} from "lucide-react";
+  CheckCircle, X, Tag, Database, Loader2, Eye, ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -120,9 +121,7 @@ export default function SheetSyncManager() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -133,19 +132,16 @@ export default function SheetSyncManager() {
         <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8">
           
           {/* Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-blue-100 shadow-lg shadow-blue-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-[#93C5FD]/40 rounded-full blur-3xl"></div>
-            <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 z-10">
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-blue-900 flex items-center gap-2">
-                  <Database className="w-7 h-7 text-blue-600" /> Google Sheet Sync
-                </h1>
-                <p className="text-blue-700/80 text-xs sm:text-sm mt-2 font-medium">
-                  Fetch data from your Google Sheet, map the fields, and save the configuration securely.
-                </p>
-              </div>
-            </div>
-          </div>
+          <PageHeader
+            icon={Database}
+            title="Google Sheet Sync"
+            description="Fetch data from your Google Sheet, map the fields and save the configuration securely."
+            actions={
+              <a href="/dashboard/sheet-sync-list" className={headerBtn.secondary}>
+                <SlidersHorizontal className="w-4 h-4" /> Saved configurations
+              </a>
+            }
+          />
 
           {/* Fetch URL & Name Card */}
           <div className="bg-white p-5 sm:p-8 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-100 space-y-5 hover:shadow-md transition-shadow">
@@ -178,7 +174,7 @@ export default function SheetSyncManager() {
                 <button
                   onClick={handleFetchData}
                   disabled={fetching}
-                  className="px-6 py-3.5 bg-gradient-to-r from-blue-500 to-sky-600 text-white rounded-xl font-bold hover:from-blue-600 hover:to-sky-700 transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="px-6 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-700 transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   {fetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw size={16} />}
                   {fetching ? "Fetching..." : "Fetch Data"}
@@ -271,7 +267,7 @@ export default function SheetSyncManager() {
               {/* Data Preview Table */}
               <div className="bg-white p-5 sm:p-8 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
                 <label className="text-[11px] font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-2 mb-4">
-                  <FileSpreadsheet size={14} className="text-blue-500" /> Data Preview (First {rows.length} Rows)
+                  <FileSpreadsheet size={14} className="text-emerald-500" /> Data Preview (First {rows.length} Rows)
                 </label>
                 
                 <div className="overflow-x-auto rounded-xl border border-slate-200">

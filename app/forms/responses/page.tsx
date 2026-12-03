@@ -3,9 +3,11 @@
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
+import { StatCard, AreaChart, BarList, ChartCard, bucketByDay } from "@/components/ui/Charts";
 import { 
   Loader2, FileText, Phone, ClipboardList, User, 
-  Download, FileSpreadsheet, CheckCircle2, Square 
+  Download, FileSpreadsheet, CheckCircle2, Square, CalendarDays, TrendingUp 
 } from "lucide-react";
 import { toast } from "react-toastify";
 
@@ -35,9 +37,7 @@ export default function FormResponsesPage() {
   }, [status]);
 
   if (loading) return (
-    <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-      <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-    </div>
+    <PageLoader />
   );
 
   const filteredResponses = responses.filter(r => r.formId === selectedFormId);
@@ -168,6 +168,44 @@ export default function FormResponsesPage() {
               <FileSpreadsheet size={16} /> Download Full Report
             </button>
           </div>
+
+          {/* Analytics */}
+          {(() => {
+            const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+            const weekAgo = new Date(startOfToday); weekAgo.setDate(weekAgo.getDate() - 6);
+            const scope = selectedFormId ? filteredResponses : responses;
+            const today = scope.filter((r) => new Date(r.createdAt) >= startOfToday).length;
+            const week = scope.filter((r) => new Date(r.createdAt) >= weekAgo).length;
+            const daily = bucketByDay(scope, (r: any) => r.createdAt, 30);
+            const selectedName = forms.find((f) => f._id === selectedFormId)?.name;
+            const perForm = forms
+              .map((f) => ({ name: f.name || "Untitled form", value: responses.filter((r) => r.formId === f._id).length }))
+              .filter((x) => x.value > 0)
+              .sort((a, b) => b.value - a.value)
+              .slice(0, 6);
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 ac-stagger">
+                  <StatCard label={selectedName ? "Responses (this form)" : "Total responses"} value={scope.length} icon={ClipboardList} tone="emerald" />
+                  <StatCard label="Forms" value={forms.length} icon={FileText} tone="sky" />
+                  <StatCard label="Last 7 days" value={week} icon={TrendingUp} tone="violet" />
+                  <StatCard label="Today" value={today} icon={CalendarDays} tone="amber" />
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <ChartCard
+                    className="lg:col-span-2"
+                    title="Submissions over time"
+                    subtitle={selectedName ? `“${selectedName}” · last 30 days` : "All forms · last 30 days (select a form below to focus)"}
+                  >
+                    <AreaChart labels={daily.labels} series={[{ name: "Submissions", data: daily.values, color: "#14b8a6" }]} />
+                  </ChartCard>
+                  <ChartCard title="Top forms" subtitle="Completed responses per form">
+                    <BarList items={perForm} />
+                  </ChartCard>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             

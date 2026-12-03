@@ -4,6 +4,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import {
   Loader2, Inbox, PenSquare, X, Send, ArrowLeft, Trash2,
   MessageSquare, Users, Mail, MailOpen, Search, ChevronDown, Lock, Globe2,
@@ -332,23 +333,17 @@ export default function TeamInboxPage() {
       <div className="md:ml-64 flex-1 flex flex-col min-h-0 p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto w-full flex-1 flex flex-col min-h-0">
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4 shrink-0">
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-sky-50 rounded-2xl ring-1 ring-sky-100">
-                <Inbox className="w-6 h-6 text-sky-500" />
-              </div>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-800">Team Inbox</h1>
-                <p className="text-gray-500 text-sm">Internal chat between you and your team members.</p>
-              </div>
-            </div>
-            <button
-              onClick={() => setShowCompose(true)}
-              className="flex items-center gap-2 px-5 py-3 bg-sky-50 text-sky-600 font-bold rounded-xl ring-1 ring-sky-100 hover:bg-sky-100 transition-all"
-            >
-              <PenSquare size={18} /> New Message
-            </button>
-          </div>
+          <PageHeader
+            className="mb-6 shrink-0"
+            icon={Inbox}
+            title="Team Inbox"
+            description="Internal chat between you and your team members."
+            actions={
+              <button onClick={() => setShowCompose(true)} className={headerBtn.primary}>
+                <PenSquare size={16} /> New Message
+              </button>
+            }
+          />
 
           {members.length > 0 && (
             <div className="flex items-center gap-2 mb-6 bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-sm overflow-x-auto shrink-0">
@@ -357,7 +352,7 @@ export default function TeamInboxPage() {
               {members.map(m => (
                 <span key={m._id} className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-full text-xs font-semibold text-slate-600 shrink-0">
                   <Avatar name={m.name} size={4 as any} />
-                  {m.name} {m.role === "owner" && <span className="text-sky-500">(Owner)</span>}
+                  {m.name} {m.role === "owner" && <span className="text-emerald-500">(Owner)</span>}
                 </span>
               ))}
             </div>
@@ -376,7 +371,7 @@ export default function TeamInboxPage() {
                     value={search}
                     onChange={e => setSearch(e.target.value)}
                     placeholder="Search conversations..."
-                    className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-sky-200 focus:bg-white outline-none transition-all"
+                    className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-200 focus:bg-white outline-none transition-all"
                   />
                 </div>
               </div>
@@ -412,10 +407,10 @@ export default function TeamInboxPage() {
                           <span className="font-semibold">{t.lastSender}:</span> {t.lastSnippet}
                         </p>
                         {t.replyCount > 0 && (
-                          <span className="text-[10px] text-sky-500 font-bold mt-1 inline-block">{t.replyCount} repl{t.replyCount === 1 ? "y" : "ies"}</span>
+                          <span className="text-[10px] text-emerald-500 font-bold mt-1 inline-block">{t.replyCount} repl{t.replyCount === 1 ? "y" : "ies"}</span>
                         )}
                       </div>
-                      {t.unread && <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0 mt-2" />}
+                      {t.unread && <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 mt-2" />}
                     </button>
                   ))
                 )}
@@ -485,11 +480,11 @@ export default function TeamInboxPage() {
 
                   {replyFile && (
                     <div className="px-3 pt-2 bg-white shrink-0">
-                      <div className="flex items-center gap-2 bg-sky-50 text-sky-700 px-3 py-1.5 rounded-full text-xs font-medium border border-sky-100 w-fit shadow-sm">
+                      <div className="flex items-center gap-2 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-full text-xs font-medium border border-emerald-100 w-fit shadow-sm">
                         <FileTypeIcon type={classifyMimeClient(replyFile.type)} />
                         <span className="truncate max-w-[160px]">{replyFile.name}</span>
-                        <span className="text-sky-400">{formatBytes(replyFile.size)}</span>
-                        <button onClick={() => setReplyFile(null)} className="ml-1 hover:bg-sky-200 rounded-full p-0.5 transition-colors">
+                        <span className="text-emerald-400">{formatBytes(replyFile.size)}</span>
+                        <button onClick={() => setReplyFile(null)} className="ml-1 hover:bg-emerald-200 rounded-full p-0.5 transition-colors">
                           <X size={12} />
                         </button>
                       </div>
@@ -507,7 +502,7 @@ export default function TeamInboxPage() {
                     <button
                       type="button"
                       onClick={() => replyFileInputRef.current?.click()}
-                      className="p-2.5 text-slate-400 hover:text-sky-600 hover:bg-sky-50 rounded-xl transition-colors shrink-0"
+                      className="p-2.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors shrink-0"
                       title="Attach a file"
                     >
                       <Paperclip size={18} />
@@ -518,12 +513,12 @@ export default function TeamInboxPage() {
                       onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleReply(e as any); } }}
                       placeholder="Type a reply..."
                       rows={1}
-                      className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm resize-none focus:ring-2 focus:ring-sky-200 focus:bg-white outline-none transition-all"
+                      className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm resize-none focus:ring-2 focus:ring-emerald-200 focus:bg-white outline-none transition-all"
                     />
                     <button
                       type="submit"
                       disabled={replying || (!replyText.trim() && !replyFile)}
-                      className="p-2.5 bg-sky-50 text-sky-600 ring-1 ring-sky-100 rounded-xl disabled:opacity-50 hover:bg-sky-100 transition-all shrink-0"
+                      className="p-2.5 bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 rounded-xl disabled:opacity-50 hover:bg-emerald-100 transition-all shrink-0"
                     >
                       {replying ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
                     </button>
@@ -540,8 +535,8 @@ export default function TeamInboxPage() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 relative max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <button onClick={() => { setShowCompose(false); setRecipientMenuOpen(false); }} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X size={20} /></button>
             <div className="flex items-center gap-2 mb-1">
-              <div className="p-1.5 bg-sky-50 ring-1 ring-sky-100 rounded-lg">
-                <Mail size={16} className="text-sky-500" />
+              <div className="p-1.5 bg-emerald-50 ring-1 ring-emerald-100 rounded-lg">
+                <Mail size={16} className="text-emerald-500" />
               </div>
               <h2 className="text-xl font-bold text-slate-800">New Message</h2>
             </div>
@@ -558,7 +553,7 @@ export default function TeamInboxPage() {
                   >
                     <span className="flex items-center gap-2">
                       {composeRecipient === "all" ? (
-                        <Globe2 size={15} className="text-sky-500" />
+                        <Globe2 size={15} className="text-emerald-500" />
                       ) : (
                         <Avatar name={selectedRecipientLabel} size={5 as any} />
                       )}
@@ -572,9 +567,9 @@ export default function TeamInboxPage() {
                       <button
                         type="button"
                         onClick={() => { setComposeRecipient("all"); setRecipientMenuOpen(false); }}
-                        className={`w-full flex items-center gap-2 px-4 py-2.5 text-sm text-left hover:bg-sky-50 transition-colors ${composeRecipient === "all" ? "bg-sky-50 font-semibold text-sky-600" : "text-slate-700"}`}
+                        className={`w-full flex items-center gap-2 px-4 py-2.5 text-sm text-left hover:bg-emerald-50 transition-colors ${composeRecipient === "all" ? "bg-emerald-50 font-semibold text-emerald-600" : "text-slate-700"}`}
                       >
-                        <Globe2 size={15} className="text-sky-500" /> Entire team
+                        <Globe2 size={15} className="text-emerald-500" /> Entire team
                       </button>
                       <div className="h-px bg-slate-100 my-1 mx-2" />
                       {members.map(m => (
@@ -582,10 +577,10 @@ export default function TeamInboxPage() {
                           key={m._id}
                           type="button"
                           onClick={() => { setComposeRecipient(m._id); setRecipientMenuOpen(false); }}
-                          className={`w-full flex items-center gap-2 px-4 py-2.5 text-sm text-left hover:bg-sky-50 transition-colors ${composeRecipient === m._id ? "bg-sky-50 font-semibold text-sky-600" : "text-slate-700"}`}
+                          className={`w-full flex items-center gap-2 px-4 py-2.5 text-sm text-left hover:bg-emerald-50 transition-colors ${composeRecipient === m._id ? "bg-emerald-50 font-semibold text-emerald-600" : "text-slate-700"}`}
                         >
                           <Avatar name={m.name} size={5 as any} />
-                          {m.name} {m.role === "owner" && <span className="text-sky-400 text-xs">(Owner)</span>}
+                          {m.name} {m.role === "owner" && <span className="text-emerald-400 text-xs">(Owner)</span>}
                         </button>
                       ))}
                     </div>
@@ -601,7 +596,7 @@ export default function TeamInboxPage() {
                   onChange={e => setComposeSubject(e.target.value)}
                   required
                   placeholder="e.g. Today's campaign plan"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-200 focus:border-sky-300 transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-300 transition-all"
                 />
               </div>
               <div>
@@ -611,7 +606,7 @@ export default function TeamInboxPage() {
                   onChange={e => setComposeBody(e.target.value)}
                   rows={5}
                   placeholder="Write your message..."
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-200 focus:border-sky-300 transition-all resize-none"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-300 transition-all resize-none"
                 />
               </div>
 
@@ -625,11 +620,11 @@ export default function TeamInboxPage() {
                   accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.zip"
                 />
                 {composeFile ? (
-                  <div className="flex items-center gap-2 bg-sky-50 text-sky-700 px-3 py-2 rounded-xl text-sm font-medium border border-sky-100 w-fit">
+                  <div className="flex items-center gap-2 bg-emerald-50 text-emerald-700 px-3 py-2 rounded-xl text-sm font-medium border border-emerald-100 w-fit">
                     <FileTypeIcon type={classifyMimeClient(composeFile.type)} />
                     <span className="truncate max-w-[200px]">{composeFile.name}</span>
-                    <span className="text-sky-400 text-xs">{formatBytes(composeFile.size)}</span>
-                    <button type="button" onClick={() => setComposeFile(null)} className="ml-1 hover:bg-sky-200 rounded-full p-0.5 transition-colors">
+                    <span className="text-emerald-400 text-xs">{formatBytes(composeFile.size)}</span>
+                    <button type="button" onClick={() => setComposeFile(null)} className="ml-1 hover:bg-emerald-200 rounded-full p-0.5 transition-colors">
                       <X size={12} />
                     </button>
                   </div>
@@ -637,7 +632,7 @@ export default function TeamInboxPage() {
                   <button
                     type="button"
                     onClick={() => composeFileInputRef.current?.click()}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-sky-600 transition-all w-full justify-center"
+                    className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-emerald-600 transition-all w-full justify-center"
                   >
                     <Paperclip size={16} /> Attach image, video, or document
                   </button>
@@ -647,7 +642,7 @@ export default function TeamInboxPage() {
               <button
                 type="submit"
                 disabled={sending}
-                className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-sky-50 text-sky-600 ring-1 ring-sky-100 font-bold rounded-xl hover:bg-sky-100 transition-all disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 font-bold rounded-xl hover:bg-emerald-100 transition-all disabled:opacity-50"
               >
                 {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
                 {composeRecipient === "all" ? "Send to Team" : `Send to ${selectedRecipientLabel}`}
@@ -704,12 +699,12 @@ function MessageBubble({
         <div
           className={`max-w-[80%] px-4 py-2.5 ${
             mine
-              ? "bg-sky-50 text-slate-700 ring-1 ring-sky-100 rounded-2xl rounded-tr-sm"
+              ? "bg-emerald-50 text-slate-700 ring-1 ring-emerald-100 rounded-2xl rounded-tr-sm"
               : "bg-white border border-slate-200 text-slate-700 rounded-2xl rounded-tl-sm"
           }`}
         >
           <div className="flex items-center gap-2 mb-1">
-            <span className={`text-[11px] font-bold ${mine ? "text-sky-600" : "text-slate-700"}`}>{mine ? "You" : senderName}</span>
+            <span className={`text-[11px] font-bold ${mine ? "text-emerald-600" : "text-slate-700"}`}>{mine ? "You" : senderName}</span>
             <span className="text-[10px] text-slate-400">{formatTime(createdAt)}</span>
           </div>
 
@@ -738,7 +733,7 @@ function MessageBubble({
               <FileText className="w-7 h-7 text-rose-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-slate-800 truncate max-w-[160px]">{mediaName || "Document"}</p>
-                <p className="text-[11px] text-sky-600 font-medium">{formatBytes(mediaSize)} · Click to download</p>
+                <p className="text-[11px] text-emerald-600 font-medium">{formatBytes(mediaSize)} · Click to download</p>
               </div>
             </a>
           )}

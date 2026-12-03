@@ -6,6 +6,7 @@
 import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Play, Pause, RefreshCw, Clock, Database, Loader2, 
   ArrowLeft, CheckCircle, User, Phone, Tag, AlertCircle
@@ -161,9 +162,7 @@ function ManageContent() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -327,7 +326,7 @@ function ManageContent() {
 
 export default function ManagePage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>}>
+    <Suspense fallback={<PageLoader />}>
       <ManageContent />
     </Suspense>
   );

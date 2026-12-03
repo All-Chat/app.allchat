@@ -7,13 +7,14 @@
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Play, Clock, CheckCircle, Loader2, XCircle, FileText,
   Trash2, Eye, X, Pencil, Send, BarChart3, Zap, Users,
   CheckCheck, AlertTriangle, Search, Filter, Radio, Wallet,
   AlertCircle, Pause, Square, MessageSquare, TrendingUp,
-  TrendingDown, Mail, MessageCircle, Copy, Hourglass, MailX, RefreshCw,
-} from "lucide-react";
+  TrendingDown, Mail, MessageCircle, Copy, Hourglass, MailX, RefreshCw, ListChecks, Plus } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useRouter } from "next/navigation";
@@ -609,9 +610,7 @@ export default function CampaignList() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -838,16 +837,11 @@ export default function CampaignList() {
       <div className="md:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
 
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end border-b border-slate-200 pb-4 sm:pb-6 gap-4">
-            <div>
-              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                Campaigns
-              </h1>
-              <p className="text-slate-500 text-xs sm:text-sm mt-1">
-                Manage and automate your WhatsApp broadcasts
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 w-full sm:w-auto">
+          <PageHeader
+            icon={ListChecks}
+            title="Campaigns"
+            description="Manage and automate your WhatsApp broadcasts."
+            actions={<>
               <div className={`flex items-center gap-3 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl border shadow-sm ${
                 !canSendMessage ? "bg-red-50 border-red-200" : "bg-emerald-50 border-emerald-200"
               }`}>
@@ -861,14 +855,34 @@ export default function CampaignList() {
                   </p>
                 </div>
               </div>
-              <a
-                href="/campaigns/create"
-                className="px-5 sm:px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-600 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all hover:scale-105 text-sm"
-              >
-                + New Campaign
+              <a href="/campaigns/create" className={headerBtn.primary}>
+                <Plus className="w-4 h-4" /> New Campaign
               </a>
+            </>}
+          >
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { key: "all", label: "All campaigns", value: campaigns.length, dot: "bg-slate-400" },
+                { key: "running", label: "Running", value: campaigns.filter((c) => c.status === "running").length, dot: "bg-emerald-500" },
+                { key: "scheduled", label: "Scheduled", value: campaigns.filter((c) => c.status === "scheduled").length, dot: "bg-amber-500" },
+                { key: "completed", label: "Completed", value: campaigns.filter((c) => c.status === "completed").length, dot: "bg-sky-500" },
+              ].map((i) => (
+                <button
+                  key={i.key}
+                  type="button"
+                  onClick={() => setStatusFilter(i.key)}
+                  className={`rounded-xl border px-4 py-3 text-left transition-colors ${
+                    statusFilter === i.key ? "border-emerald-300 bg-emerald-50/70 ring-2 ring-emerald-100" : "border-slate-100 bg-slate-50/70 hover:border-slate-200 hover:bg-white"
+                  }`}
+                >
+                  <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <span className={`h-2 w-2 rounded-full ${i.dot}`} /> {i.label}
+                  </p>
+                  <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">{i.value}</p>
+                </button>
+              ))}
             </div>
-          </div>
+          </PageHeader>
 
           {!canSendMessage && (
             <div className="p-3 sm:p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">

@@ -8,6 +8,7 @@ import Providers from "@/components/Providers";
 import BrandManager from "@/components/BrandManager";
 import Chatbot from "@/components/Chatbot";
 import ReminderCenter from "@/components/ReminderCenter";
+import { RouteProgress, BackToTop, NetworkStatus } from "@/components/AppChrome";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -26,9 +27,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className={`${inter.className} antialiased`}>
         <Providers>
+          <RouteProgress />
           <BrandManager />
 
           <Navbar />
@@ -38,6 +40,10 @@ export default function RootLayout({
           <Chatbot />
 
           <ReminderCenter />
+
+          <BackToTop />
+
+          <NetworkStatus />
         </Providers>
       </body>
     </html>

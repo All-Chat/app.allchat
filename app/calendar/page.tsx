@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
 
 type CalendarEvent = {
   id: string;
@@ -172,55 +173,27 @@ export default function CalendarPage() {
       <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-8 md:ml-64">
         <div className="mx-auto max-w-[1600px] space-y-6">
           {/* Page heading */}
-          <div className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-r from-white via-emerald-50 to-green-100/80 p-5 shadow-sm sm:p-7">
-            <div className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-emerald-200/30 blur-3xl" />
-            <div className="pointer-events-none absolute bottom-0 right-1/3 h-28 w-28 rounded-full bg-lime-200/30 blur-2xl" />
-
-            <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-              <div>
-                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white/80 px-3 py-1 text-xs font-semibold text-emerald-700 shadow-sm">
-                  <Sparkles size={14} />
-                  CRM ACTIVITY OVERVIEW
-                </div>
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                  Activity Calendar
-                </h1>
-                <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-                  Keep track of customer conversations, completed follow-ups and
-                  your team&apos;s daily activity.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 sm:min-w-[300px]">
-                <div className="rounded-2xl border border-white/80 bg-white/85 p-4 shadow-sm backdrop-blur">
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <span className="rounded-lg bg-emerald-100 p-2">
-                      <CheckCircle2 size={17} />
-                    </span>
-                    <span className="text-xs font-medium text-slate-500">
-                      Activities
-                    </span>
-                  </div>
-                  <p className="mt-3 text-2xl font-bold tabular-nums text-slate-900">
-                    {totalActivities}
+          <PageHeader
+            icon={CalendarDays}
+            title="Activity Calendar"
+            description="Keep track of customer conversations, completed follow-ups and your team's daily activity."
+            actions={
+              <div className="grid grid-cols-2 gap-2 sm:min-w-[280px]">
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-2.5">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                    <CheckCircle2 size={13} /> Activities
                   </p>
+                  <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">{totalActivities}</p>
                 </div>
-                <div className="rounded-2xl border border-white/80 bg-white/85 p-4 shadow-sm backdrop-blur">
-                  <div className="flex items-center gap-2 text-teal-700">
-                    <span className="rounded-lg bg-teal-100 p-2">
-                      <CalendarDays size={17} />
-                    </span>
-                    <span className="text-xs font-medium text-slate-500">
-                      Active days
-                    </span>
-                  </div>
-                  <p className="mt-3 text-2xl font-bold tabular-nums text-slate-900">
-                    {daysWithActivities}
+                <div className="rounded-xl border border-teal-100 bg-teal-50/60 px-4 py-2.5">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-teal-700">
+                    <CalendarDays size={13} /> Active days
                   </p>
+                  <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">{daysWithActivities}</p>
                 </div>
               </div>
-            </div>
-          </div>
+            }
+          />
 
           {/* Calendar controls */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">

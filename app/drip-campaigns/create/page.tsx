@@ -13,6 +13,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Droplets, Plus, Trash2, Upload, FileSpreadsheet, Tag as TagIcon, Ban, ChevronDown, X, Loader2,
   Clock, MessageSquare, LayoutTemplate, Users, ArrowDown, Send, AlertCircle, Check, ArrowUp,
@@ -539,7 +540,7 @@ function CreateDripCampaignInner() {
   };
 
   if (status === "loading") {
-    return <div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>;
+    return <PageLoader />;
   }
 
   const input = "w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 focus:bg-white transition-all";
@@ -1018,7 +1019,7 @@ function CreateDripCampaignInner() {
 
 export default function CreateDripCampaign() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>}>
+    <Suspense fallback={<PageLoader />}>
       <CreateDripCampaignInner />
     </Suspense>
   );

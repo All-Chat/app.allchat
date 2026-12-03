@@ -7,6 +7,8 @@
 import React, { useEffect, useState, useRef } from "react";
 import styled from "styled-components";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
+import { DonutChart, BarList, ProgressRing, CountUp } from "@/components/ui/Charts";
 import {
   BarChart3, Download, Loader2, Search, CheckCircle, XCircle, Clock,
   MessageSquare, Eye, CheckCheck, AlertTriangle, Copy, Ban, Radio,
@@ -295,6 +297,7 @@ export default function ReportsPage() {
   const [totalFilteredItems, setTotalFilteredItems] = useState(0);
   const [loadingReport, setLoadingReport] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showAnalytics, setShowAnalytics] = useState(true);
 
   const [campaignStats, setCampaignStats] = useState<any>({});
   const [campaignStatsCache, setCampaignStatsCache] = useState<Record<string, any>>({});
@@ -775,9 +778,7 @@ export default function ReportsPage() {
 
   if (status === "loading" || (status === "authenticated" && loading)) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -1021,6 +1022,84 @@ export default function ReportsPage() {
               </div>
 
               <div className="flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-6 space-y-4">
+                {(() => {
+                  const st = getCampaignStats(selectedCamp);
+                  const total = st.total || 0;
+                  const deliveredAll = st.delivered + st.read + st.replied;
+                  const readAll = st.read + st.replied;
+                  const pct = (n: number) => (total > 0 ? (n / total) * 100 : 0);
+                  return (
+                    <div className="ac-card overflow-hidden">
+                      <button
+                        onClick={() => setShowAnalytics((v) => !v)}
+                        className="w-full flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-gradient-to-r from-emerald-50/60 to-sky-50/40"
+                      >
+                        <span className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-widest text-slate-800">
+                          <BarChart3 size={14} className="text-emerald-600" /> Campaign Analytics
+                        </span>
+                        <ChevronDown size={16} className={`text-slate-400 transition-transform ${showAnalytics ? "rotate-180" : ""}`} />
+                      </button>
+                      {showAnalytics && (
+                        <div className="p-4 sm:p-5 grid grid-cols-1 xl:grid-cols-3 gap-5 ac-animate-fade-in">
+                          <div className="xl:col-span-1 min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">Engagement rates</p>
+                            <div className="grid grid-cols-3 gap-2 text-center">
+                              {[
+                                { label: "Delivered", v: pct(deliveredAll), c: "#06b6d4" },
+                                { label: "Read", v: pct(readAll), c: "#3b82f6" },
+                                { label: "Replied", v: pct(st.replied), c: "#6366f1" },
+                              ].map((r) => (
+                                <div key={r.label} className="flex flex-col items-center gap-1.5">
+                                  <ProgressRing value={r.v} color={r.c} size={68} />
+                                  <span className="text-[11px] font-semibold text-slate-600">{r.label}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="mt-4 grid grid-cols-2 gap-2">
+                              <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                                <p className="text-[10px] font-bold uppercase text-slate-400">Audience</p>
+                                <p className="text-lg font-bold text-slate-900 tabular-nums"><CountUp value={total} /></p>
+                              </div>
+                              <div className="rounded-xl bg-rose-50/60 border border-rose-100 p-3">
+                                <p className="text-[10px] font-bold uppercase text-rose-400">Failed + Invalid</p>
+                                <p className="text-lg font-bold text-rose-600 tabular-nums"><CountUp value={st.failed + st.invalid} /></p>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="xl:col-span-1 min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">Status distribution</p>
+                            <DonutChart
+                              size={150}
+                              thickness={18}
+                              centerLabel="Contacts"
+                              data={[
+                                { name: "Replied", value: st.replied, color: "#6366f1" },
+                                { name: "Read", value: st.read, color: "#3b82f6" },
+                                { name: "Delivered", value: st.delivered, color: "#06b6d4" },
+                                { name: "Sent", value: st.sent, color: "#10b981" },
+                                { name: "Pending", value: st.pending, color: "#f59e0b" },
+                                { name: "Failed", value: st.failed, color: "#ef4444" },
+                                { name: "Invalid", value: st.invalid, color: "#f97316" },
+                              ].filter((d) => d.value > 0)}
+                            />
+                          </div>
+                          <div className="xl:col-span-1 min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">Delivery funnel</p>
+                            <BarList
+                              items={[
+                                { name: "Audience", value: total, color: "#64748b" },
+                                { name: "Sent", value: st.sent + deliveredAll, color: "#10b981" },
+                                { name: "Delivered", value: deliveredAll, color: "#06b6d4" },
+                                { name: "Read", value: readAll, color: "#3b82f6" },
+                                { name: "Replied", value: st.replied, color: "#6366f1" },
+                              ]}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
                   <div className="pb-3 border-b border-slate-100">
                     <label className="text-[11px] font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-2 mb-2">

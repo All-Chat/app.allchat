@@ -13,6 +13,8 @@ import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
+import { StatCard, AreaChart, DonutChart, ChartCard, bucketByDay } from "@/components/ui/Charts";
 
 import Link from "next/link";
 
@@ -365,11 +367,7 @@ const exportToExcel = () => {
 
     return (
 
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-
-      </div>
+      <PageLoader />
 
     );
 
@@ -758,44 +756,47 @@ const exportToExcel = () => {
 
 
           {/* Stats Cards */}
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-
-              <div className="p-2 bg-emerald-50 rounded-xl"><Send className="w-5 h-5 text-emerald-600" /></div>
-
-              <div><p className="text-xl font-extrabold text-slate-900">{sentCount}</p><p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Sent</p></div>
-
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-
-              <div className="p-2 bg-indigo-50 rounded-xl"><MessageSquare className="w-5 h-5 text-indigo-600" /></div>
-
-              <div><p className="text-xl font-extrabold text-slate-900">{repliedCount}</p><p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Replied</p></div>
-
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-
-              <div className="p-2 bg-red-50 rounded-xl"><XCircle className="w-5 h-5 text-red-600" /></div>
-
-              <div><p className="text-xl font-extrabold text-slate-900">{failedCount}</p><p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Invalid/Dupes</p></div>
-
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3">
-
-              <div className="p-2 bg-blue-50 rounded-xl"><Clock className="w-5 h-5 text-blue-600" /></div>
-
-              <div><p className="text-xl font-extrabold text-slate-900">{sentCount > 0 ? Math.round((repliedCount / sentCount) * 100) : 0}%</p><p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Reply Rate</p></div>
-
-            </div>
-
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 ac-stagger">
+            <StatCard label="Sent" value={sentCount} icon={Send} tone="emerald" />
+            <StatCard label="Replied" value={repliedCount} icon={MessageSquare} tone="violet" />
+            <StatCard label="Invalid/Dupes" value={failedCount} icon={XCircle} tone="rose" />
+            <StatCard label="Reply Rate" value={sentCount > 0 ? Math.round((repliedCount / sentCount) * 100) : 0} icon={Clock} tone="sky" format={(n) => `${Math.round(n)}%`} />
           </div>
 
-
+          {/* Charts */}
+          {messages.length > 0 && (() => {
+            const sentDaily = bucketByDay(messages.filter((m) => ["sent", "delivered", "read", "replied"].includes(m.status) || m.isReplied), (m: any) => m.createdAt);
+            const repliedDaily = bucketByDay(messages.filter((m) => m.isReplied), (m: any) => m.createdAt);
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <ChartCard className="lg:col-span-2" title="Daily activity" subtitle="Messages sent and replied over the last 14 days">
+                  <AreaChart
+                    labels={sentDaily.labels}
+                    series={[
+                      { name: "Sent", data: sentDaily.values, color: "#10b981" },
+                      { name: "Replied", data: repliedDaily.values, color: "#8b5cf6" },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Status breakdown" subtitle="Current status of every message">
+                  <DonutChart
+                    size={150}
+                    thickness={18}
+                    centerLabel="Messages"
+                    data={[
+                      { name: "Replied", value: repliedCount, color: "#8b5cf6" },
+                      { name: "Read", value: readCount, color: "#3b82f6" },
+                      { name: "Delivered", value: deliveredCount, color: "#06b6d4" },
+                      { name: "Sent", value: sentOnlyCount, color: "#10b981" },
+                      { name: "Failed", value: failedCount, color: "#ef4444" },
+                      { name: "Invalid", value: invalidCount, color: "#f97316" },
+                      { name: "Duplicate", value: duplicateCount, color: "#64748b" },
+                    ].filter((d) => d.value > 0)}
+                  />
+                </ChartCard>
+              </div>
+            );
+          })()}
 
           {/* Normal status filters: Show Only and Filter Out are always visible */}
           <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
@@ -1036,7 +1037,7 @@ export default function ReportPage() {
 
   return (
 
-    <Suspense fallback={<div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>}>
+    <Suspense fallback={<PageLoader />}>
 
       <ReportContent />
 

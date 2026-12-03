@@ -6,13 +6,14 @@
 import { useEffect, useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Upload, FileSpreadsheet, Clock, Globe, CheckCircle2,
   Users, Sparkles, Send, RotateCcw, AlertCircle,
   FileText, Film, Image as ImageIcon, Loader2, X, Link, Tag as TagIcon,
   Ban, ShieldCheck, Plus, ChevronDown,
-  Gauge, Infinity as InfinityIcon, Filter, Scissors
-} from "lucide-react";
+  Gauge, Infinity as InfinityIcon, Filter, Scissors, Megaphone } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
@@ -711,9 +712,7 @@ export default function CreateCampaign() {
   };
 
   if (status === "loading") return (
-    <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-      <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-    </div>
+    <PageLoader />
   );
   if (status === "unauthenticated") return null;
 
@@ -726,15 +725,11 @@ export default function CreateCampaign() {
         <div className="max-w-7xl mx-auto space-y-8 sm:space-y-10">
           
           {/* Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE] rounded-3xl p-6 sm:p-8 border border-blue-100 shadow-lg shadow-blue-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-[#93C5FD]/40 rounded-full blur-3xl"></div>
-            <div className="absolute -bottom-16 -left-10 w-40 h-40 bg-white/60 rounded-full blur-2xl"></div>
-            <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 z-10">
-              <div>
-                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-blue-900">Create Campaign</h1>
-                <p className="text-blue-700/80 text-xs sm:text-sm mt-2 font-medium">Set up your audience and broadcast WhatsApp messages instantly.</p>
-              </div>
-              <div className="flex items-center gap-3 flex-shrink-0">
+          <PageHeader
+            icon={Megaphone}
+            title="Create Campaign"
+            description="Set up your audience and broadcast WhatsApp messages instantly."
+            actions={<>
                 {campaignLimit && (
                   <div className={`hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
                     isAtLimit ? "bg-red-50 border-red-200 text-red-700" : usagePercent >= 80 ? "bg-amber-50 border-amber-200 text-amber-700" : isLimitActive ? "bg-white border-slate-200 text-slate-600" : "bg-emerald-50 border-emerald-200 text-emerald-600"
@@ -743,13 +738,12 @@ export default function CreateCampaign() {
                   </div>
                 )}
                 {rawNumbers.length > 0 && (
-                  <div className="bg-gradient-to-br from-blue-500 to-sky-600 px-5 sm:px-8 py-2 sm:py-3 rounded-xl sm:rounded-2xl flex items-center gap-3 sm:gap-4 text-base sm:text-lg font-bold text-white shadow-md shadow-blue-200/60 transform transition-all hover:scale-105">
-                    <Users size={20} /> {rawNumbers.length} Contacts
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-700 ac-animate-scale-in">
+                    <Users size={16} /> {rawNumbers.length.toLocaleString("en-IN")} Contacts
                   </div>
                 )}
-              </div>
-            </div>
-          </div>
+            </>}
+          />
 
           {/* Limit Warning */}
           {isLimitActive && (

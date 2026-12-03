@@ -4,13 +4,14 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import {
   Tag as TagIcon, Plus, Loader2, X, Check, Trash2,
   Sparkles, AlertCircle, ChevronDown, Users, Phone, Pencil, ArrowLeft,
-  Gauge, AlertTriangle, Infinity as InfinityIcon, Download, Search, UserPlus, XCircle
-} from "lucide-react";
+  Gauge, AlertTriangle, Infinity as InfinityIcon, Download, Search, UserPlus, XCircle, Tags } from "lucide-react";
 import * as XLSX from "xlsx";
 
 interface LimitInfo {
@@ -207,7 +208,7 @@ export default function TagsPage() {
   const currentModalContacts = filteredModalContacts.slice((modalPage - 1) * ITEMS_PER_PAGE_MODAL, modalPage * ITEMS_PER_PAGE_MODAL);
 
   if (status === "loading" || loading) {
-    return (<div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>);
+    return (<PageLoader />);
   }
 
   return (
@@ -232,26 +233,18 @@ export default function TagsPage() {
       <main className="md:ml-64 min-h-screen flex flex-col">
         <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:p-10 space-y-6 sm:space-y-8">
           
-          {/* Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#E8F8EF] to-[#D1F4DE] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-emerald-100 shadow-lg shadow-emerald-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-[#A5D6A7]/40 rounded-full blur-3xl"></div>
-            <div className="relative z-10 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-4 sm:gap-5">
-                <div className="flex-shrink-0 p-3 sm:p-3.5 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl sm:rounded-2xl shadow-md shadow-emerald-200/60">
-                  <TagIcon size={24} className="text-white" />
-                </div>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-emerald-900">WhatsApp Tags</h1>
-                  <p className="text-emerald-700/80 text-xs sm:text-sm mt-1 font-medium">Manage your global tags</p>
-                </div>
-              </div>
+          <PageHeader
+            icon={Tags}
+            title="WhatsApp Tags"
+            description="Organise contacts with reusable tags."
+            actions={<>
               {tagLimit && (
                 <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${isAtLimit ? "bg-red-50 border-red-200 text-red-700" : usagePercent >= 80 ? "bg-amber-50 border-amber-200 text-amber-700" : isLimitActive ? "bg-white border-slate-200 text-slate-600" : "bg-emerald-50 border-emerald-200 text-emerald-600"}`}>
                   {isLimitActive ? (<><Gauge size={14} /><span>{tagLimit.usage.count}/{tagLimit.limit.max}</span>{tagLimit.limit.period !== "total" && <span className="opacity-60">/{tagLimit.limit.period}</span>}</>) : (<><InfinityIcon size={14} /><span>Unlimited</span></>)}
                 </div>
               )}
-            </div>
-          </div>
+            </>}
+          />
 
           {isLimitActive && (
             <div className={`rounded-xl p-3 flex items-center gap-3 text-sm border animate-slide-in ${isAtLimit ? "bg-red-50 border-red-200 text-red-700" : usagePercent >= 80 ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-blue-50 border-blue-200 text-blue-600"}`}>

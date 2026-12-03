@@ -5,11 +5,12 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import Link from "next/link";
 import {
   ArrowLeft, Save, Clock, Loader2, Database, FileSpreadsheet, 
-  Tag, Link as LinkIcon, Sparkles, Image as ImageIcon, Film, FileText, Upload, X
-} from "lucide-react";
+  Tag, Link as LinkIcon, Sparkles, Image as ImageIcon, Film, FileText, Upload, X, FilePlus2 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -177,9 +178,7 @@ export default function CreateSheetCampaign() {
 
   if (status === "loading" || loadingData) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -190,22 +189,12 @@ export default function CreateSheetCampaign() {
         <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
           
           {/* Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-blue-100 shadow-lg shadow-blue-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-[#93C5FD]/40 rounded-full blur-3xl"></div>
-            <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 z-10">
-              <div>
-                <Link href="/dashboard/sheet-sync-campaign/list" className="text-blue-600 hover:text-blue-800 text-sm font-medium flex items-center gap-1 mb-2">
-                  <ArrowLeft size={14} /> Back to Campaigns
-                </Link>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-blue-900 flex items-center gap-2">
-                  <Sparkles className="w-7 h-7 text-blue-600" /> Create Sheet Campaign
-                </h1>
-                <p className="text-blue-700/80 text-xs sm:text-sm mt-2 font-medium">
-                  Send WhatsApp templates directly to your synced Google Sheet contacts.
-                </p>
-              </div>
-            </div>
-          </div>
+          <PageHeader
+            icon={FilePlus2}
+            title="Create Sheet Campaign"
+            description="Send WhatsApp templates directly to your synced Google Sheet contacts."
+            back={{ href: "/dashboard/sheet-sync-campaign/list", label: "Back to sheet campaigns" }}
+          />
 
           {/* Selection Cards */}
           <div className="bg-white p-5 sm:p-8 rounded-2xl sm:rounded-3xl shadow-sm border border-slate-100 space-y-6 hover:shadow-md transition-shadow">
@@ -247,7 +236,7 @@ export default function CreateSheetCampaign() {
             {/* 3. Select Template */}
             <div>
               <label className="text-[11px] font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-2 mb-3">
-                <FileSpreadsheet size={14} className="text-indigo-500" /> Select WhatsApp Template
+                <FileSpreadsheet size={14} className="text-emerald-500" /> Select WhatsApp Template
               </label>
               <select
                 value={selectedTemplate ? `${selectedTemplate.name}|${selectedTemplate.language}` : ""}
@@ -257,7 +246,7 @@ export default function CreateSheetCampaign() {
                   const [name, lang] = val.split("|");
                   handleTemplateSelect(name, lang);
                 }}
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 transition-all font-medium"
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 transition-all font-medium"
               >
                 <option value="">-- Choose a Template --</option>
                 {templates.map((t: any, i: number) => (
@@ -288,11 +277,11 @@ export default function CreateSheetCampaign() {
             {variables.length > 0 && selectedConfig && (
               <div className="space-y-3 pt-4 border-t border-slate-100">
                 <label className="text-[11px] font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-2">
-                  <Sparkles size={12} className="text-purple-500" /> Map Template Variables
+                  <Sparkles size={12} className="text-emerald-500" /> Map Template Variables
                 </label>
                 {variables.map((_, i) => (
                   <div key={i} className="flex items-center gap-3">
-                    <span className="text-xs font-bold bg-indigo-50 text-indigo-600 px-2 py-1 rounded-md">{`{{${i + 1}}}`}</span>
+                    <span className="text-xs font-bold bg-emerald-50 text-emerald-600 px-2 py-1 rounded-md">{`{{${i + 1}}}`}</span>
                     <select
                       value={variableMappings[i] || "skip"}
                       onChange={(e) => {
@@ -300,7 +289,7 @@ export default function CreateSheetCampaign() {
                         newArr[i] = e.target.value;
                         setVariableMappings(newArr);
                       }}
-                      className="flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-purple-100 focus:border-purple-500 transition-all font-medium"
+                      className="flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 transition-all font-medium"
                     >
                       <option value="skip">-- Select Column --</option>
                       {getMappedHeaders().map((h, idx) => (
@@ -351,7 +340,7 @@ export default function CreateSheetCampaign() {
                       value={mediaUrl}
                       onChange={(e) => setMediaUrl(e.target.value)}
                       placeholder={`Direct ${mediaType.charAt(0).toUpperCase() + mediaType.slice(1)} URL`}
-                      className="w-full pl-10 pr-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 focus:bg-white transition-all text-sm font-medium"
+                      className="w-full pl-10 pr-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 focus:bg-white transition-all text-sm font-medium"
                     />
                   </div>
                 ) : (
@@ -407,14 +396,14 @@ export default function CreateSheetCampaign() {
             <div className="flex flex-col gap-6">
               <div className="w-full">
                 <label className="text-[11px] font-extrabold text-slate-800 flex items-center gap-2 uppercase tracking-widest mb-2">
-                  <Clock size={14} className="text-indigo-500" /> Schedule Campaign (Optional)
+                  <Clock size={14} className="text-emerald-500" /> Schedule Campaign (Optional)
                 </label>
                 <input
                   type="datetime-local"
                   value={scheduleDate}
                   onChange={(e) => setScheduleDate(e.target.value)}
                   min={new Date(Date.now() + 15 * 60000).toISOString().slice(0, 16)}
-                  className="w-full px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all text-sm font-medium"
+                  className="w-full px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 focus:bg-white transition-all text-sm font-medium"
                 />
               </div>
               <div className="flex flex-col sm:flex-row gap-3">
@@ -428,7 +417,7 @@ export default function CreateSheetCampaign() {
                 <button
                   onClick={() => handleSave(true)}
                   disabled={saving || !scheduleDate}
-                  className="flex-1 sm:flex-none px-6 sm:px-8 py-3 sm:py-3.5 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-xl font-bold hover:from-indigo-600 hover:to-purple-600 flex items-center justify-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md"
+                  className="flex-1 sm:flex-none px-6 sm:px-8 py-3 sm:py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-600 flex items-center justify-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md"
                 >
                   {saving ? <Loader2 size={16} className="animate-spin" /> : <Clock size={16} />} Schedule Campaign
                 </button>

@@ -3,52 +3,126 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import {
-  Home,
-  LogIn,
-  UserPlus,
   LogOut,
-  LayoutDashboard,
+  Search,
+  Maximize2,
+  Minimize2,
+  ChevronRight,
+  Settings,
+  ReceiptText,
+  Menu,
+  Keyboard,
+  Home,
 } from "lucide-react";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession, signOut } from "next-auth/react";
+import { useTheme } from "next-themes";
+import CommandPalette, { pushRecent } from "./CommandPalette";
+import { pageMeta } from "./navConfig";
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 export default function Navbar() {
   const router = useRouter();
+  const pathname = usePathname();
   const { data: session, status } = useSession();
+  const { resolvedTheme } = useTheme();
   const isLoggedIn = status === "authenticated";
+
+  const [mounted, setMounted] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hasSidebar, setHasSidebar] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const wl = (session?.user as any)?.whiteLabel;
   const isWhiteLabel = wl?.enabled;
   const navbarLogo = isWhiteLabel && wl?.logoUrl ? wl.logoUrl : "/logo.svg";
   const navbarAppName = isWhiteLabel && wl?.appName ? `${wl.appName} CRM` : "All Chat CRM";
 
-  // ✅ CUSTOM DOMAIN REDIRECT LOGIC
+  useEffect(() => setMounted(true), []);
+
+  // ✅ CUSTOM DOMAIN REDIRECT LOGIC (unchanged)
   useEffect(() => {
     if (isLoggedIn && isWhiteLabel && wl?.brandUrl) {
       if (typeof window !== "undefined") {
         const currentHostname = window.location.hostname;
         const targetHostname = wl.brandUrl.replace(/https?:\/\//, "").replace(/\/$/, "");
-        
-        // If the user is NOT on their custom domain, redirect them to it.
-        // Example: They login on allchat.in, but their domain is therealleads.in
         if (currentHostname !== targetHostname && currentHostname !== "localhost" && !currentHostname.includes("vercel.app")) {
           const protocol = window.location.protocol;
           const port = window.location.port ? `:${window.location.port}` : "";
-          // Redirect to: https://therealleads.in/dashboard
-          
           // Uncomment this line in production:
           // window.location.href = `${protocol}//${targetHostname}${port}/dashboard`;
-          
-          // For local testing, log it:
           console.log(`Custom Domain Redirect would trigger to: ${protocol}//${targetHostname}${port}/dashboard`);
         }
       }
     }
   }, [isLoggedIn, isWhiteLabel, wl, router]);
+
+  // Track recent pages for the command palette
+  useEffect(() => {
+    if (pathname && pageMeta(pathname)) pushRecent(pathname);
+  }, [pathname]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (isLoggedIn) setPaletteOpen((o) => !o);
+      } else if (!typing && e.key === "/" && isLoggedIn) {
+        e.preventDefault();
+        setPaletteOpen(true);
+      } else if (!typing && e.key === "?" && isLoggedIn) {
+        setShortcutsOpen((o) => !o);
+      } else if (e.key === "Escape") {
+        setMenuOpen(false);
+        setShortcutsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(!!document.fullscreenElement);
+    const onSidebar = () => setHasSidebar(document.documentElement.dataset.sidebar === "1");
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onSidebar();
+    onScroll();
+    document.addEventListener("fullscreenchange", onFs);
+    window.addEventListener("ac:sidebar-change", onSidebar);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      document.removeEventListener("fullscreenchange", onFs);
+      window.removeEventListener("ac:sidebar-change", onSidebar);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, []);
+
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   const handleLogout = async () => {
     await signOut({ redirect: false });
@@ -56,40 +130,183 @@ export default function Navbar() {
     router.push("/");
   };
 
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  };
+
+  const meta = pathname ? pageMeta(pathname) : null;
+  const userName = session?.user?.name || "User";
+  const initials = userName
+    .split(" ")
+    .map((s) => s[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const iconBtn =
+    "h-9 w-9 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-emerald-600 hover:border-emerald-200 hover:bg-emerald-50/50 flex items-center justify-center";
+
   return (
     <>
-      <nav className="sticky top-0 z-50 w-full border-b border-gray-200 bg-white/80 backdrop-blur-lg">
-        <div className="w-full px-4 sm:px-6 py-2.5 flex items-center justify-between">
-          
-          {/* LEFT - LOGO IMAGE */}
-          <Link href={isLoggedIn ? "/dashboard" : "/"} className="flex items-center group">
-            <img 
-              src={navbarLogo} 
-              alt={navbarAppName} 
-              className="h-14 w-auto object-contain transition-transform group-hover:scale-110 lg:ml-8" 
+      <nav
+        className={`sticky top-0 z-50 w-full h-16 border-b bg-white transition-shadow duration-300 ${
+          scrolled ? "border-slate-200 shadow-[0_4px_20px_-8px_rgba(15,23,42,.12)]" : "border-slate-200/70"
+        }`}
+      >
+        <div className="h-full w-full px-3 sm:px-5 flex items-center gap-3">
+          {isLoggedIn && hasSidebar && (
+            <button
+              className={`md:hidden ${iconBtn}`}
+              aria-label="Open menu"
+              onClick={() => window.dispatchEvent(new Event("ac:open-sidebar"))}
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Logo */}
+          <Link href={isLoggedIn ? "/dashboard" : "/"} className="flex items-center group shrink-0 md:w-56">
+            <img
+              src={navbarLogo}
+              alt={navbarAppName}
+              className="ac-logo h-10 w-auto object-contain transition-transform duration-300 group-hover:scale-105"
             />
           </Link>
 
-          {/* RIGHT - BUTTONS */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {isLoggedIn ? (
-              <button
-                onClick={handleLogout}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold border border-red-200 text-red-600 hover:bg-red-50 transition"
-              >
-                <LogOut className="w-4 h-4" />
-                <span className="hidden sm:inline">Logout</span> 
-              </button>
-            ) : (
+          {/* Breadcrumbs */}
+          {isLoggedIn && (
+            <div className="hidden lg:flex items-center gap-1.5 text-sm min-w-0">
+              <Link href="/dashboard" className="text-slate-400 hover:text-emerald-600">
+                <Home className="w-4 h-4" />
+              </Link>
+              {meta?.category && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                  <span className="text-slate-500">{meta.category}</span>
+                </>
+              )}
+              {meta && pathname !== "/dashboard" && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                  <span className="font-semibold text-slate-800 truncate">{meta.name}</span>
+                </>
+              )}
+              {pathname === "/dashboard" && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                  <span className="font-semibold text-slate-800">
+                    {greeting()}, {userName.split(" ")[0]} 👋
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="ml-auto flex items-center gap-2">
+            {isLoggedIn && (
               <>
-                {/* Add login/signup buttons here if needed */}
+                {/* Search trigger */}
+                <button
+                  onClick={() => setPaletteOpen(true)}
+                  className="hidden sm:flex items-center gap-2 h-9 w-56 xl:w-72 rounded-xl border border-slate-200 bg-slate-50/80 px-3 text-sm text-slate-400 hover:border-emerald-200 hover:bg-white"
+                >
+                  <Search className="w-4 h-4" />
+                  <span className="flex-1 text-left">Search…</span>
+                  <kbd className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                    Ctrl K
+                  </kbd>
+                </button>
+                <button className={`sm:hidden ${iconBtn}`} aria-label="Search" onClick={() => setPaletteOpen(true)}>
+                  <Search className="w-4 h-4" />
+                </button>
+
+                <button className={`hidden md:flex ${iconBtn}`} aria-label="Fullscreen" title="Fullscreen" onClick={toggleFullscreen}>
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+
+                {/* User menu */}
+                <div className="relative" ref={menuRef}>
+                  <button
+                    onClick={() => setMenuOpen((o) => !o)}
+                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white pl-1 pr-2.5 h-9 hover:border-emerald-200"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                  >
+                    <span className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-400 to-sky-500 text-white text-[11px] font-bold flex items-center justify-center">
+                      {initials}
+                    </span>
+                    <span className="hidden md:block text-sm font-semibold text-slate-700 max-w-[120px] truncate">{userName}</span>
+                  </button>
+                  {menuOpen && (
+                    <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl ac-animate-scale-in origin-top-right">
+                      <div className="px-3 py-2.5 border-b border-slate-100 mb-1">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{userName}</p>
+                        <p className="text-xs text-slate-500 truncate">{session?.user?.email}</p>
+                      </div>
+                      <MenuLink href="/settings" icon={Settings} label="Settings" />
+                      <MenuLink href="/billing/history" icon={ReceiptText} label="Transactions" />
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setShortcutsOpen(true);
+                        }}
+                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                      >
+                        <Keyboard className="w-4 h-4 text-slate-400" /> Keyboard shortcuts
+                      </button>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        <LogOut className="w-4 h-4" /> Log out
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Reserved slot: ReminderCenter's bell is fixed into this spot */}
+                <span className="w-9 shrink-0" aria-hidden />
               </>
             )}
           </div>
         </div>
       </nav>
 
-      <ToastContainer position="top-right" autoClose={2000} theme="light" />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+
+      {shortcutsOpen && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setShortcutsOpen(false)} />
+          <div className="relative w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-5 shadow-2xl ac-animate-scale-in">
+            <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <Keyboard className="w-4 h-4 text-emerald-600" /> Keyboard shortcuts
+            </h3>
+            {[
+              ["Ctrl + K", "Open search"],
+              ["/", "Open search"],
+              ["?", "Show this panel"],
+              ["Esc", "Close dialogs"],
+            ].map(([k, d]) => (
+              <div key={k} className="flex items-center justify-between py-2 text-sm border-b border-slate-100 last:border-0">
+                <span className="text-slate-600">{d}</span>
+                <kbd className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700">{k}</kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <ToastContainer position="top-right" autoClose={2000} theme={resolvedTheme === "dark" ? "dark" : "light"} />
     </>
+  );
+}
+
+function MenuLink({ href, icon: Icon, label }: { href: string; icon: React.ComponentType<{ className?: string }>; label: string }) {
+  return (
+    <Link href={href} className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+      <Icon className="w-4 h-4 text-slate-400" /> {label}
+    </Link>
   );
 }

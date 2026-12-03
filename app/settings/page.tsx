@@ -8,12 +8,13 @@ import { useSession } from "next-auth/react";
 import {
   Loader2, Save, ShieldCheck, Phone, KeyRound, Building2,
   CheckCircle2, XCircle, Wallet, AlertCircle, IndianRupee,
-  ArrowRight, TrendingUp, CreditCard, Info, Users, Clock, PlusCircle, Trash2, Pencil,
-} from "lucide-react";
+  ArrowRight, TrendingUp, CreditCard, Info, Users, Clock, PlusCircle, Trash2, Pencil, Cog, Plug } from "lucide-react";
 import Link from "next/link";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 
 declare global {
   interface Window {
@@ -564,9 +565,7 @@ const handleEmbeddedSignup = () => {
 
   if (status === "loading" || loading) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -581,20 +580,38 @@ const handleEmbeddedSignup = () => {
         <div className="max-w-3xl mx-auto pb-12">
 
           {/* HEADER */}
-          <div className="mb-8 sm:mb-10">
-            <div className="flex items-center gap-3 sm:gap-4 mb-2">
-              <div className="p-2.5 sm:p-3 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-xl sm:rounded-2xl shadow-lg shadow-emerald-200">
-                <Building2 className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-              </div>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Settings</h1>
-                <p className="text-gray-500 mt-0.5 text-xs sm:text-sm">Manage your WhatsApp API configuration & billing</p>
-              </div>
-            </div>
-          </div>
+          <PageHeader
+            className="mb-8"
+            icon={Cog}
+            title="Settings"
+            description="Manage your WhatsApp API configuration and billing."
+          >
+            <nav className="flex flex-wrap gap-2" aria-label="Settings sections">
+              {[
+                { href: "#billing", label: "Billing & Balance", icon: Wallet },
+                { href: "#numbers", label: "WhatsApp Numbers", icon: Phone },
+                { href: "#integrations", label: "Integrations", icon: Plug },
+              ].map((l) => (
+                <a
+                  key={l.href}
+                  href={l.href}
+                  onClick={(e) => {
+                    const el = document.getElementById(l.href.slice(1));
+                    if (!el) return;
+                    e.preventDefault();
+                    el.scrollIntoView({ behavior: "smooth", block: "start" });
+                    history.replaceState(null, "", l.href);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
+                >
+                  <l.icon size={14} /> {l.label}
+                </a>
+              ))}
+            </nav>
+          </PageHeader>
 
           {/* BILLING & BALANCE */}
-          <div className="mb-6 sm:mb-8">
+          <div id="billing" className="mb-6 sm:mb-8 scroll-mt-24">
             <div className="flex items-center gap-2 mb-4">
               <div className="w-1.5 h-6 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
               <h2 className="text-base sm:text-lg font-bold text-gray-900">Billing & Balance</h2>
@@ -690,10 +707,10 @@ const handleEmbeddedSignup = () => {
           </div>
 
           {/* WHATSAPP NUMBERS MANAGEMENT */}
-          <div className="mb-6 sm:mb-8">
+          <div id="numbers" className="mb-6 sm:mb-8 scroll-mt-24">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <div className="w-1.5 h-6 bg-gradient-to-b from-indigo-500 to-purple-500 rounded-full" />
+                <div className="w-1.5 h-6 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
                 <h2 className="text-base sm:text-lg font-bold text-gray-900">WhatsApp Numbers</h2>
               </div>
               {isLimitActive && (
@@ -814,9 +831,9 @@ const handleEmbeddedSignup = () => {
             </div>
           </div>
 
-          <div className="mb-6 sm:mb-8">
+          <div id="integrations" className="mb-6 sm:mb-8 scroll-mt-24">
   <div className="flex items-center gap-2 mb-4">
-    <div className="w-1.5 h-6 bg-gradient-to-b from-green-500 to-emerald-500 rounded-full" />
+    <div className="w-1.5 h-6 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
     <h2 className="text-base sm:text-lg font-bold text-gray-900">
       Integrations
     </h2>

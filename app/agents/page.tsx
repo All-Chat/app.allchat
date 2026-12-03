@@ -5,6 +5,8 @@
 import React, { useEffect, useState, useMemo } from "react";
 import styled from "styled-components";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Bot, Trash2, Pencil, Save, X, Globe, Mail, Clock, 
   Loader2, Sparkles, FileText, Power,
@@ -297,9 +299,7 @@ export default function AgentsPage() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -310,26 +310,18 @@ export default function AgentsPage() {
       <div className="md:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
           
-          {/* Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#E8F8EF] to-[#D1F4DE] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-emerald-100 shadow-lg shadow-emerald-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-[#A5D6A7]/40 rounded-full blur-3xl"></div>
-            <div className="relative z-10 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-4 sm:gap-5">
-                <div className="flex-shrink-0 p-3 sm:p-3.5 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl sm:rounded-2xl shadow-md shadow-emerald-200/60">
-                  <Sparkles size={24} className="text-white" />
-                </div>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-emerald-900">AI Agents</h1>
-                  <p className="text-emerald-700/80 text-xs sm:text-sm mt-1 font-medium">Create and manage your custom AI Assistants</p>
-                </div>
-              </div>
+          <PageHeader
+            icon={Bot}
+            title="AI Agents"
+            description="Create and manage your custom AI assistants."
+            actions={<>
               {agentLimit && (
                 <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${isAtLimit ? "bg-red-50 border-red-200 text-red-700" : usagePercent >= 80 ? "bg-amber-50 border-amber-200 text-amber-700" : isLimitActive ? "bg-white border-slate-200 text-slate-600" : "bg-emerald-50 border-emerald-200 text-emerald-600"}`}>
                   {isLimitActive ? (<><Gauge size={14} /><span>{agentLimit.usage.count}/{agentLimit.limit.max}</span>{agentLimit.limit.period !== "total" && <span className="opacity-60">/{agentLimit.limit.period}</span>}</>) : (<><InfinityIcon size={14} /><span>Unlimited</span></>)}
                 </div>
               )}
-            </div>
-          </div>
+            </>}
+          />
 
           {/* Limit Warning Bar */}
           {isLimitActive && (

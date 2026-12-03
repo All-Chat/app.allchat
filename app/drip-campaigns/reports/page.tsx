@@ -15,6 +15,8 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
+import { BarChart, DonutChart, ChartCard } from "@/components/ui/Charts";
 import {
   BarChart3, Loader2, Download, Users, Send, CheckCheck, Eye, XCircle, SkipForward, Reply, Search, RefreshCw,
   LayoutTemplate, MessageSquare, Droplets, Plus, ChevronDown, Check, AlertTriangle, Filter, FilterX, CheckCircle,
@@ -200,7 +202,7 @@ function ReportsInner() {
   };
 
   if (status === "loading" || campaigns === null) {
-    return <div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>;
+    return <PageLoader />;
   }
 
   const c = report?.campaign;
@@ -325,7 +327,7 @@ function ReportsInner() {
               </div>
 
               {/* KPIs */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 ac-stagger">
                 <Stat icon={<Users size={14} />} label="Contacts" value={total}
                   sub={`${(sc.active || 0).toLocaleString()} in progress · ${(sc.completed || 0).toLocaleString()} finished`} tone="bg-white border-slate-200 text-slate-800" />
                 <Stat icon={<Send size={14} />} label="Messages sent" value={totalSent}
@@ -337,6 +339,35 @@ function ReportsInner() {
                   sub={Object.entries(report.stopReasons || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ") || "—"} tone="bg-red-50 border-red-200 text-red-800" />
                 <Stat icon={<SkipForward size={14} />} label="Opted out" value={c.optedOutCount || 0} sub="Skipped during the campaign" tone="bg-slate-50 border-slate-200 text-slate-700" />
                 <Stat icon={<BarChart3 size={14} />} label="Progress" value={pct((sc.completed || 0) + (sc.stopped || 0), total)} sub="Contacts finished or stopped" tone="bg-white border-slate-200 text-slate-800" />
+              </div>
+
+              {/* Charts */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <ChartCard className="lg:col-span-2" title="Performance by step" subtitle="How each message in the sequence performed">
+                  <BarChart
+                    labels={steps.map((s: any) => `Step ${s.index + 1}`)}
+                    series={[
+                      { name: "Sent", data: steps.map((s: any) => s.sent || 0), color: "#10b981" },
+                      { name: "Delivered", data: steps.map((s: any) => s.delivered || 0), color: "#0ea5e9" },
+                      { name: "Read", data: steps.map((s: any) => s.read || 0), color: "#6366f1" },
+                      { name: "Replied", data: steps.map((s: any) => s.repliedContacts || 0), color: "#f59e0b" },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Contact status" subtitle="Where every enrolled contact is now">
+                  <DonutChart
+                    size={150}
+                    thickness={18}
+                    centerLabel="Contacts"
+                    data={Object.entries(sc as Record<string, number>)
+                      .filter(([, v]) => Number(v) > 0)
+                      .map(([k, v], i) => ({
+                        name: k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, " "),
+                        value: Number(v),
+                        color: ({ active: "#0ea5e9", completed: "#10b981", stopped: "#ef4444", paused: "#f59e0b" } as Record<string, string>)[k] || ["#8b5cf6", "#64748b", "#14b8a6"][i % 3],
+                      }))}
+                  />
+                </ChartCard>
               </div>
 
               {/* Step funnel */}
@@ -564,7 +595,7 @@ function ReportsInner() {
 
 export default function DripReportsPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>}>
+    <Suspense fallback={<PageLoader />}>
       <ReportsInner />
     </Suspense>
   );

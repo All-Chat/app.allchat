@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Upload, FileSpreadsheet, Clock, Globe, CheckCircle2,
   Users, Sparkles, Send, RotateCcw, AlertCircle,
@@ -711,7 +712,7 @@ function EditCampaignContent() {
     } catch (err) { toast.error("Error updating"); } finally { setSaving(false); }
   };
 
-  if (loadingData) return <div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-indigo-600" /></div>;
+  if (loadingData) return <PageLoader />;
 
   const hasLocalPreview = mediaInputType === "upload" && mediaPreview;
   const hasDirectUrl = mediaUrl && mediaUrl.startsWith("http");
@@ -1104,7 +1105,7 @@ function EditCampaignContent() {
 
 export default function EditCampaign() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen bg-slate-50 items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-indigo-600" /></div>}>
+    <Suspense fallback={<PageLoader />}>
       <EditCampaignContent />
     </Suspense>
   );

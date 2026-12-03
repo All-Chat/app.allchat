@@ -4,11 +4,12 @@
 
 import { useState, useMemo, useEffect, useRef } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Type, Image, Video, FileText, MousePointerClick, ExternalLink, Phone,
   Trash2, Send, Loader2, Upload, X, Globe, AlertTriangle, CheckCircle2,
-  Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces,
-} from "lucide-react";
+  Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces, LayoutTemplate } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -377,9 +378,7 @@ export default function TemplatesPage() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -390,12 +389,12 @@ export default function TemplatesPage() {
       <main className="md:ml-64 flex h-screen overflow-hidden">
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-xl mx-auto p-4 sm:p-8">
-            <div className="mb-6 sm:mb-8">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Create Template</h1>
-                  <p className="text-gray-500 text-xs sm:text-sm mt-1">Design rich WhatsApp messages for Meta approval.</p>
-                </div>
+            <PageHeader
+              className="mb-6"
+              icon={LayoutTemplate}
+              title="Create Template"
+              description="Design rich WhatsApp messages for Meta approval."
+              actions={<>
                 {templateLimit && (
                   <div className={`hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
                     isAtLimit ? "bg-red-50 border-red-200 text-red-700" :
@@ -410,8 +409,8 @@ export default function TemplatesPage() {
                     )}
                   </div>
                 )}
-              </div>
-            </div>
+              </>}
+            />
 
             {isLimitActive && (
               <div className={`mb-5 rounded-xl p-3 flex items-center gap-3 text-sm border ${

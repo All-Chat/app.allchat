@@ -211,14 +211,14 @@ export default function ReminderCenter() {
   return (
     <>
       {/* Reminder button and panel */}
-      <div className="fixed right-5 top-29 z-[90]">
+      <div className="fixed right-3 sm:right-5 top-[14px] z-[60]">
         <button
           type="button"
           onClick={() => setPanelOpen((value) => !value)}
-          className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-lg transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
+          className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50/50 hover:text-emerald-600"
           title="Follow-up reminders"
         >
-          <Bell size={21} />
+          <Bell size={16} />
 
           {(notificationCount || reminders.length) > 0 && (
             <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
@@ -228,7 +228,7 @@ export default function ReminderCenter() {
         </button>
 
         {panelOpen && (
-          <div className="absolute right-0 top-14 w-[min(390px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="absolute right-0 top-12 w-[min(390px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 p-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">

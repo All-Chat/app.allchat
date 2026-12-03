@@ -1,0 +1,171 @@
+import {
+  LayoutGrid,
+  MessageCircle,
+  LayoutTemplate,
+  FlaskConical,
+  Megaphone,
+  PlusCircle,
+  ListChecks,
+  BarChart3,
+  Workflow,
+  GitBranch,
+  Tags,
+  BookUser,
+  Ban,
+  ScanEye,
+  FormInput,
+  ClipboardCheck,
+  Cog,
+  Inbox,
+  ReceiptText,
+  Users,
+  ContactRound,
+  UserCog,
+  Kanban,
+  Bot,
+  MessagesSquare,
+  FileSpreadsheet,
+  MessageSquareText,
+  CalendarDays,
+  Database,
+  SlidersHorizontal,
+  FilePlus2,
+  ListTree,
+  Droplets,
+  CirclePlus,
+  ListOrdered,
+  ChartPie,
+  CalendarClock,
+  CalendarCheck,
+} from "lucide-react";
+
+export type IconType = React.ComponentType<{ className?: string }>;
+
+export interface NavLink {
+  name: string;
+  icon: IconType;
+  href: string;
+}
+
+export interface NavCategory {
+  title: string;
+  icon: IconType;
+  items: NavLink[];
+}
+
+export const topLinks: NavLink[] = [{ name: "Overview", icon: LayoutGrid, href: "/dashboard" }];
+
+export const categories: NavCategory[] = [
+  {
+    title: "Messaging",
+    icon: MessagesSquare,
+    items: [
+      { name: "Live Chat", icon: MessageCircle, href: "/chat" },
+      { name: "Create Templates", icon: LayoutTemplate, href: "/dashboard/templates" },
+      { name: "View Templates", icon: ScanEye, href: "/dashboard/view-templates" },
+      { name: "Send Test Message", icon: FlaskConical, href: "/send-message" },
+      { name: "Test Message Report", icon: MessageSquareText, href: "/test-messages" },
+    ],
+  },
+  {
+    title: "Campaigns",
+    icon: Megaphone,
+    items: [
+      { name: "Create Campaign", icon: PlusCircle, href: "/campaigns/create" },
+      { name: "Campaign Lists", icon: ListChecks, href: "/campaigns/list" },
+      { name: "Reports & Analytics", icon: BarChart3, href: "/campaigns/reports" },
+    ],
+  },
+  {
+    title: "Drip Campaigns",
+    icon: Droplets,
+    items: [
+      { name: "Create Drip Campaign", icon: CirclePlus, href: "/drip-campaigns/create" },
+      { name: "Drip Campaign List", icon: ListOrdered, href: "/drip-campaigns" },
+      { name: "Drip Reports", icon: ChartPie, href: "/drip-campaigns/reports" },
+    ],
+  },
+  {
+    title: "Automation",
+    icon: Workflow,
+    items: [
+      { name: "Workflows", icon: GitBranch, href: "/workflows" },
+      { name: "AI Agent", icon: Bot, href: "/agents" },
+      { name: "Tags", icon: Tags, href: "/tags" },
+    ],
+  },
+  {
+    title: "Contacts",
+    icon: BookUser,
+    items: [
+      { name: "Opted-Out Numbers", icon: Ban, href: "/opt-numbers" },
+      { name: "Create Form", icon: FormInput, href: "/forms" },
+      { name: "Form Responses", icon: ClipboardCheck, href: "/forms/responses" },
+    ],
+  },
+  {
+    title: "Sheets",
+    icon: FileSpreadsheet,
+    items: [
+      { name: "Sheet Sync Manager", icon: Database, href: "/dashboard/google-sheet-manager" },
+      { name: "Sheet Configurations", icon: SlidersHorizontal, href: "/dashboard/sheet-sync-list" },
+      { name: "Create Campaign", icon: FilePlus2, href: "/dashboard/sheet-sync-campaign" },
+      { name: "Campaign List", icon: ListTree, href: "/dashboard/sheet-sync-campaign/list" },
+    ],
+  },
+  {
+    title: "Leads",
+    icon: ContactRound,
+    items: [
+      { name: "Lead Pipeline", icon: Kanban, href: "/lead-management" },
+      { name: "Calendar", icon: CalendarDays, href: "/calendar" },
+    ],
+  },
+  {
+    title: "Appointments",
+    icon: CalendarClock,
+    items: [{ name: "Appointments", icon: CalendarCheck, href: "/appointments" }],
+  },
+  {
+    title: "Team",
+    icon: Users,
+    items: [
+      { name: "Users", icon: UserCog, href: "/tenant/users" },
+      { name: "Team Inbox", icon: Inbox, href: "/tenant/inbox" },
+    ],
+  },
+];
+
+export const bottomLinks: NavLink[] = [
+  { name: "Transactions", icon: ReceiptText, href: "/billing/history" },
+  { name: "Settings", icon: Cog, href: "/settings" },
+];
+
+/** Flat list with category for search + breadcrumbs. */
+export const allNavLinks: (NavLink & { category?: string })[] = [
+  ...topLinks,
+  ...categories.flatMap((c) => c.items.map((i) => ({ ...i, category: c.title }))),
+  ...bottomLinks.map((l) => ({ ...l, category: "Account" })),
+];
+
+/** Extra pages not in the sidebar, for breadcrumbs. */
+export const extraTitles: Record<string, { name: string; category?: string }> = {
+  "/campaigns/edit": { name: "Edit Campaign", category: "Campaigns" },
+  "/dashboard/sheet-sync-manage": { name: "Manage Sheet Sync", category: "Sheets" },
+  "/dashboard/sheet-sync-reports": { name: "Sheet Sync Reports", category: "Sheets" },
+  "/ecommerce/catalogues": { name: "Catalogue", category: "E-commerce" },
+  "/ecommerce/catalogues/list": { name: "Catalogues", category: "E-commerce" },
+  "/ecommerce/categories": { name: "Category", category: "E-commerce" },
+  "/ecommerce/categories/list": { name: "Categories", category: "E-commerce" },
+  "/ecommerce/products": { name: "Product", category: "E-commerce" },
+  "/ecommerce/products/list": { name: "Products", category: "E-commerce" },
+  "/admin/billing": { name: "Admin Panel", category: "Admin" },
+  "/admin/whitelabel": { name: "White Label", category: "Admin" },
+  "/sync-campaign": { name: "Sync Campaign", category: "Campaigns" },
+};
+
+export function pageMeta(pathname: string) {
+  const hit = allNavLinks.find((l) => l.href === pathname);
+  if (hit) return { name: hit.name, category: hit.category };
+  return extraTitles[pathname] || null;
+}

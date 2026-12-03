@@ -4,13 +4,14 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import Link from "next/link";
 import {
   FileText, PlusCircle, RefreshCw, CheckCircle, XCircle, Clock,
   Eye, X, Search, Loader2, Tag, Globe, LayoutGrid, List, 
   Image as ImageIcon, Video, File, Phone, ExternalLink, CheckCheck,
-  ArrowLeft, MoreVertical
-} from "lucide-react";
+  ArrowLeft, MoreVertical, ScanEye } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -199,9 +200,7 @@ export default function AllTemplatesPage() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -213,25 +212,42 @@ export default function AllTemplatesPage() {
         <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
           
           {/* Header */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Message Templates</h1>
-              <p className="text-sm text-slate-500 mt-1">Create and manage your WhatsApp templates.</p>
-            </div>
-            <div className="flex items-center gap-3 w-full sm:w-auto">
-              <button
-                onClick={handleSync}
-                disabled={syncing}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl shadow-sm hover:shadow-md hover:bg-slate-50 transition-all text-sm font-semibold disabled:opacity-50"
-              >
+          <PageHeader
+            icon={ScanEye}
+            title="Message Templates"
+            description="Create and manage your WhatsApp templates."
+            actions={<>
+              <button onClick={handleSync} disabled={syncing} className={headerBtn.secondary}>
                 <RefreshCw className={`w-4 h-4 text-emerald-600 ${syncing ? "animate-spin" : ""}`} />
                 {syncing ? "Syncing..." : "Sync Meta"}
               </button>
-              <Link href="/dashboard/templates" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl shadow-lg shadow-emerald-500/20 hover:from-emerald-600 hover:to-teal-600 transition-all text-sm font-bold">
+              <Link href="/dashboard/templates" className={headerBtn.primary}>
                 <PlusCircle className="w-4 h-4" /> New Template
               </Link>
-            </div>
-          </div>
+            </>}
+          >
+            {(() => {
+              const count = (st: string[]) => templates.filter((t: any) => st.includes(String(t.status || "").toUpperCase())).length;
+              const items = [
+                { label: "Total", value: templates.length, dot: "bg-slate-400" },
+                { label: "Approved", value: count(["APPROVED"]), dot: "bg-emerald-500" },
+                { label: "Pending", value: count(["PENDING", "IN_APPEAL", "PENDING_DELETION"]), dot: "bg-amber-500" },
+                { label: "Rejected", value: count(["REJECTED", "DISABLED", "PAUSED"]), dot: "bg-rose-500" },
+              ];
+              return (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {items.map((i) => (
+                    <div key={i.label} className="rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3">
+                      <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span className={`h-2 w-2 rounded-full ${i.dot}`} /> {i.label}
+                      </p>
+                      <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">{i.value}</p>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </PageHeader>
 
           {/* Toolbar */}
           <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 sm:gap-4">

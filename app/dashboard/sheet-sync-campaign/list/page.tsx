@@ -4,11 +4,12 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import Link from "next/link";
 import {
   Play, Square, Clock, CheckCircle, Loader2, XCircle, FileText, Trash2, Eye, X,
-  BarChart3, Wallet, AlertCircle, Search, Filter, Radio, PlusCircle
-} from "lucide-react";
+  BarChart3, Wallet, AlertCircle, Search, Filter, Radio, PlusCircle, ListTree } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useRouter } from "next/navigation";
@@ -134,9 +135,7 @@ export default function SheetCampaignList() {
   };
 
   if (status === "loading") return (
-    <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-      <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-    </div>
+    <PageLoader />
   );
 
   return (
@@ -178,12 +177,11 @@ export default function SheetCampaignList() {
       <div className="md:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
           
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end border-b border-slate-200 pb-4 sm:pb-6 gap-4">
-            <div>
-              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900">Sheet Campaigns</h1>
-              <p className="text-slate-500 text-xs sm:text-sm mt-1">Manage campaigns created from Google Sheets</p>
-            </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 w-full sm:w-auto">
+          <PageHeader
+            icon={ListTree}
+            title="Sheet Campaigns"
+            description="Manage campaigns created from your Google Sheets."
+            actions={<>
               <div className={`flex items-center gap-3 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl border shadow-sm ${
                 !canSendMessage ? "bg-red-50 border-red-200" : "bg-emerald-50 border-emerald-200"
               }`}>
@@ -193,11 +191,11 @@ export default function SheetCampaignList() {
                   <p className={`text-base sm:text-lg font-extrabold ${!canSendMessage ? "text-red-700" : "text-emerald-700"}`}>{formatINR(balance)}</p>
                 </div>
               </div>
-              <a href="/dashboard/sheet-sync-campaign" className="px-5 sm:px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-600 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all hover:scale-105 text-sm">
-                <PlusCircle size={16} /> New Campaign
+              <a href="/dashboard/sheet-sync-campaign" className={headerBtn.primary}>
+                <PlusCircle className="w-4 h-4" /> New Campaign
               </a>
-            </div>
-          </div>
+            </>}
+          />
 
           {!canSendMessage && (
             <div className="p-3 sm:p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">

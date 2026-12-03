@@ -7,9 +7,10 @@ import { useSession } from "next-auth/react";
 import {
   Plus, Trash2, Loader2, PhoneCall, Download, User,
   Gauge, AlertTriangle, Infinity as InfinityIcon, X, Check,
-  ChevronLeft, ChevronRight, Search,
-} from "lucide-react";
+  ChevronLeft, ChevronRight, Search, Ban } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import * as XLSX from "xlsx"; // ✅ Import XLSX for Excel download
 
 interface LimitInfo {
@@ -201,9 +202,7 @@ export default function OptNumbersPage() {
 
   if (status === "loading" || loading) {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -256,26 +255,11 @@ export default function OptNumbersPage() {
       <main className="md:ml-64 min-h-screen flex flex-col">
         <div className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:p-10 space-y-6 sm:space-y-8">
 
-          {/* Header */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-cyan-50 to-sky-50 rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-cyan-100 shadow-lg shadow-cyan-100/60">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-cyan-200/30 rounded-full blur-3xl"></div>
-            <div className="absolute -bottom-16 -left-10 w-40 h-40 bg-white/60 rounded-full blur-2xl"></div>
-
-            <div className="relative z-10 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-4 sm:gap-5">
-                <div className="flex-shrink-0 p-3 sm:p-3.5 bg-gradient-to-br from-cyan-500 to-sky-600 rounded-xl sm:rounded-2xl shadow-md shadow-cyan-200/60">
-                  <PhoneCall size={24} className="text-white" />
-                </div>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-cyan-900">
-                    Opt-out Numbers
-                  </h1>
-                  <p className="text-cyan-700/80 text-xs sm:text-sm mt-1 font-medium">
-                    Manage phone numbers collected via workflows or added manually
-                  </p>
-                </div>
-              </div>
-
+          <PageHeader
+            icon={Ban}
+            title="Opt-out Numbers"
+            description="Manage phone numbers collected via workflows or added manually."
+            actions={<>
               {optLimit && (
                 <div
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
@@ -285,7 +269,7 @@ export default function OptNumbersPage() {
                       ? "bg-amber-50 border-amber-200 text-amber-700"
                       : isLimitActive
                       ? "bg-white border-slate-200 text-slate-600"
-                      : "bg-cyan-50 border-cyan-200 text-cyan-600"
+                      : "bg-emerald-50 border-emerald-200 text-emerald-600"
                   }`}
                 >
                   {isLimitActive ? (
@@ -306,8 +290,8 @@ export default function OptNumbersPage() {
                   )}
                 </div>
               )}
-            </div>
-          </div>
+            </>}
+          />
 
           {/* Limit Warning Bar */}
           {isLimitActive && (
@@ -350,7 +334,7 @@ export default function OptNumbersPage() {
                       ? "bg-red-500"
                       : usagePercent >= 80
                       ? "bg-amber-500"
-                      : "bg-cyan-500"
+                      : "bg-emerald-500"
                   }`}
                   style={{ width: `${usagePercent}%` }}
                 />
@@ -363,7 +347,7 @@ export default function OptNumbersPage() {
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-5 sm:p-6">
               <div className="flex items-center gap-2 mb-4">
-                <Plus size={16} className="text-cyan-500" />
+                <Plus size={16} className="text-emerald-500" />
                 <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-widest">
                   Add Number
                 </h2>
@@ -395,7 +379,7 @@ export default function OptNumbersPage() {
                     onChange={(e) => setNewNumber(e.target.value)}
                     placeholder="+1234567890"
                     disabled={isAtLimit || adding}
-                    className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400 focus:bg-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-400 focus:bg-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
                 
@@ -411,7 +395,7 @@ export default function OptNumbersPage() {
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="Name (Optional)"
                     disabled={isAtLimit || adding}
-                    className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400 focus:bg-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-400 focus:bg-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -421,7 +405,7 @@ export default function OptNumbersPage() {
                   className={`px-5 py-3 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed ${
                     isAtLimit
                       ? "bg-slate-400 text-white cursor-not-allowed"
-                      : "bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-600 hover:to-sky-600 text-white"
+                      : "bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white"
                   }`}
                 >
                   {adding ? (
@@ -457,7 +441,7 @@ export default function OptNumbersPage() {
                 <button 
                   onClick={handleDownload}
                   disabled={numbers.length === 0}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-cyan-600 bg-cyan-50 border border-cyan-200 rounded-lg hover:bg-cyan-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Download as Excel"
                 >
                   <Download size={14} />
@@ -476,7 +460,7 @@ export default function OptNumbersPage() {
                     value={searchQuery}
                     onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
                     placeholder="Search by number or name…"
-                    className="w-full pl-9 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400 focus:bg-white transition-all"
+                    className="w-full pl-9 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-400 focus:bg-white transition-all"
                   />
                   {searchQuery && (
                     <button
@@ -526,7 +510,7 @@ export default function OptNumbersPage() {
                         className="flex items-center justify-between p-4 hover:bg-slate-50/50 transition-colors"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-cyan-100 text-cyan-600 flex items-center justify-center text-xs font-bold shrink-0">
+                          <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-xs font-bold shrink-0">
                             {num.phoneNumber.slice(-2)}
                           </div>
                           <div>
@@ -611,7 +595,7 @@ export default function OptNumbersPage() {
                             onClick={() => setCurrentPage(page as number)}
                             className={`w-7 h-7 flex items-center justify-center rounded-lg text-[11px] font-bold transition-all ${
                               safePage === page
-                                ? "bg-cyan-500 text-white shadow-md scale-105"
+                                ? "bg-emerald-500 text-white shadow-md scale-105"
                                 : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
                             }`}
                           >
@@ -636,13 +620,13 @@ export default function OptNumbersPage() {
           </div>
 
           {/* Info Box */}
-          <div className="p-4 bg-cyan-50 border border-cyan-200 rounded-xl flex items-start gap-3">
-            <div className="p-2 bg-cyan-100 rounded-lg shrink-0">
-              <PhoneCall className="w-4 h-4 text-cyan-600" />
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3">
+            <div className="p-2 bg-emerald-100 rounded-lg shrink-0">
+              <PhoneCall className="w-4 h-4 text-emerald-600" />
             </div>
             <div>
-              <p className="text-sm font-bold text-cyan-800">About opt-out Numbers</p>
-              <p className="text-xs text-cyan-700 mt-1 leading-relaxed">
+              <p className="text-sm font-bold text-emerald-800">About opt-out Numbers</p>
+              <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
                 These phone numbers represent contacts who have opted out of receiving messages from you.
                 Numbers can be added manually here or automatically through workflow opt-out nodes.
                 All opt-out requests must be honored in accordance with WhatsApp&lsquo;s messaging policies.

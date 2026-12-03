@@ -5,11 +5,11 @@
 
 import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import {
   Loader2, Users, UserPlus, Trash2, ShieldCheck, Building2,
   Eye, X, Wallet, Clock, Activity, Gauge, Infinity as InfinityIcon,
-  Save, Ban, Play, KeyRound, Lock, User, Tag, GitBranch, FileText, Send, Megaphone, UserPlus as UserPlusIcon, ClipboardList, EyeOff
-} from "lucide-react";
+  Save, Ban, Play, KeyRound, Lock, User, Tag, GitBranch, FileText, Send, Megaphone, UserPlus as UserPlusIcon, ClipboardList, EyeOff, UserCog } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
@@ -203,7 +203,7 @@ export default function TenantManagementPage() {
         <div className="flex items-center gap-2 mb-2">
           <res.icon size={14} className="text-slate-500" />
           <p className="text-sm font-bold text-gray-800">{res.label}</p>
-          <span className="text-[9px] font-medium text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded ml-auto">
+          <span className="text-[9px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded ml-auto">
             Your Plan: {tIsLimited ? `${tLimit.max} / ${tLimit.period}` : "Unlimited"}
           </span>
         </div>
@@ -240,49 +240,45 @@ export default function TenantManagementPage() {
       <Sidebar />
       <div className="md:ml-64 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
         
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-8 gap-4">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-gradient-to-br from-indigo-500 to-blue-500 rounded-2xl shadow-lg shadow-indigo-200">
-              <Building2 className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-extrabold tracking-tight">Tenant Management</h1>
-              <p className="text-gray-500 text-sm">Create, manage, and monitor sub-users.</p>
-            </div>
-          </div>
-          <button onClick={() => setShowCreateModal(true)} className="flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md hover:from-indigo-600 hover:to-blue-600 transition-all">
-            <UserPlus size={18} /> Create Sub-User
-          </button>
-        </div>
-
-        {/* Sub-User Capacity Progress Card */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3 w-full">
-            <div className="p-2.5 bg-indigo-100 rounded-xl">
-              <Users className="w-5 h-5 text-indigo-600" />
-            </div>
-            <div className="flex-1">
-              <p className="text-sm font-bold text-gray-900">Sub-User Capacity</p>
-              <p className="text-xs text-gray-500">
-                {tenantLimitsState.current} created out of {tenantLimitsState.max === 0 ? "Unlimited" : tenantLimitsState.max} allowed
-              </p>
-            </div>
-          </div>
-          {tenantLimitsState.max > 0 && (
-            <div className="w-full sm:w-1/2">
-              <div className="flex justify-between mb-1">
-                <span className="text-[10px] font-bold text-indigo-600">{capacityPct}% Used</span>
-                <span className="text-[10px] font-bold text-gray-400">{tenantLimitsState.max - tenantLimitsState.current} remaining</span>
+        <PageHeader
+          className="mb-6"
+          icon={UserCog}
+          title="Team Members"
+          description="Create, manage and monitor your sub-users."
+          actions={
+            <button onClick={() => setShowCreateModal(true)} className={headerBtn.primary}>
+              <UserPlus size={16} /> Create Sub-User
+            </button>
+          }
+        >
+          <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
+            <div className="flex w-full items-center gap-3">
+              <div className="rounded-xl bg-emerald-50 p-2.5">
+                <Users className="h-5 w-5 text-emerald-600" />
               </div>
-              <div className="w-full bg-gray-100 rounded-full h-2.5">
-                <div className="bg-gradient-to-r from-indigo-500 to-blue-500 h-2.5 rounded-full transition-all duration-500" style={{ width: `${capacityPct}%` }}></div>
+              <div className="flex-1">
+                <p className="text-sm font-bold text-slate-900">Sub-user capacity</p>
+                <p className="text-xs text-slate-500">
+                  {tenantLimitsState.current} created out of {tenantLimitsState.max === 0 ? "unlimited" : tenantLimitsState.max} allowed
+                </p>
               </div>
             </div>
-          )}
-        </div>
+            {tenantLimitsState.max > 0 && (
+              <div className="w-full sm:w-1/2">
+                <div className="mb-1 flex justify-between">
+                  <span className="text-[11px] font-bold text-emerald-700">{capacityPct}% used</span>
+                  <span className="text-[11px] font-semibold text-slate-400">{tenantLimitsState.max - tenantLimitsState.current} remaining</span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-slate-100">
+                  <div className="h-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500" style={{ width: `${capacityPct}%` }} />
+                </div>
+              </div>
+            )}
+          </div>
+        </PageHeader>
 
         {loading ? (
-          <div className="flex items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-indigo-500" /></div>
+          <div className="flex items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-emerald-500" /></div>
         ) : users.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-2xl border border-dashed border-slate-200 text-slate-400">
             <Users className="w-12 h-12 mx-auto mb-3 text-slate-200" />
@@ -306,7 +302,7 @@ export default function TenantManagementPage() {
                 </div>
                 
                 <div className="mt-4 pt-4 border-t border-slate-100 flex justify-between items-center mt-auto">
-                  <button onClick={() => { setViewingUser(user); setShowViewModal(true); setShowPassword(false); }} className="flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors">
+                  <button onClick={() => { setViewingUser(user); setShowViewModal(true); setShowPassword(false); }} className="flex items-center gap-1 text-xs font-bold text-emerald-600 hover:text-emerald-800 transition-colors">
                     <Eye size={14} /> View Data
                   </button>
                   <div className="flex items-center gap-2">
@@ -336,11 +332,11 @@ export default function TenantManagementPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Username</label>
-                  <input type="text" value={newUser.name} onChange={e => setNewUser({ ...newUser, name: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
+                  <input type="text" value={newUser.name} onChange={e => setNewUser({ ...newUser, name: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all" />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Password</label>
-                  <input type="password" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
+                  <input type="password" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all" />
                 </div>
               </div>
 
@@ -351,7 +347,7 @@ export default function TenantManagementPage() {
                 </div>
               </div>
 
-              <button type="submit" disabled={actionLoading} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">
+              <button type="submit" disabled={actionLoading} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">
                 {actionLoading ? <Loader2 size={18} className="animate-spin" /> : <UserPlus size={18} />} Create User
               </button>
             </form>
@@ -365,7 +361,7 @@ export default function TenantManagementPage() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto relative" onClick={e => e.stopPropagation()}>
             <div className="sticky top-0 bg-white border-b border-slate-100 p-6 flex items-start justify-between z-10">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl flex items-center justify-center text-white text-lg font-bold bg-gradient-to-br from-indigo-500 to-blue-500">{viewingUser.name?.charAt(0).toUpperCase()}</div>
+                <div className="w-12 h-12 rounded-xl flex items-center justify-center text-white text-lg font-bold bg-gradient-to-br from-emerald-500 to-teal-500">{viewingUser.name?.charAt(0).toUpperCase()}</div>
                 <div>
                   <h2 className="text-2xl font-bold">{viewingUser.name}</h2>
                   <p className="text-sm text-slate-500">Joined {formatDate(viewingUser.createdAt)}</p>
@@ -387,7 +383,7 @@ export default function TenantManagementPage() {
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Password</p>
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-bold text-gray-800 font-mono">{showPassword ? viewingUser.password : "••••••••"}</p>
-                      <button onClick={() => setShowPassword(!showPassword)} className="text-slate-400 hover:text-indigo-600">
+                      <button onClick={() => setShowPassword(!showPassword)} className="text-slate-400 hover:text-emerald-600">
                         {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
                     </div>
@@ -399,7 +395,7 @@ export default function TenantManagementPage() {
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Activity size={12} /> Account Overview</h3>
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
                   <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Wallet Balance (Shared)</p>
-                  <p className="text-lg font-extrabold text-indigo-600">Uses Parent Tenant Wallet</p>
+                  <p className="text-lg font-extrabold text-emerald-600">Uses Parent Tenant Wallet</p>
                 </div>
               </div>
 
@@ -450,7 +446,7 @@ export default function TenantManagementPage() {
               </div>
               <div className="flex border-b border-slate-200">
                 {[{id:"limits", label:"Limits", icon: Gauge}, {id:"credentials", label:"Credentials", icon: KeyRound}, {id:"account", label:"Account", icon: User}].map(t => (
-                  <button key={t.id} onClick={() => setEditTab(t.id as any)} className={`flex items-center gap-2 px-4 py-2 text-sm font-bold border-b-2 transition-all ${editTab === t.id ? "border-indigo-500 text-indigo-700" : "border-transparent text-slate-400 hover:text-slate-600"}`}>
+                  <button key={t.id} onClick={() => setEditTab(t.id as any)} className={`flex items-center gap-2 px-4 py-2 text-sm font-bold border-b-2 transition-all ${editTab === t.id ? "border-emerald-500 text-emerald-700" : "border-transparent text-slate-400 hover:text-slate-600"}`}>
                     <t.icon size={14} /> {t.label}
                   </button>
                 ))}
@@ -472,7 +468,7 @@ export default function TenantManagementPage() {
                       type="text" 
                       value={editName} 
                       onChange={e => setEditName(e.target.value)} 
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 transition-all font-mono" 
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all font-mono" 
                     />
                   </div>
                   
@@ -488,7 +484,7 @@ export default function TenantManagementPage() {
                       <button
                         type="button"
                         onClick={() => setShowEditCurrentPass(!showEditCurrentPass)}
-                        className="absolute right-3 top-3 text-slate-400 hover:text-indigo-600"
+                        className="absolute right-3 top-3 text-slate-400 hover:text-emerald-600"
                       >
                         {showEditCurrentPass ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
@@ -502,7 +498,7 @@ export default function TenantManagementPage() {
                       value={editPass} 
                       onChange={e => setEditPass(e.target.value)} 
                       placeholder="Leave blank to keep current" 
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 transition-all" 
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all" 
                     />
                   </div>
                 </div>
@@ -524,7 +520,7 @@ export default function TenantManagementPage() {
               )}
 
               {editTab !== "account" && (
-                <button onClick={saveEdit} disabled={actionLoading} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">
+                <button onClick={saveEdit} disabled={actionLoading} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">
                   {actionLoading ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} Save Changes
                 </button>
               )}

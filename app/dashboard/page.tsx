@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageLoader from "@/components/ui/PageLoader";
 import Link from "next/link";
 import {
   FileText,
@@ -45,6 +46,7 @@ import {
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
+import { StatCard, BarChart, DonutChart, ProgressRing, ChartCard } from "@/components/ui/Charts";
 
 const formatINR = (amount: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -255,20 +257,23 @@ export default function DashboardPage() {
   const userName = session?.user?.name || "";
   const parentTenantName = (session?.user as any)?.parentTenantName;
 
-  const stats = [
-    { title: "Total Chats", value: (statsData.totalChats ?? 0).toLocaleString(), icon: MessageSquare, color: "text-blue-600", bg: "bg-blue-50", link: "/chat" },
-    { title: "Active Workflows", value: (statsData.totalWorkflows ?? 0).toString(), icon: Zap, color: "text-emerald-600", bg: "bg-emerald-50", link: "/workflows" },
-    { title: "Templates", value: templates?.length?.toString() ?? "0", icon: FileText, color: "text-purple-600", bg: "bg-purple-50", link: "/dashboard/templates" },
-    { title: "Campaigns", value: (statsData.totalCampaigns ?? 0).toString(), icon: Megaphone, color: "text-amber-600", bg: "bg-amber-50", link: "/campaigns/list" },
-  ];
+
+  const templateStatus = templates.reduce(
+    (acc: { approved: number; pending: number; rejected: number }, t: any) => {
+      const st = String(t.status || "").toLowerCase();
+      if (st === "approved") acc.approved++;
+      else if (st === "rejected" || st === "failed") acc.rejected++;
+      else acc.pending++;
+      return acc;
+    },
+    { approved: 0, pending: 0, rejected: 0 }
+  );
 
   const displayedTemplates = showAllTemplates ? templates : templates.slice(0, 6);
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -282,8 +287,8 @@ export default function DashboardPage() {
           {/* Top Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-                {userName ? `Hi, ${userName}` : "Dashboard"}
+              <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-gray-900">
+                {userName ? <>Hi, <span className="ac-gradient-text">{userName}</span></> : "Dashboard"}
                 {parentTenantName && (
                   <span className="text-sm font-medium text-slate-500 ml-2">
                     (Sub-user of {parentTenantName})
@@ -477,38 +482,70 @@ export default function DashboardPage() {
           </div>
 
           {/* Stats Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            {stats.map((stat) => (
-             <Link
-              key={stat.title}
-              href={stat.link}
-              className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-gray-300 transition-all duration-200 group"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center ${stat.bg} ${stat.color} group-hover:scale-110 transition-transform`}
-                  >
-                    <stat.icon size={18} />
-                  </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 ac-stagger">
+            {[
+              { title: "Total Chats", value: statsData.totalChats ?? 0, icon: MessageSquare, tone: "sky" as const, link: "/chat", hint: "Conversations" },
+              { title: "Active Workflows", value: statsData.totalWorkflows ?? 0, icon: Zap, tone: "emerald" as const, link: "/workflows", hint: "Automations running" },
+              { title: "Templates", value: templates?.length ?? 0, icon: FileText, tone: "violet" as const, link: "/dashboard/templates", hint: `${templateStatus.approved} approved` },
+              { title: "Campaigns", value: statsData.totalCampaigns ?? 0, icon: Megaphone, tone: "amber" as const, link: "/campaigns/list", hint: `${campaignsData.length} active` },
+            ].map((stat) => (
+              <Link key={stat.title} href={stat.link} className="block">
+                <StatCard label={stat.title} value={stat.value} icon={stat.icon} tone={stat.tone} hint={stat.hint} />
+              </Link>
+            ))}
+          </div>
 
-                  <div>
-                    <p className="text-xl sm:text-2xl font-bold text-gray-900 leading-none">
-                      {stat.value}
-                    </p>
-                    <p className="text-[11px] sm:text-xs font-medium text-gray-500 mt-1">
-                      {stat.title}
+          {/* Analytics Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
+            <ChartCard
+              className="lg:col-span-2"
+              title="Campaign Performance"
+              subtitle="Sent vs read across your active campaigns"
+              action={
+                <Link href="/campaigns/reports" className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+                  Full report <ArrowRight size={12} />
+                </Link>
+              }
+            >
+              <BarChart
+                labels={campaignsData.slice(0, 8).map((c: any) => c.name || "Untitled")}
+                series={[
+                  { name: "Sent", data: campaignsData.slice(0, 8).map((c: any) => c.sentCount || 0), color: "#10b981" },
+                  { name: "Read", data: campaignsData.slice(0, 8).map((c: any) => c.readCount || 0), color: "#0ea5e9" },
+                ]}
+              />
+            </ChartCard>
+
+            <div className="grid gap-6">
+              <ChartCard title="Template Status" subtitle="Approval breakdown from Meta">
+                <DonutChart
+                  size={140}
+                  thickness={18}
+                  centerLabel="Templates"
+                  data={[
+                    { name: "Approved", value: templateStatus.approved, color: "#10b981" },
+                    { name: "Pending", value: templateStatus.pending, color: "#f59e0b" },
+                    { name: "Rejected", value: templateStatus.rejected, color: "#ef4444" },
+                  ]}
+                />
+              </ChartCard>
+              <ChartCard title="Wallet Usage" subtitle="Share of recharged credit spent">
+                <div className="flex items-center gap-4">
+                  <ProgressRing
+                    size={76}
+                    value={billingData.totalRecharged > 0 ? (billingData.totalSpent / billingData.totalRecharged) * 100 : 0}
+                    color={billingData.canSendMessage ? "#10b981" : "#ef4444"}
+                  />
+                  <div className="text-xs space-y-1">
+                    <p className="text-slate-500">Spent <b className="text-slate-900">{formatINR(billingData.totalSpent)}</b></p>
+                    <p className="text-slate-500">of <b className="text-slate-900">{formatINR(billingData.totalRecharged)}</b> recharged</p>
+                    <p className={billingData.canSendMessage ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold"}>
+                      {billingData.canSendMessage ? "Ready to send" : "Recharge needed"}
                     </p>
                   </div>
                 </div>
-
-                <ArrowRight
-                  size={16}
-                  className="text-gray-300 group-hover:text-gray-500 group-hover:translate-x-1 transition-all"
-                />
-              </div>
-            </Link>
-            ))}
+              </ChartCard>
+            </div>
           </div>
 
           {/* Main Content Grid */}

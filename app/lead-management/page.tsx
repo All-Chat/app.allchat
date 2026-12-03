@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
 
 import AddFollowUpReminder from "@/components/AddFollowUpReminder";
 
@@ -68,9 +69,7 @@ import {
 
   AlertCircle,
 
-  RefreshCw,
-
-} from "lucide-react";
+  RefreshCw, Kanban } from "lucide-react";
 
 import { toast } from "react-toastify";
 
@@ -1354,45 +1353,17 @@ const toggleAutoAssignment = async () => {
 
       <Sidebar />
 
-      <main className="w-full min-w-0 px-3 py-5 sm:px-6 lg:px-8 md:ml-[255px] md:w-[calc(100%-255px)]">
+      <main className="w-full min-w-0 px-3 py-5 sm:px-6 lg:px-8 md:ml-64 md:w-[calc(100%-16rem)]">
 
         <div className="mx-auto w-full min-w-0 max-w-[1600px]">
 
           {/* PAGE HEADER */}
-
-          <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-
-            <div>
-
-              <div className="flex items-center gap-2">
-
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-green-50 text-[#0CCB66]">
-
-                  <Users size={21} />
-
-                </div>
-
-                <div>
-
-                  <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-
-                    Lead Management
-
-                  </h1>
-
-                  <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-
-                    Organise contacts and manage your sales pipeline.
-
-                  </p>
-
-                </div>
-
-              </div>
-
-            </div>
-
-<div className="flex flex-wrap items-center gap-2">
+          <PageHeader
+            className="mb-6"
+            icon={Kanban}
+            title="Lead Management"
+            description="Organise contacts and manage your sales pipeline."
+            actions={<>
   {/* Refresh Button */}
   <button
     type="button"
@@ -1438,9 +1409,8 @@ const toggleAutoAssignment = async () => {
     <Plus size={17} />
     Create Lead Type
   </button>
-</div>
-
-          </div>
+            </>}
+          />
 
           {/* SUMMARY */}
 

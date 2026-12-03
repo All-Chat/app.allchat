@@ -6,12 +6,13 @@
 
 import { useEffect, useState, useMemo } from "react";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
 import {
   Send, Phone, FileText, Loader2, AlertCircle,
   Image, Video, Upload, X, Variable, Wallet,
   Gauge, Infinity as InfinityIcon, Globe, Eye, Tag,
-  ExternalLink
-} from "lucide-react";
+  ExternalLink, FlaskConical } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -382,9 +383,7 @@ export default function SendMessagePage() {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-screen bg-slate-50 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-      </div>
+      <PageLoader />
     );
   }
 
@@ -398,14 +397,12 @@ export default function SendMessagePage() {
         <div className="max-w-2xl mx-auto">
 
           {/* PAGE HEADER */}
-          <div className="mb-6 sm:mb-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Send Message</h1>
-              <p className="text-gray-500 mt-1 text-xs sm:text-sm">Deliver approved WhatsApp template messages to your customers instantly.</p>
-            </div>
-            
-
-            <div className="flex items-center gap-3">
+          <PageHeader
+            className="mb-6"
+            icon={FlaskConical}
+            title="Send Test Message"
+            description="Deliver approved WhatsApp template messages to your customers instantly."
+            actions={<>
               {testMessageLimit && (
                 <div className={`hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
                   isAtLimit ? "bg-red-50 border-red-200 text-red-700" :
@@ -428,8 +425,8 @@ export default function SendMessagePage() {
                   <p className={`text-base sm:text-lg font-extrabold ${!canSendMessage ? "text-red-700" : "text-emerald-700"}`}>{formatINR(balance)}</p>
                 </div>
               </div>
-            </div>
-          </div>
+            </>}
+          />
 
           {/* LIMIT WARNING BAR */}
           {isLimitActive && (
