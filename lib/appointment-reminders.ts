@@ -162,7 +162,9 @@ export async function templateCost(userId: any, tpl?: TemplateRef | null) {
   return { price, affordable: price <= 0 || Number(who.payer.balance || 0) >= price, category };
 }
 
-async function chargeTemplate(userId: any, phone: string, tpl: TemplateRef, purpose: string, wamid?: string) {
+type ChargeMeta = { kind?: "reminder" | "birthday"; service?: string; reminder?: string };
+
+async function chargeTemplate(userId: any, phone: string, tpl: TemplateRef, purpose: string, wamid?: string, meta: ChargeMeta = {}) {
   const who = await loadPayer(userId);
   if (!who) return 0;
   const category = await templateCategory(userId, tpl);
@@ -175,13 +177,13 @@ async function chargeTemplate(userId: any, phone: string, tpl: TemplateRef, purp
     amount: price,
     status: "success",
     description: purpose,
-    metadata: { phone, templateName: tpl.name, category, wamid: wamid || null, source: "appointments" },
+    metadata: { phone, templateName: tpl.name, category, wamid: wamid || null, source: "appointments", ...meta },
   }).catch(() => {});
   return price;
 }
 
 /** Plain-text send: outgoing-message price with the free quota, like the workflow webhook. */
-async function chargeText(userId: any, phone: string, purpose: string) {
+async function chargeText(userId: any, phone: string, purpose: string, meta: ChargeMeta = {}) {
   const who = await loadPayer(userId);
   if (!who) return 0;
   const self = who.user;
@@ -202,7 +204,7 @@ async function chargeText(userId: any, phone: string, purpose: string) {
     amount: price,
     status: "success",
     description: purpose,
-    metadata: { phone, source: "appointments" },
+    metadata: { phone, source: "appointments", ...meta },
   }).catch(() => {});
   return price;
 }
@@ -246,6 +248,7 @@ export async function notifyCustomer(opts: {
   fallbackNumberId?: string | null;
   /** Shown in Transactions, e.g. "Appointment reminder (1 day before)" */
   purpose?: string;
+  meta?: ChargeMeta;
 }): Promise<{ ok: boolean; error?: string; charged?: number }> {
   const purpose = opts.purpose || "Appointment message";
   const sender = await resolveSender(opts.userId, opts.preferredNumberId, opts.fallbackNumberId);
@@ -282,7 +285,7 @@ export async function notifyCustomer(opts: {
       messageType: "template",
       templateName: tpl.name,
     });
-    const charged = await chargeTemplate(opts.userId, opts.phone, tpl, purpose, res.id);
+    const charged = await chargeTemplate(opts.userId, opts.phone, tpl, purpose, res.id, opts.meta);
     return { ok: true, charged };
   }
 
@@ -293,7 +296,7 @@ export async function notifyCustomer(opts: {
   const res = await graphSend(sender.accessToken, sender.phoneNumberId, { to: opts.phone, type: "text", text: { body } });
   if (!res.ok) return { ok: false, error: res.error };
   await logOutgoing(opts.userId, opts.phone, sender.phoneNumberId, body, res.id);
-  const charged = await chargeText(opts.userId, opts.phone, purpose);
+  const charged = await chargeText(opts.userId, opts.phone, purpose, opts.meta);
   return { ok: true, charged };
 }
 
@@ -369,6 +372,7 @@ async function runReminders() {
           preferredNumberId: appt.phoneNumberId,
           fallbackNumberId: settings.defaultPhoneNumberId,
           purpose: `Appointment reminder (${reminderLabel(rule)}): ${appt.serviceName}`,
+          meta: { kind: "reminder", service: appt.serviceName, reminder: reminderLabel(rule) },
         });
         if (res.ok) await Appointment.updateOne({ _id: appt._id, reminderError: /^Insufficient balance/ }, { $set: { reminderError: null } });
         await Appointment.updateOne(
@@ -427,6 +431,7 @@ async function runBirthdays() {
         preferredNumberId: person.phoneNumberId,
         fallbackNumberId: settings.defaultPhoneNumberId,
         purpose: `Birthday wish: ${person.name}`,
+        meta: { kind: "birthday" },
       });
       await CustomerBirthday.updateOne({ _id: person._id }, { $set: { lastWishError: res.ok ? null : res.error } });
       if (res.ok) sent++;

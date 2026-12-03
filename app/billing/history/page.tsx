@@ -263,7 +263,7 @@ export default function TransactionHistoryPage() {
                   Outgoing Message Charges
                 </p>
                 <p className="text-[11px] sm:text-xs text-violet-600 mt-0.5">
-                  This tab shows charges for every non-template message sent via Workflows, Forms, AI Agents, or manual replies. Template messages and campaign usage appear in the &quot;Campaigns & Usage&quot; tab.
+                  This tab shows charges for every non-template message sent via Workflows, Forms, AI Agents, Appointments (booking chat, plain-text reminders, birthday wishes) or manual replies. Template messages, campaign usage and template reminders appear in the &quot;Campaigns & Usage&quot; tab.
                 </p>
               </div>
             </div>

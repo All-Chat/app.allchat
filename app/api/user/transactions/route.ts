@@ -24,6 +24,9 @@ const MESSAGE_CHARGE_DESCRIPTIONS = [
   "form validation message charge",
   "form initiation message charge",
   "ai agent message charge",
+  // Appointments: booking chat, plain-text reminders and birthday wishes
+  "appointment",
+  "birthday wish",
 ];
 
 export async function GET(req: Request) {
@@ -166,7 +169,46 @@ export async function GET(req: Request) {
         },
       }));
 
-      let combined = [...testUsages, ...campaignUsages, ...dripUsages];
+      // Appointment reminders & birthday wishes sent with a template:
+      // one row per kind + service + month, summed from the per-message charges
+      const apptAgg = await Transaction.aggregate([
+        { $match: { userId: { $in: userIdsToQuery }, "metadata.source": "appointments", type: "campaign", status: "success" } },
+        {
+          $group: {
+            _id: {
+              kind: { $ifNull: ["$metadata.kind", "reminder"] },
+              service: { $ifNull: ["$metadata.service", ""] },
+              month: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+            },
+            amount: { $sum: "$amount" },
+            messages: { $sum: 1 },
+            templates: { $addToSet: "$metadata.templateName" },
+            lastAt: { $max: "$createdAt" },
+          },
+        },
+      ]);
+      const monthName = (ym: string) => {
+        const [y, m] = String(ym || "").split("-").map(Number);
+        return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }) : "";
+      };
+      const apptUsages = apptAgg.map((a: any) => {
+        const isBirthday = a._id.kind === "birthday";
+        return {
+          _id: `appt-${a._id.kind}-${a._id.service}-${a._id.month}`,
+          type: "usage",
+          amount: Math.round(Number(a.amount || 0) * 100) / 100,
+          description: isBirthday ? "Birthday Wishes" : "Appointment Reminders",
+          status: "success",
+          createdAt: a.lastAt,
+          metadata: {
+            campaignName: `${isBirthday ? "Birthday wishes" : a._id.service || "Appointments"} · ${monthName(a._id.month)}`,
+            templateName: (a.templates || []).filter(Boolean).join(", "),
+            phone: `${a.messages} message${a.messages === 1 ? "" : "s"} charged`,
+          },
+        };
+      });
+
+      let combined = [...testUsages, ...campaignUsages, ...dripUsages, ...apptUsages];
 
       if (search) {
         const searchNum = parseFloat(search);
