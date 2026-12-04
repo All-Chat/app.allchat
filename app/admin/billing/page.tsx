@@ -407,30 +407,77 @@ export default function AdminBillingPage() {
 
   if (!isVerified) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xl">
-            <div className="flex items-center justify-center mb-6 sm:mb-8">
-              <div className="p-3 sm:p-4 bg-amber-100 rounded-2xl border border-amber-200"><Shield className="w-8 h-8 sm:w-10 sm:h-10 text-amber-600" /></div>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 text-center mb-2">Admin Billing Panel</h1>
-            <p className="text-gray-500 text-xs sm:text-sm text-center mb-6 sm:mb-8">Enter the admin secret key to access user management</p>
-            <div className="space-y-4">
-              <div className="relative">
-                <input type={showKey ? "text" : "password"} value={adminKey} onChange={e => setAdminKey(e.target.value)} onKeyDown={e => e.key === "Enter" && handleVerify()} placeholder="Enter admin secret key" className="w-full px-4 py-3 sm:py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 placeholder-slate-400 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm" />
-                <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-3 top-3.5 text-slate-400 hover:text-gray-700 transition">{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+      <div className="relative h-[calc(100dvh-4rem)] overflow-hidden bg-gradient-to-b from-amber-50/70 via-white to-slate-50 flex items-center justify-center px-4 py-6">
+        <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[640px] -translate-x-1/2 rounded-full bg-amber-300/25 blur-[120px]" />
+        <div className="pointer-events-none absolute -bottom-40 -right-24 h-[340px] w-[340px] rounded-full bg-orange-200/30 blur-[110px]" />
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.5]"
+          style={{
+            backgroundImage: "linear-gradient(rgba(148,163,184,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.18) 1px, transparent 1px)",
+            backgroundSize: "40px 40px",
+            maskImage: "radial-gradient(ellipse at center, black 20%, transparent 70%)",
+            WebkitMaskImage: "radial-gradient(ellipse at center, black 20%, transparent 70%)",
+          }}
+        />
+
+        <div className="relative w-full max-w-[420px]">
+          <div className="rounded-3xl border border-slate-200/80 bg-white/90 p-7 sm:p-9 shadow-[0_24px_60px_-20px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+            <div className="flex items-center gap-3">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg shadow-amber-500/25">
+                <ShieldCheck className="h-6 w-6 text-white" strokeWidth={2.4} />
+              </span>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-600">All Chat</p>
+                <h1 className="text-xl font-bold tracking-tight text-slate-900">Admin Console</h1>
               </div>
-              <button onClick={handleVerify} disabled={verifying} className="w-full flex items-center justify-center gap-2 px-6 py-3 sm:py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-xl shadow-lg transition-all disabled:opacity-50 text-sm">
-                {verifying ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />} {verifying ? "Verifying..." : "Access Admin Panel"}
+            </div>
+            <p className="mt-5 text-sm leading-relaxed text-slate-500">
+              Manage users, billing, plans, limits and sidebar access. Enter the admin secret key to continue.
+            </p>
+
+            <form onSubmit={e => { e.preventDefault(); handleVerify(); }} className="mt-6 space-y-4">
+              <div>
+                <label htmlFor="admin-key" className="mb-1.5 block text-[13px] font-semibold text-slate-700">Admin secret key</label>
+                <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-amber-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-400/15 hover:border-slate-300">
+                  <KeyRound className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-amber-500" />
+                  <input
+                    id="admin-key"
+                    type={showKey ? "text" : "password"}
+                    autoComplete="current-password"
+                    autoFocus
+                    value={adminKey}
+                    onChange={e => setAdminKey(e.target.value)}
+                    placeholder="Enter admin secret key"
+                    className="w-full border-0 bg-transparent px-3 py-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 !shadow-none focus:!ring-0"
+                  />
+                  <button type="button" onClick={() => setShowKey(!showKey)} aria-label={showKey ? "Hide key" : "Show key"} className="rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700">
+                    {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={verifying || !adminKey.trim()}
+                className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-amber-500/25 transition-all hover:from-amber-600 hover:to-orange-600 hover:shadow-xl active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {verifying ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />}
+                {verifying ? "Verifying…" : "Unlock admin console"}
               </button>
+            </form>
+
+            <div className="mt-6 flex items-center gap-2 border-t border-slate-100 pt-5 text-xs text-slate-500">
+              <Lock size={13} className="shrink-0" />
+              Restricted area for All Chat administrators only.
             </div>
           </div>
+          <p className="mt-5 text-center text-xs text-slate-500">
+            Not an admin? <Link href="/dashboard" className="font-semibold text-slate-700 hover:text-slate-900">Back to dashboard</Link>
+          </p>
         </div>
         <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
       </div>
     );
   }
-
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
       <Sidebar />

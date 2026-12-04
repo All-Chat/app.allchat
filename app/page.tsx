@@ -1,27 +1,31 @@
-// app/signin/page.tsx
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import {
-  MessageSquare,
   User,
   Lock,
   Loader2,
   AlertCircle,
-  Send,
-  PhoneCall,
-  Mail,
-  BellRing,
   Eye,
   EyeOff,
-  Sparkles,
-  Smile,
-  Zap
+  ArrowRight,
+  ShieldCheck,
+  Megaphone,
+  MessagesSquare,
+  Workflow,
+  CheckCheck,
+  Info,
 } from "lucide-react";
-import { ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import { signIn } from "next-auth/react";
+
+const SUSPENDED = "Your account has been suspended. Contact your administrator.";
+const EXPIRED = "Your subscription plan has expired. Contact your administrator to renew.";
+
+const FEATURES = [
+  { icon: Megaphone, title: "Campaigns that land", text: "Send approved templates to thousands and track every reply." },
+  { icon: MessagesSquare, title: "One shared inbox", text: "Your whole team answers customers from a single live chat." },
+  { icon: Workflow, title: "Automation & AI", text: "Workflows and AI agents reply while you sleep." },
+];
 
 export default function SignInPage() {
   const [name, setName] = useState("");
@@ -29,6 +33,7 @@ export default function SignInPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showForgot, setShowForgot] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,205 +41,238 @@ export default function SignInPage() {
     setError("");
 
     try {
-      const result = await signIn("credentials", {
-        name,
-        password,
-        redirect: false,
-      });
+      const result = await signIn("credentials", { name, password, redirect: false });
 
       if (result?.error) {
         let errorMessage = "Invalid name or password";
-
-        if (result.error === "ACCOUNT_SUSPENDED" || result.status === 403) {
-          errorMessage =
-            "Your account has been suspended. Contact your administrator.";
-        } else if (result.error === "PLAN_EXPIRED") {
-          errorMessage =
-            "Your subscription plan has expired. Contact your administrator to renew.";
-        } else if (result.error === "CredentialsSignin") {
-          errorMessage = "Invalid name or password";
-        } else {
-          errorMessage = result.error;
-        }
-
+        if (result.error === "ACCOUNT_SUSPENDED" || result.status === 403) errorMessage = SUSPENDED;
+        else if (result.error === "PLAN_EXPIRED") errorMessage = EXPIRED;
+        else if (result.error !== "CredentialsSignin") errorMessage = result.error;
         setError(errorMessage);
         setLoading(false);
         return;
       }
 
       window.location.href = "/dashboard";
-    } catch (err) {
+    } catch {
       setError("Network error. Check your connection.");
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="relative h-163 w-full flex items-center justify-center bg-white px-4 py-10 overflow-hidden font-sans">
-      
-      {/* Soft Glowing Background Orbs (Green & Dark) */}
-      <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-[#00CE6D]/15 rounded-full blur-3xl pointer-events-none"></div>
-      <div className="absolute bottom-[-10%] right-[-5%] w-[400px] h-[400px] bg-black/5 rounded-full blur-3xl pointer-events-none"></div>
+  const errorTitle = error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "Plan expired" : "Sign-in failed";
+  const clearError = () => error && setError("");
 
-      {/* Dynamic Floating Icons (Mix of Black and #00CE6D) */}
+  return (
+    <div className="relative h-[calc(100dvh-4rem)] w-full overflow-hidden bg-white lg:grid lg:grid-cols-[1.05fr_1fr]">
       <style jsx>{`
-        @keyframes float-1 { 0%, 100% { transform: translateY(0px) translateX(0px) rotate(0deg); } 50% { transform: translateY(-25px) translateX(10px) rotate(8deg); } }
-        @keyframes float-2 { 0%, 100% { transform: translateY(0px) rotate(0deg); } 50% { transform: translateY(20px) rotate(-8deg); } }
-        @keyframes float-3 { 0%, 100% { transform: translateY(0px) scale(1); } 50% { transform: translateY(-15px) scale(1.1); } }
-        @keyframes float-4 { 0%, 100% { transform: translateY(0px) rotate(5deg); } 50% { transform: translateY(15px) rotate(-5deg); } }
+        @keyframes ac-float {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-10px); }
+        }
+        @keyframes ac-rise {
+          from { opacity: 0; transform: translateY(14px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .float { animation: ac-float 7s ease-in-out infinite; }
+        .float-slow { animation: ac-float 9s ease-in-out infinite; animation-delay: -3s; }
+        .rise { animation: ac-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+        @media (prefers-reduced-motion: reduce) {
+          .float, .float-slow, .rise { animation: none; }
+        }
       `}</style>
 
-      {/* Icon 1: Message - Green */}
-      <div className="absolute top-[15%] left-[10%] text-[#00CE6D]/20 animate-[float-1_8s_ease-in-out_infinite]">
-        <MessageSquare className="w-32 h-32" strokeWidth={1.5} />
-      </div>
-      {/* Icon 2: Phone - Black */}
-      <div className="absolute bottom-[15%] left-[8%] text-black/10 animate-[float-2_7s_ease-in-out_infinite]">
-        <PhoneCall className="w-24 h-24" strokeWidth={1.5} />
-      </div>
-      {/* Icon 3: Send - Green */}
-      <div className="absolute top-[20%] right-[12%] text-[#00CE6D]/20 animate-[float-3_9s_ease-in-out_infinite]">
-        <Send className="w-28 h-28" strokeWidth={1.5} />
-      </div>
-      {/* Icon 4: Mail - Black */}
-      <div className="absolute bottom-[12%] right-[18%] text-black/10 animate-[float-4_6s_ease-in-out_infinite]">
-        <Mail className="w-24 h-24" strokeWidth={1.5} />
-      </div>
-      {/* Icon 5: BellRing - Green Faint */}
-      <div className="absolute top-[50%] left-[45%] text-[#00CE6D]/10 animate-[float-1_10s_ease-in-out_infinite]">
-        <BellRing className="w-40 h-40" strokeWidth={1.5} />
-      </div>
-      {/* Icon 6: Sparkles - Black */}
-      <div className="absolute top-[10%] left-[40%] text-black/10 animate-[float-2_5s_ease-in-out_infinite]">
-        <Sparkles className="w-16 h-16" strokeWidth={1.5} />
-      </div>
-      {/* Icon 7: Zap - Green */}
-      <div className="absolute bottom-[20%] right-[40%] text-[#00CE6D]/20 animate-[float-3_7s_ease-in-out_infinite]">
-        <Zap className="w-20 h-20" strokeWidth={1.5} />
-      </div>
-      {/* Icon 8: Smile - Black Faint */}
-      <div className="absolute top-[40%] right-[8%] text-black/5 animate-[float-4_9s_ease-in-out_infinite]">
-        <Smile className="w-24 h-24" strokeWidth={1.5} />
-      </div>
+      {/* ============ Brand panel (large screens) ============ */}
+      <aside className="relative hidden overflow-hidden bg-[#062a1c] lg:flex lg:flex-col lg:justify-center lg:gap-[clamp(1rem,3.5vh,2.25rem)] px-12 py-8 xl:px-16 text-white">
+        {/* light + texture */}
+        <div className="pointer-events-none absolute -top-32 -left-24 h-[460px] w-[460px] rounded-full bg-[#00CE6D]/25 blur-[110px]" />
+        <div className="pointer-events-none absolute -bottom-40 right-[-80px] h-[420px] w-[420px] rounded-full bg-teal-400/15 blur-[110px]" />
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.07]"
+          style={{
+            backgroundImage:
+              "linear-gradient(rgba(255,255,255,.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.6) 1px, transparent 1px)",
+            backgroundSize: "44px 44px",
+            maskImage: "radial-gradient(ellipse at 30% 40%, black 20%, transparent 75%)",
+            WebkitMaskImage: "radial-gradient(ellipse at 30% 40%, black 20%, transparent 75%)",
+          }}
+        />
 
-      <ToastContainer position="top-right" autoClose={2000} theme="light" />
-
-      {/* Main Login Card - Pure White with Strong Border */}
-      <div className="relative z-10 w-full max-w-md bg-white border border-gray-200 shadow-[0_15px_50px_-15px_rgba(0,0,0,0.15)] rounded-3xl p-8 md:p-10">
-        
-        {/* Header / Logo */}
-        <div className="text-center mb-8">
-          <div className="flex justify-center mb-5">
-            <div className="p-3 bg-[#00CE6D] rounded-2xl shadow-lg shadow-[#00CE6D]/30 transform hover:scale-105 transition-transform">
-              <MessageSquare className="w-7 h-7 text-white" strokeWidth={2.5} />
-            </div>
-          </div>
-          <h1 className="text-3xl font-bold text-black tracking-tight">
-            Welcome Back
-          </h1>
-          <p className="text-gray-500 text-sm mt-2 font-medium">
-            Sign in to access your All Chat CRM dashboard
+        <div className="relative rise">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#00CE6D] shadow-[0_0_10px_#00CE6D]" />
+            WhatsApp Business CRM
+          </span>
+          <h2 className="mt-5 max-w-md text-[clamp(1.75rem,4.2vh,2.5rem)] font-bold leading-[1.1] tracking-tight">
+            Every customer conversation,{" "}
+            <span className="bg-gradient-to-r from-[#00CE6D] to-teal-300 bg-clip-text text-transparent">in one place.</span>
+          </h2>
+          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-emerald-100/70">
+            Run campaigns, chat live with customers and automate replies, all from your All Chat dashboard.
           </p>
         </div>
 
-        {/* Error Display */}
-        {error && (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-xl mb-6 shadow-sm">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-bold text-red-800">
-                  {error === "Your account has been suspended. Contact your administrator."
-                    ? "🔒 Account Suspended"
-                    : error === "Your subscription plan has expired. Contact your administrator to renew."
-                    ? "⏰ Plan Expired"
-                    : "⚠️ Login Failed"}
-                </p>
-                <p className="text-xs text-red-600 mt-0.5">{error}</p>
+        {/* Chat preview */}
+        {/* hidden on short screens so the panel never needs to scroll */}
+        <div className="relative h-[222px] shrink-0 [@media(max-height:700px)]:hidden">
+          <div className="float absolute left-0 top-0 w-[300px] rounded-2xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-md shadow-2xl">
+            <div className="flex items-center gap-3 border-b border-white/10 pb-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#00CE6D] to-teal-500 text-xs font-bold">
+                RS
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Riya Sharma</p>
+                <p className="text-[11px] text-emerald-200/70">online</p>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Form */}
-        <form onSubmit={handleLogin} className="space-y-5">
-          <div>
-            <label className="block text-xs font-bold text-black mb-2 uppercase tracking-wider">
-              Name
-            </label>
-            <div className="flex items-center border-2 border-gray-200 rounded-xl px-4 bg-gray-50 focus-within:bg-white focus-within:ring-4 focus-within:ring-[#00CE6D]/10 focus-within:border-[#00CE6D] transition-all">
-              <User className="w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (error) setError("");
-                }}
-                placeholder="Enter your name"
-                className="w-full p-3 text-sm outline-none text-black placeholder:text-gray-400 bg-transparent font-medium"
-                required
-              />
+            <div className="mt-3 space-y-2 text-[13px]">
+              <p className="w-fit max-w-[85%] rounded-2xl rounded-tl-sm bg-white/10 px-3 py-2">Is the blue kurta back in stock?</p>
+              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-[#00CE6D] px-3 py-2 text-[#032a1a] font-medium">
+                Yes! Sizes M and L are available. Want me to reserve one?
+                <CheckCheck className="ml-1 inline h-3.5 w-3.5 text-[#032a1a]/70" />
+              </p>
             </div>
           </div>
-
-          <div>
-            <label className="block text-xs font-bold text-black mb-2 uppercase tracking-wider">
-              Password
-            </label>
-            <div className="flex items-center border-2 border-gray-200 rounded-xl px-4 bg-gray-50 focus-within:bg-white focus-within:ring-4 focus-within:ring-[#00CE6D]/10 focus-within:border-[#00CE6D] transition-all">
-              <Lock className="w-5 h-5 text-gray-400" />
-              <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (error) setError("");
-                }}
-                placeholder="Enter your password"
-                className="w-full p-3 text-sm outline-none text-black placeholder:text-gray-400 bg-transparent font-medium"
-                required
-              />
-              {/* Show/Hide Password Button */}
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="text-[#00CE6D] hover:text-[#00b85f] transition-colors focus:outline-none p-1"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-              >
-                {showPassword ? (
-                  <EyeOff className="w-5 h-5" />
-                ) : (
-                  <Eye className="w-5 h-5" />
-                )}
-              </button>
-            </div>
+          <div className="float-slow absolute left-[236px] top-[162px] rounded-2xl border border-white/10 bg-white px-4 py-3 text-slate-900 shadow-2xl">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Campaign delivered</p>
+            <p className="mt-0.5 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold">98.4%</span>
+              <span className="text-xs font-semibold text-emerald-600">12,480 sent</span>
+            </p>
           </div>
+        </div>
 
-          <div className="flex items-center justify-end">
-            <button type="button" className="text-xs text-[#00CE6D] hover:text-[#00b85f] hover:underline transition-colors font-semibold">
-              Forgot password?
+        <ul className="relative grid gap-3.5">
+          {FEATURES.map((f, i) => (
+            <li key={f.title} className="rise flex items-start gap-3.5" style={{ animationDelay: `${150 + i * 90}ms` }}>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5">
+                <f.icon className="h-4 w-4 text-[#00CE6D]" />
+              </span>
+              <span>
+                <span className="block text-sm font-semibold">{f.title}</span>
+                <span className="block text-[13px] text-emerald-100/60">{f.text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      {/* ============ Sign-in form ============ */}
+      <main className="relative flex h-full items-center justify-center overflow-hidden px-5 py-6 sm:px-8">
+        <div className="pointer-events-none absolute -top-24 right-[-120px] h-[340px] w-[340px] rounded-full bg-[#00CE6D]/10 blur-3xl lg:hidden" />
+
+        <div className="rise relative w-full max-w-[400px]">
+          <span className="mb-6 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[#00CE6D] text-white shadow-lg shadow-[#00CE6D]/30">
+            <MessagesSquare className="h-5 w-5" strokeWidth={2.4} />
+          </span>
+          <h1 className="text-[1.9rem] font-bold tracking-tight text-slate-900">Welcome back</h1>
+          <p className="mt-1.5 text-sm text-slate-500">Sign in to your All Chat CRM dashboard.</p>
+
+          {error && (
+            <div role="alert" className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5">
+              <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-red-500" />
+              <div>
+                <p className="text-sm font-semibold text-red-800">{errorTitle}</p>
+                <p className="mt-0.5 text-xs text-red-600">{error}</p>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="mt-7 space-y-5">
+            <div>
+              <label htmlFor="login-name" className="mb-1.5 block text-[13px] font-semibold text-slate-700">
+                Username
+              </label>
+              <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-[#00CE6D] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#00CE6D]/10 hover:border-slate-300">
+                <User className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[#00CE6D]" />
+                <input
+                  id="login-name"
+                  type="text"
+                  autoComplete="username"
+                  autoFocus
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    clearError();
+                  }}
+                  placeholder="Enter your username"
+                  className="w-full bg-transparent px-3 py-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 !shadow-none focus:!ring-0 border-0"
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="login-password" className="block text-[13px] font-semibold text-slate-700">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowForgot((v) => !v)}
+                  className="text-xs font-semibold text-[#00a85a] hover:text-[#008a4a] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-[#00CE6D] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#00CE6D]/10 hover:border-slate-300">
+                <Lock className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[#00CE6D]" />
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearError();
+                  }}
+                  placeholder="Enter your password"
+                  className="w-full bg-transparent px-3 py-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 !shadow-none focus:!ring-0 border-0"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+                </button>
+              </div>
+              {showForgot && (
+                <p className="mt-2 flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
+                  <Info className="mt-px h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  Passwords are managed by your administrator. Ask them to reset yours from the admin panel.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="group flex w-full items-center justify-center gap-2 rounded-xl bg-[#00CE6D] py-3.5 text-sm font-bold text-white shadow-lg shadow-[#00CE6D]/25 transition-all duration-200 hover:bg-[#00bb63] hover:shadow-xl hover:shadow-[#00CE6D]/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-[18px] w-[18px] animate-spin" />
+                  Signing in…
+                </>
+              ) : (
+                <>
+                  Sign in
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </>
+              )}
             </button>
-          </div>
+          </form>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-[#00CE6D] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-[#00b85f] hover:shadow-xl hover:shadow-[#00CE6D]/30 hover:scale-[1.02] transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2 mt-2"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Authenticating...
-              </>
-            ) : (
-              "Sign In Securely"
-            )}
-          </button>
-        </form>
-
-      </div>
+          <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Secure, encrypted sign-in
+          </p>
+        </div>
+      </main>
     </div>
   );
 }
