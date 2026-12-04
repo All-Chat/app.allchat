@@ -12,6 +12,8 @@ import { connectDB } from "@/lib/mongodb";
 
 import { authOptions } from "@/lib/auth";
 
+import { limitGuard, incrementUsage } from "@/lib/limits";
+
 import User from "@/models/User";
 
 import LeadType from "@/models/LeadType";
@@ -508,6 +510,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const blocked = await limitGuard(String(context.user._id), "leadTypes");
+    if (blocked) return blocked;
+
     const leadType = await LeadType.create({
       userId: context.user._id,
       tenantId: context.tenantId,
@@ -517,6 +522,8 @@ export async function POST(request: NextRequest) {
       keywordMatchMode: "exact",
       contacts: [],
     });
+
+    await incrementUsage(String(context.user._id), "leadTypes");
 
     return NextResponse.json({
       success: true,

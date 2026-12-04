@@ -1,0 +1,80 @@
+/**
+ * Single source of truth for every per-user usage limit.
+ * Client-safe (no DB imports): used by the User model, lib/limits,
+ * the admin API and the admin Limits tab.
+ */
+
+export const LIMIT_RESOURCE_DEFS = [
+  // Messaging
+  { key: "templates", label: "Templates", group: "Messaging", description: "Message template creation (incl. e-commerce templates)" },
+  { key: "testMessages", label: "Test Messages", group: "Messaging", description: "Test message sends" },
+  { key: "whatsappNumbers", label: "WhatsApp Numbers", group: "Messaging", description: "Multiple WA numbers per user" },
+  // Campaigns
+  { key: "campaigns", label: "Campaigns", group: "Campaigns", description: "Campaign creation & launch" },
+  { key: "dripCampaigns", label: "Drip Campaigns", group: "Campaigns", description: "Drip campaign creation" },
+  // E-commerce
+  { key: "products", label: "Products", group: "E-commerce", description: "Product creation" },
+  { key: "categories", label: "Categories", group: "E-commerce", description: "Product category creation" },
+  { key: "catalogues", label: "Catalogues", group: "E-commerce", description: "Catalogue creation" },
+  // Automation
+  { key: "workflows", label: "Workflows", group: "Automation", description: "Automation workflow creation" },
+  { key: "aiAgents", label: "AI Agents", group: "Automation", description: "AI Agent creation" },
+  { key: "tags", label: "Tags", group: "Automation", description: "Contact & group tag creation" },
+  // Contacts
+  { key: "optNumbers", label: "Opted-Out Numbers", group: "Contacts", description: "Opted-out contact numbers" },
+  { key: "forms", label: "Forms", group: "Contacts", description: "Form creation" },
+  // Sheets
+  { key: "sheetSyncs", label: "Sheet Configurations", group: "Sheets", description: "Google Sheet sync configs" },
+  { key: "sheetCampaigns", label: "Sheet Campaigns", group: "Sheets", description: "Sheet sync campaign creation" },
+  // Leads & Appointments
+  { key: "leadTypes", label: "Lead Types", group: "Leads", description: "Lead type / pipeline stage creation" },
+  { key: "appointments", label: "Appointments", group: "Appointments", description: "Manually booked appointments" },
+] as const;
+
+export type LimitResource = (typeof LIMIT_RESOURCE_DEFS)[number]["key"];
+
+export const LIMIT_RESOURCES: LimitResource[] = LIMIT_RESOURCE_DEFS.map((d) => d.key);
+
+export const LIMIT_PERIODS = ["day", "month", "year", "total", "unlimited"] as const;
+
+export type LimitValue = { max: number; period: string };
+
+export function defaultLimits(): Record<LimitResource, LimitValue> {
+  return Object.fromEntries(LIMIT_RESOURCES.map((k) => [k, { max: -1, period: "unlimited" }])) as Record<
+    LimitResource,
+    LimitValue
+  >;
+}
+
+export function defaultUsage(): Record<LimitResource, { count: number; resetAt: null }> {
+  return Object.fromEntries(LIMIT_RESOURCES.map((k) => [k, { count: 0, resetAt: null }])) as Record<
+    LimitResource,
+    { count: number; resetAt: null }
+  >;
+}
+
+/** Next reset date for periodic usage limits (null for total/unlimited). */
+export function getNextResetDate(period: string): Date | null {
+  const now = new Date();
+  switch (period) {
+    case "day": {
+      const reset = new Date(now);
+      reset.setHours(24, 0, 0, 0);
+      return reset;
+    }
+    case "month": {
+      const reset = new Date(now);
+      reset.setMonth(reset.getMonth() + 1, 1);
+      reset.setHours(0, 0, 0, 0);
+      return reset;
+    }
+    case "year": {
+      const reset = new Date(now);
+      reset.setFullYear(reset.getFullYear() + 1, 0, 1);
+      reset.setHours(0, 0, 0, 0);
+      return reset;
+    }
+    default:
+      return null;
+  }
+}

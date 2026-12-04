@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 import Catalogue from "@/models/Catalogue";
 import Product from "@/models/Product";
 
@@ -154,6 +155,9 @@ export async function POST(request: NextRequest) {
 
     const tenantId = getTenantId(session);
     const ownerFilter = getOwnerFilter(userId, tenantId);
+
+    const blocked = await limitGuard(userId, "catalogues");
+    if (blocked) return blocked;
 
     const formData = await request.formData();
 
@@ -347,6 +351,7 @@ export async function POST(request: NextRequest) {
     }
 
     const catalogue = await Catalogue.create(catalogueData);
+    await incrementUsage(userId, "catalogues");
 
     return NextResponse.json(
       {

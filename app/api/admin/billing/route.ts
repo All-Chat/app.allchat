@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import mongoose from "mongoose";
+import { LIMIT_RESOURCES as SHARED_LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET_KEY || "admin123";
 
@@ -49,34 +50,9 @@ function parseDuration(duration: string): Date | null {
   return now;
 }
 
-/** Compute the next reset date for periodic usage limits. */
-function getNextResetDate(period: string): Date | null {
-  const now = new Date();
-  switch (period) {
-    case "day": { const reset = new Date(now); reset.setHours(24, 0, 0, 0); return reset; }
-    case "month": { const reset = new Date(now); reset.setMonth(reset.getMonth() + 1, 1); reset.setHours(0, 0, 0, 0); return reset; }
-    case "year": { const reset = new Date(now); reset.setFullYear(reset.getFullYear() + 1, 0, 1); reset.setHours(0, 0, 0, 0); return reset; }
-    default: return null;
-  }
-}
-
-const LIMIT_RESOURCES = ["tags", "workflows", "templates", "testMessages", "campaigns", "optNumbers", "forms", "whatsappNumbers", "aiAgents"];
-
-const DEFAULT_LIMITS: Record<string, { max: number; period: string }> = {
-  tags: { max: -1, period: "unlimited" }, workflows: { max: -1, period: "unlimited" },
-  templates: { max: -1, period: "unlimited" }, testMessages: { max: -1, period: "unlimited" },
-  campaigns: { max: -1, period: "unlimited" }, optNumbers: { max: -1, period: "unlimited" },
-  forms: { max: -1, period: "unlimited" }, whatsappNumbers: { max: -1, period: "unlimited" },
-  aiAgents: { max: -1, period: "unlimited" },
-};
-
-const DEFAULT_USAGE: Record<string, { count: number; resetAt: null }> = {
-  tags: { count: 0, resetAt: null }, workflows: { count: 0, resetAt: null },
-  templates: { count: 0, resetAt: null }, testMessages: { count: 0, resetAt: null },
-  campaigns: { count: 0, resetAt: null }, optNumbers: { count: 0, resetAt: null },
-  forms: { count: 0, resetAt: null }, whatsappNumbers: { count: 0, resetAt: null },
-  aiAgents: { count: 0, resetAt: null },
-};
+const LIMIT_RESOURCES: string[] = SHARED_LIMIT_RESOURCES;
+const DEFAULT_LIMITS: Record<string, { max: number; period: string }> = defaultLimits();
+const DEFAULT_USAGE: Record<string, { count: number; resetAt: null }> = defaultUsage();
 
 /**
  * ✅ Helper: safely set a numeric field on a Mongoose document.
@@ -162,7 +138,9 @@ export async function GET(req: Request) {
       const usage: Record<string, any> = {};
       for (const resource of LIMIT_RESOURCES) {
         limits[resource] = userLimits[resource] || DEFAULT_LIMITS[resource];
-        usage[resource] = userUsage[resource] || DEFAULT_USAGE[resource];
+        const u0 = userUsage[resource] || DEFAULT_USAGE[resource];
+        // A periodic window that has already passed shows as 0 until the next use resets it in the DB.
+        usage[resource] = u0.resetAt && new Date() > new Date(u0.resetAt) ? { count: 0, resetAt: null } : u0;
       }
 
       // Build sub-user list for tenant accounts
@@ -405,6 +383,19 @@ export async function PUT(req: Request) {
       }
       user.limits = newLimits;
       user.markModified("limits");
+
+      // When a limit's period changes, restart its window so the reset date matches the new period.
+      const usageNow = (user as any).usage || {};
+      let usageChanged = false;
+      for (const resource of LIMIT_RESOURCES) {
+        const oldPeriod = currentLimits[resource]?.period;
+        const newPeriod = newLimits[resource]?.period;
+        if (oldPeriod !== newPeriod) {
+          usageNow[resource] = { count: usageNow[resource]?.count || 0, resetAt: getNextResetDate(newPeriod) };
+          usageChanged = true;
+        }
+      }
+      if (usageChanged) { user.usage = usageNow; user.markModified("usage"); }
     }
 
     // -------------------- Reset specific usage --------------------

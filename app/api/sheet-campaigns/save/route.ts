@@ -7,6 +7,7 @@ import SheetSyncConfig from "@/models/SheetSyncConfig";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 
 function cleanStr(val: any): string {
   if (val == null) return "";
@@ -21,6 +22,9 @@ export async function POST(req: Request) {
     await connectDB();
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const blocked = await limitGuard(session.user.id, "sheetCampaigns");
+    if (blocked) return blocked;
 
     const formData = await req.formData();
     
@@ -114,6 +118,8 @@ export async function POST(req: Request) {
       scheduledAt: scheduledAt || null,
       totalMessages,
     });
+
+    await incrementUsage(session.user.id, "sheetCampaigns");
 
     return NextResponse.json({ success: true, campaign: newCampaign });
   } catch (error: any) {

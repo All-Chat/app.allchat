@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, type NavLink, type NavCategory } from "./navConfig";
+import { useHiddenLinks, isLinkDisabled as linkDisabled, isPathDisabled } from "./useHiddenLinks";
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -17,7 +18,7 @@ export default function Sidebar() {
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({});
-  const [hiddenLinks, setHiddenLinks] = useState<string[]>([]);
+
   const [filter, setFilter] = useState("");
 
   const navRef = useRef<HTMLElement>(null);
@@ -33,17 +34,9 @@ export default function Sidebar() {
   const isWhiteLabel = wl?.enabled;
   const sidebarAppName = isWhiteLabel && wl?.appName ? `${wl.appName} CRM` : "All Chat CRM";
 
-  // Fetch Hidden Links from User Settings
-  useEffect(() => {
-    fetch("/api/settings")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.settings?.hiddenSidebarLinks) {
-          setHiddenLinks(data.settings.hiddenSidebarLinks);
-        }
-      })
-      .catch(console.error);
-  }, [pathname]);
+  // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
+  const { hiddenLinks } = useHiddenLinks(pathname);
+  const pageLocked = isPathDisabled(hiddenLinks, pathname);
 
   const visibleCategories = categories
     .map((cat) => {
@@ -140,10 +133,8 @@ export default function Sidebar() {
 
   if (!mounted) return null;
 
-  const isLinkDisabled = (href: string, catTitle?: string) => {
-    if (catTitle && hiddenLinks.includes(`category:${catTitle}`)) return true;
-    return hiddenLinks.includes(href);
-  };
+  const isLinkDisabled = (href: string, catTitle?: string) => linkDisabled(hiddenLinks, href, catTitle);
+  const homeHref = !isLinkDisabled("/dashboard") ? "/dashboard" : "/settings";
 
   const renderLink = (item: NavLink, catTitle?: string) => {
     const isActive = pathname === item.href;
@@ -152,7 +143,8 @@ export default function Sidebar() {
     if (disabled) {
       return (
         <div
-          title="Disabled in settings"
+          title="Disabled by your admin"
+          aria-disabled="true"
           className="relative flex items-center gap-3 py-2 px-3 rounded-xl whitespace-nowrap cursor-not-allowed"
         >
           <item.icon className="w-[17px] h-[17px] flex-shrink-0 text-slate-300" />
@@ -193,6 +185,28 @@ export default function Sidebar() {
 
   return (
     <>
+      {pageLocked && (
+        <div
+          role="alertdialog"
+          aria-label="Page disabled"
+          className="fixed inset-x-0 bottom-0 top-16 md:left-64 z-40 flex items-center justify-center bg-slate-100/80 backdrop-blur-[3px] grayscale p-6"
+        >
+          <div className="max-w-sm w-full rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl">
+            <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+              <Lock className="h-5 w-5" />
+            </span>
+            <p className="text-base font-bold text-slate-900">This page is disabled</p>
+            <p className="mt-1 text-sm text-slate-500">Your admin has turned off access to this page for your account. Contact them if you need it.</p>
+            <Link
+              href={homeHref}
+              className="mt-4 inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+              Go back
+            </Link>
+          </div>
+        </div>
+      )}
+
       {isOpen && (
         <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm md:hidden" onClick={() => setIsOpen(false)} />
       )}

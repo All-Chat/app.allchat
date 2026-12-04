@@ -7,6 +7,7 @@ import { getServerSession } from "next-auth";
 
 import { connectDB } from "@/lib/mongodb";
 import { authOptions } from "@/lib/auth";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 
 import User from "@/models/User";
 import Category from "@/models/Category";
@@ -130,6 +131,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const blocked = await limitGuard(String(context.user._id), "categories");
+    if (blocked) return blocked;
+
     const body = await request.json();
 
     const name = String(body.name || "").trim();
@@ -189,6 +193,8 @@ export async function POST(request: NextRequest) {
       description,
       image,
     });
+
+    await incrementUsage(String(context.user._id), "categories");
 
     return NextResponse.json(
       {

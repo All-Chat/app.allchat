@@ -8,6 +8,7 @@ import DripCampaign from "@/models/DripCampaign";
 import DripEnrollment from "@/models/DripEnrollment";
 import { computeNextRunAt, resolveSender } from "@/lib/drip";
 import { parseDripSteps, parseSheetSource, prepareContacts } from "@/lib/drip-input";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 
 // LIST DRIP CAMPAIGNS (with progress counts)
 export async function GET() {
@@ -41,6 +42,9 @@ export async function POST(req: Request) {
     const session = await getServerSession(authOptions);
     const userId = session?.user?.id;
     if (!userId) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+
+    const blocked = await limitGuard(userId, "dripCampaigns");
+    if (blocked) return blocked;
 
     const body = await req.json();
     const name = String(body.name || "").trim();
@@ -96,6 +100,8 @@ export async function POST(req: Request) {
         { ordered: false }
       );
     }
+
+    await incrementUsage(userId, "dripCampaigns");
 
     return NextResponse.json({ success: true, campaign, enrolled: contacts.length, optedOut });
   } catch (error: any) {
