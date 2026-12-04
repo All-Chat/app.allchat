@@ -7,6 +7,7 @@ import { getServerSession } from 'next-auth'
 
 import { connectDB } from '@/lib/mongodb'
 import { authOptions } from '@/lib/auth'
+import { limitGuard, incrementUsage } from '@/lib/limits'
 
 import User from '@/models/User'
 import Product from '@/models/Product'
@@ -305,6 +306,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const blocked = await limitGuard(String(context.user._id), 'products')
+    if (blocked) return blocked
+
     const formData = await request.formData()
 
     const productData = getProductPayload(formData)
@@ -337,6 +341,8 @@ export async function POST(request: NextRequest) {
       userId: context.user._id,
       tenantId: context.tenantId,
     })
+
+    await incrementUsage(String(context.user._id), 'products')
 
     return NextResponse.json(
       {

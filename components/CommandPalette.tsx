@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, CornerDownLeft, ArrowUp, ArrowDown, LogOut, Clock } from "lucide-react";
+import { Search, CornerDownLeft, ArrowUp, ArrowDown, LogOut, Clock, Lock } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { allNavLinks } from "./navConfig";
+import { useHiddenLinks, isLinkDisabled } from "./useHiddenLinks";
 
 type Item = {
   id: string;
@@ -12,6 +13,7 @@ type Item = {
   group: string;
   icon: React.ComponentType<{ className?: string }>;
   run: () => void;
+  disabled?: boolean;
 };
 
 const RECENT_KEY = "ac:recent-pages";
@@ -31,6 +33,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const { hiddenLinks } = useHiddenLinks(open ? "open" : "closed");
 
   useEffect(() => {
     if (open) {
@@ -48,13 +51,17 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       router.push(href);
       onClose();
     };
-    const pages: Item[] = allNavLinks.map((l) => ({
-      id: l.href,
-      name: l.name,
-      group: l.category || "Pages",
-      icon: l.icon,
-      run: go(l.href),
-    }));
+    const pages: Item[] = allNavLinks.map((l) => {
+      const disabled = isLinkDisabled(hiddenLinks, l.href, l.category);
+      return {
+        id: l.href,
+        name: l.name,
+        group: l.category || "Pages",
+        icon: l.icon,
+        disabled,
+        run: disabled ? () => {} : go(l.href),
+      };
+    });
     const actions: Item[] = [
       {
         id: "logout",
@@ -79,7 +86,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     return [...pages, ...actions].filter(
       (i) => i.name.toLowerCase().includes(term) || i.group.toLowerCase().includes(term)
     );
-  }, [q, recent, router, onClose]);
+  }, [q, recent, router, onClose, hiddenLinks]);
 
   useEffect(() => {
     if (active >= items.length) setActive(0);
@@ -139,8 +146,14 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
                   data-idx={idx}
                   onMouseEnter={() => setActive(idx)}
                   onClick={item.run}
+                  disabled={item.disabled}
+                  title={item.disabled ? "Disabled by your admin" : undefined}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${
-                    idx === active ? "bg-emerald-50 text-emerald-800" : "text-slate-700"
+                    item.disabled
+                      ? "cursor-not-allowed text-slate-400 opacity-60"
+                      : idx === active
+                        ? "bg-emerald-50 text-emerald-800"
+                        : "text-slate-700"
                   }`}
                 >
                   <span
@@ -151,7 +164,11 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
                     <item.icon className="h-4 w-4" />
                   </span>
                   <span className="flex-1 font-medium">{item.name}</span>
-                  {idx === active && <CornerDownLeft className="h-3.5 w-3.5 text-emerald-600" />}
+                  {item.disabled ? (
+                    <Lock className="h-3.5 w-3.5 text-slate-300" />
+                  ) : (
+                    idx === active && <CornerDownLeft className="h-3.5 w-3.5 text-emerald-600" />
+                  )}
                 </button>
               ))}
             </div>

@@ -1,18 +1,34 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { LIMIT_RESOURCES, getNextResetDate, type LimitResource } from "@/lib/limitResources";
 
-const LIMIT_RESOURCES = ["tags", "workflows", "templates", "testMessages", "campaigns", "optNumbers", "forms", "whatsappNumbers"] as const;
-export type LimitResource = (typeof LIMIT_RESOURCES)[number];
+export { LIMIT_RESOURCES, type LimitResource };
 
-function getNextResetDate(period: string): Date | null {
-  const now = new Date();
-  switch (period) {
-    case "day": { const reset = new Date(now); reset.setHours(24, 0, 0, 0); return reset; }
-    case "month": { const reset = new Date(now); reset.setMonth(reset.getMonth() + 1, 1); reset.setHours(0, 0, 0, 0); return reset; }
-    case "year": { const reset = new Date(now); reset.setFullYear(reset.getFullYear() + 1, 0, 1); reset.setHours(0, 0, 0, 0); return reset; }
-    default: return null;
+const PERIODIC = new Set(["day", "month", "year"]);
+
+function isUnlimited(limit: any) {
+  return !limit || limit.period === "unlimited" || limit.max === -1;
+}
+
+/** Bring a usage entry up to date: reset it when its window has passed, and give periodic limits a reset date. */
+function normalizeUsage(usage: any, limit: any): { count: number; resetAt: Date | null; changed: boolean } {
+  let count = usage?.count || 0;
+  let resetAt: Date | null = usage?.resetAt ? new Date(usage.resetAt) : null;
+  let changed = false;
+
+  if (PERIODIC.has(limit?.period)) {
+    if (resetAt && new Date() > resetAt) {
+      count = 0;
+      resetAt = getNextResetDate(limit.period);
+      changed = true;
+    } else if (!resetAt) {
+      resetAt = getNextResetDate(limit.period);
+      changed = true;
+    }
   }
+  return { count, resetAt, changed };
 }
 
 export interface LimitCheckResult {
@@ -24,66 +40,91 @@ export interface LimitCheckResult {
   message?: string;
 }
 
+const LABELS: Record<string, string> = {
+  optNumbers: "opted-out numbers",
+  testMessages: "test messages",
+  whatsappNumbers: "WhatsApp numbers",
+  aiAgents: "AI agents",
+  dripCampaigns: "drip campaigns",
+  sheetSyncs: "sheet configurations",
+  sheetCampaigns: "sheet campaigns",
+  leadTypes: "lead types",
+};
+
 export async function checkLimit(userId: string, resource: LimitResource): Promise<LimitCheckResult> {
   await connectDB();
   const user = await User.findById(userId);
   if (!user) return { allowed: false, remaining: 0, limit: 0, period: "unlimited", currentUsage: 0, message: "User not found" };
 
   const limit = (user as any).limits?.[resource] || { max: -1, period: "unlimited" };
-  const usage = (user as any).usage?.[resource] || { count: 0, resetAt: null };
+  const rawUsage = (user as any).usage?.[resource];
 
-  if (limit.period === "unlimited" || limit.max === -1) {
-    return { allowed: true, remaining: Infinity, limit: -1, period: "unlimited", currentUsage: usage.count || 0 };
+  if (isUnlimited(limit)) {
+    return { allowed: true, remaining: Infinity, limit: -1, period: "unlimited", currentUsage: rawUsage?.count || 0 };
   }
 
-  if (usage.resetAt && new Date() > new Date(usage.resetAt)) {
-    (user as any).usage[resource] = { count: 0, resetAt: getNextResetDate(limit.period) };
-    await user.save();
-    usage.count = 0;
+  const usage = normalizeUsage(rawUsage, limit);
+  if (usage.changed) {
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { [`usage.${resource}`]: { count: usage.count, resetAt: usage.resetAt } } }
+    );
   }
 
-  const currentCount = usage.count || 0;
   const maxAllowed = limit.max || 0;
-  const remaining = Math.max(0, maxAllowed - currentCount);
-  const allowed = currentCount < maxAllowed;
+  const remaining = Math.max(0, maxAllowed - usage.count);
+  const allowed = usage.count < maxAllowed;
+  const label = LABELS[resource] || resource;
+  const per = limit.period === "total" ? "in total" : `per ${limit.period}`;
 
   return {
-    allowed, remaining, limit: maxAllowed, period: limit.period, currentUsage: currentCount,
-    message: allowed ? undefined : `Limit reached: ${currentCount}/${maxAllowed} ${resource} per ${limit.period}`,
+    allowed,
+    remaining,
+    limit: maxAllowed,
+    period: limit.period,
+    currentUsage: usage.count,
+    message: allowed ? undefined : `Limit reached: you can create ${maxAllowed} ${label} ${per} (used ${usage.count}). Contact your admin to increase it.`,
   };
 }
 
+/**
+ * Route helper: returns a 429 response when the limit is reached, otherwise null.
+ * Usage: `const blocked = await limitGuard(userId, "products"); if (blocked) return blocked;`
+ */
+export async function limitGuard(userId: string, resource: LimitResource): Promise<NextResponse | null> {
+  const r = await checkLimit(userId, resource);
+  if (r.allowed) return null;
+  return NextResponse.json(
+    { success: false, error: r.message, message: r.message, limitReached: true, limit: r.limit, period: r.period, currentUsage: r.currentUsage },
+    { status: 429 }
+  );
+}
+
+/** Count one more use. Always counted (also when unlimited) so the admin can see how many times a feature was used. */
 export async function incrementUsage(userId: string, resource: LimitResource, count: number = 1): Promise<void> {
-  await connectDB();
-  const user = await User.findById(userId);
-  if (!user) return;
-
-  const limit = (user as any).limits?.[resource] || { max: -1, period: "unlimited" };
-  if (limit.period === "unlimited" || limit.max === -1) return;
-
-  if (!(user as any).usage) (user as any).usage = {};
-  if (!(user as any).usage[resource]) {
-    (user as any).usage[resource] = { count: 0, resetAt: getNextResetDate(limit.period) };
+  try {
+    await connectDB();
+    const user = await User.findById(userId).select("limits usage").lean();
+    if (!user) return;
+    const limit = (user as any).limits?.[resource] || { max: -1, period: "unlimited" };
+    const usage = normalizeUsage((user as any).usage?.[resource], limit);
+    await User.updateOne(
+      { _id: (user as any)._id },
+      { $set: { [`usage.${resource}`]: { count: usage.count + count, resetAt: usage.resetAt } } }
+    );
+  } catch (err) {
+    console.error(`[limits] incrementUsage(${resource}) failed:`, err);
   }
-
-  const usage = (user as any).usage[resource];
-  if (usage.resetAt && new Date() > new Date(usage.resetAt)) {
-    usage.count = 0;
-    usage.resetAt = getNextResetDate(limit.period);
-  }
-
-  usage.count = (usage.count || 0) + count;
-  await user.save();
 }
 
 export async function decrementUsage(userId: string, resource: LimitResource, count: number = 1): Promise<void> {
-  await connectDB();
-  const user = await User.findById(userId);
-  if (!user) return;
-  const usage = (user as any).usage?.[resource];
-  if (!usage) return;
-  usage.count = Math.max(0, (usage.count || 0) - count);
-  await user.save();
+  try {
+    await connectDB();
+    await User.updateOne({ _id: userId }, { $inc: { [`usage.${resource}.count`]: -count } });
+    await User.updateOne({ _id: userId, [`usage.${resource}.count`]: { $lt: 0 } }, { $set: { [`usage.${resource}.count`]: 0 } });
+  } catch (err) {
+    console.error(`[limits] decrementUsage(${resource}) failed:`, err);
+  }
 }
 
 export async function getUserLimitsAndUsage(userId: string) {
@@ -92,17 +133,18 @@ export async function getUserLimitsAndUsage(userId: string) {
   if (!user) return null;
 
   const limits = (user as any).limits || {};
-  const usage = (user as any).usage || {};
+  const usageAll = (user as any).usage || {};
   const result: Record<string, any> = {};
 
   for (const resource of LIMIT_RESOURCES) {
     const limit = limits[resource] || { max: -1, period: "unlimited" };
-    const u = usage[resource] || { count: 0, resetAt: null };
-    const isUnlimited = limit.period === "unlimited" || limit.max === -1;
+    const u = normalizeUsage(usageAll[resource], limit);
+    const unlimited = isUnlimited(limit);
     result[resource] = {
-      limit, usage: { count: u.count || 0, resetAt: u.resetAt },
-      remaining: isUnlimited ? Infinity : Math.max(0, limit.max - (u.count || 0)),
-      allowed: isUnlimited || (u.count || 0) < limit.max,
+      limit,
+      usage: { count: u.count, resetAt: u.resetAt },
+      remaining: unlimited ? Infinity : Math.max(0, limit.max - u.count),
+      allowed: unlimited || u.count < limit.max,
     };
   }
   return result;

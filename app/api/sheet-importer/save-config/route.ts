@@ -14,7 +14,7 @@ export async function POST(req: Request) {
 
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const limitCheck = await checkLimit(userId, "sheetSyncs" as any);
+    const limitCheck = await checkLimit(userId, "sheetSyncs");
     if (!limitCheck.allowed) {
       return NextResponse.json(
         {
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
       additionalFields: additionalFields || [],
     });
 
-    await incrementUsage(userId, "sheetSyncs" as any);
+    await incrementUsage(userId, "sheetSyncs");
 
     return NextResponse.json({ success: true, config: newConfig });
   } catch (error: any) {

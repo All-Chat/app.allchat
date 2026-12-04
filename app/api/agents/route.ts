@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     // ✅ LIMIT CHECK
-    const limitCheck = await checkLimit(userId, "aiAgents" as any);
+    const limitCheck = await checkLimit(userId, "aiAgents");
     if (!limitCheck.allowed) {
       return NextResponse.json(
         { 
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     });
 
     // ✅ INCREMENT USAGE
-    incrementUsage(userId, "aiAgents" as any).catch(() => {});
+    incrementUsage(userId, "aiAgents").catch(() => {});
 
     return NextResponse.json({ success: true, agent: newAgent });
   } catch (error: any) {

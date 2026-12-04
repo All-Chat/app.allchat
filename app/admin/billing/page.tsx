@@ -5,6 +5,8 @@
 import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
+import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
+import { topLinks as navTopLinks, categories as navCategories, bottomLinks as navBottomLinks } from "@/components/navConfig";
 import {
   Loader2, Shield, Wallet, IndianRupee, Save, RefreshCw,
   Users, AlertCircle, Eye, EyeOff, LogIn,
@@ -16,7 +18,8 @@ import {
   Tag, GitBranch, FileText, Send, UserPlus, ClipboardList,
   RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
   History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  CheckCircle2, XCircle, MessageSquare, Gift // ✅ Added MessageSquare + Gift icons
+  CheckCircle2, XCircle, MessageSquare, Gift,
+  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -32,41 +35,40 @@ const PERIOD_OPTIONS = [
   { value: "total", label: "Total (Lifetime)" }, { value: "unlimited", label: "Unlimited ♾️" },
 ];
 
-const LIMIT_RESOURCES_CONFIG = [
-  { key: "tags", label: "Tags", icon: Tag, color: "orange", description: "Contact & group tag creation" },
-  { key: "workflows", label: "Workflows", icon: GitBranch, color: "emerald", description: "Automation workflow creation" },
-  { key: "templates", label: "Templates", icon: FileText, color: "blue", description: "Message template creation" },
-  { key: "testMessages", label: "Test Messages", icon: Send, color: "violet", description: "Test message sends" },
-  { key: "campaigns", label: "Campaigns", icon: Megaphone, color: "rose", description: "Campaign creation & launch" },
-  { key: "optNumbers", label: "Opt-in Numbers", icon: UserPlus, color: "cyan", description: "Opt-in contact numbers" },
-  { key: "forms", label: "Forms", icon: ClipboardList, color: "amber", description: "Form creation" },
-  { key: "whatsappNumbers", label: "WhatsApp Numbers", icon: Phone, color: "indigo", description: "Multiple WA numbers per user" },
-  { key: "aiAgents", label: "AI Agents", icon: Bot, color: "teal", description: "AI Agent creation" },
-];
-
-const LIMIT_PRESETS = [
-  { label: "Free Tier", limits: { tags: { max: 5, period: "month" }, workflows: { max: 2, period: "total" }, templates: { max: 3, period: "total" }, testMessages: { max: 5, period: "day" }, campaigns: { max: 2, period: "month" }, optNumbers: { max: 50, period: "total" }, forms: { max: 2, period: "total" }, whatsappNumbers: { max: 1, period: "total" }, aiAgents: { max: 1, period: "total" } } },
-  { label: "Basic", limits: { tags: { max: 50, period: "month" }, workflows: { max: 5, period: "total" }, templates: { max: 10, period: "total" }, testMessages: { max: 20, period: "day" }, campaigns: { max: 5, period: "month" }, optNumbers: { max: 500, period: "total" }, forms: { max: 5, period: "total" }, whatsappNumbers: { max: 2, period: "total" }, aiAgents: { max: 3, period: "total" } } },
-  { label: "Pro", limits: { tags: { max: 200, period: "month" }, workflows: { max: 20, period: "total" }, templates: { max: 50, period: "total" }, testMessages: { max: 100, period: "day" }, campaigns: { max: 20, period: "month" }, optNumbers: { max: 5000, period: "total" }, forms: { max: 20, period: "total" }, whatsappNumbers: { max: 5, period: "total" }, aiAgents: { max: 10, period: "total" } } },
-  { label: "Enterprise", limits: { tags: { max: -1, period: "unlimited" }, workflows: { max: -1, period: "unlimited" }, templates: { max: -1, period: "unlimited" }, testMessages: { max: -1, period: "unlimited" }, campaigns: { max: -1, period: "unlimited" }, optNumbers: { max: -1, period: "unlimited" }, forms: { max: -1, period: "unlimited" }, whatsappNumbers: { max: -1, period: "unlimited" }, aiAgents: { max: -1, period: "unlimited" } } },
-];
-
-const DEFAULT_LIMITS: Record<string, { max: number; period: string }> = {
-  tags: { max: -1, period: "unlimited" }, workflows: { max: -1, period: "unlimited" }, templates: { max: -1, period: "unlimited" },
-  testMessages: { max: -1, period: "unlimited" }, campaigns: { max: -1, period: "unlimited" }, optNumbers: { max: -1, period: "unlimited" },
-  forms: { max: -1, period: "unlimited" }, whatsappNumbers: { max: -1, period: "unlimited" },
-  aiAgents: { max: -1, period: "unlimited" },
+// Icon + colour for each limit; the list itself comes from lib/limitResources.
+const LIMIT_STYLE: Record<string, { icon: any; color: string }> = {
+  templates: { icon: FileText, color: "blue" }, testMessages: { icon: Send, color: "violet" }, whatsappNumbers: { icon: Phone, color: "indigo" },
+  campaigns: { icon: Megaphone, color: "rose" }, dripCampaigns: { icon: Droplets, color: "cyan" },
+  products: { icon: Package, color: "amber" }, categories: { icon: FolderTree, color: "orange" }, catalogues: { icon: Boxes, color: "emerald" },
+  workflows: { icon: GitBranch, color: "emerald" }, aiAgents: { icon: Bot, color: "teal" }, tags: { icon: Tag, color: "orange" },
+  optNumbers: { icon: UserPlus, color: "cyan" }, forms: { icon: ClipboardList, color: "amber" },
+  sheetSyncs: { icon: FileSpreadsheet, color: "emerald" }, sheetCampaigns: { icon: ListTree, color: "teal" },
+  leadTypes: { icon: Kanban, color: "violet" }, appointments: { icon: CalendarCheck, color: "rose" },
 };
 
+const LIMIT_RESOURCES_CONFIG = LIMIT_RESOURCE_DEFS.map(d => ({ ...d, icon: LIMIT_STYLE[d.key]?.icon || Gauge, color: LIMIT_STYLE[d.key]?.color || "blue" }));
+const LIMIT_GROUPS = Array.from(new Set(LIMIT_RESOURCE_DEFS.map(d => d.group)));
+
+const DEFAULT_LIMITS: Record<string, { max: number; period: string }> = defaultLimits();
+
+/** Presets list only the limited resources; everything else stays unlimited. */
+const makePreset = (label: string, values: Record<string, [number, string]>) => ({
+  label,
+  limits: { ...defaultLimits(), ...Object.fromEntries(Object.entries(values).map(([k, [max, period]]) => [k, { max, period }])) } as Record<string, { max: number; period: string }>,
+});
+
+const LIMIT_PRESETS = [
+  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"] }),
+  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"] }),
+  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"] }),
+  makePreset("Enterprise", {}),
+];
+
+// Mirrors the real sidebar (components/navConfig) so every link can be disabled.
 const SIDEBAR_SECTIONS = [
-  { title: "Top Links", links: [{ name: "Overview", href: "/dashboard" }] },
-  { title: "Messaging", links: [ { name: "Live Chat", href: "/chat" }, { name: "Create Templates", href: "/dashboard/templates" }, { name: "View Templates", href: "/dashboard/view-templates" }, { name: "Send Test Message", href: "/send-message" } ] },
-  { title: "Campaigns", links: [ { name: "Create Campaign", href: "/campaigns/create" }, { name: "Campaign Lists", href: "/campaigns/list" }, { name: "Reports & Analytics", href: "/campaigns/reports" } ] },
-  { title: "Automation", links: [ { name: "Workflows", href: "/workflows" }, { name: "AI Agent", href: "/agents" }, { name: "Tags", href: "/tags" } ] },
-  { title: "Contacts", links: [ { name: "Opted-Out Numbers", href: "/opt-numbers" }, { name: "Create Form", href: "/forms" }, { name: "Form Responses", href: "/forms/responses" } ] },
-  { title: "Sheets", links: [ { name: "Sheet Sync Manager", href: "/dashboard/google-sheet-manager" }, { name: "Sheet Configurations", href: "/dashboard/sheet-sync-list" }, { name: "Create Campaign", href: "/dashboard/sheet-sync-campaign" }, { name: "Campaign List", href: "/dashboard/sheet-sync-campaign/list" } ] },
-  { title: "Team", links: [ { name: "Users", href: "/tenant/users" }, { name: "Team Inbox", href: "/tenant/inbox" } ] },
-  { title: "Bottom Links", links: [ { name: "Transactions", href: "/billing/history" }, { name: "Settings", href: "/settings" } ] },
+  { title: "Top Links", category: null as string | null, links: navTopLinks.map(l => ({ name: l.name, href: l.href })) },
+  ...navCategories.map(c => ({ title: c.title, category: c.title as string | null, links: c.items.map(l => ({ name: l.name, href: l.href })) })),
+  { title: "Bottom Links", category: null as string | null, links: navBottomLinks.map(l => ({ name: l.name, href: l.href })) },
 ];
 
 type LimitValue = { max: number; period: string };
@@ -383,7 +385,7 @@ export default function AdminBillingPage() {
         toast.success(`Updated ${data.user.name}`); fetchUsers();
         if (action === "disconnectGoogle") {
           toast.success("Google account disconnected for this user.");
-        } else if (action !== "integrations" && action !== "sidebar" && action !== "reports" && action !== "msgBilling") {
+        } else if (action !== "integrations" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage") {
           cancelEdit();
         }
       } else { toast.error(data.message || "Failed to update"); }
@@ -540,7 +542,7 @@ export default function AdminBillingPage() {
                             {user.isTenant && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shrink-0"><Building2 size={9} /> Tenant</span>}
                             {activeLimits > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 shrink-0"><Gauge size={9} /> {activeLimits} limit{activeLimits > 1 ? "s" : ""}</span>}
                             {user.hideIntegrations && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><EyeOff size={9} /> Integrations Hidden</span>}
-                            {user.hiddenSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><LayoutGrid size={9} /> {user.hiddenSidebarLinks.length} Links Hidden</span>}
+                            {user.hiddenSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><LayoutGrid size={9} /> {user.hiddenSidebarLinks.length} Links Disabled</span>}
                             {user.hiddenReportActions?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><BarChart3 size={9} /> {user.hiddenReportActions.length} Reports Hidden</span>}
                             {user.outgoingMessageBillingEnabled && user.freeOutgoingMessages > 0 && (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0" title="Free message quota">
@@ -785,7 +787,47 @@ export default function AdminBillingPage() {
                         {editTab === "limits" && (
                           <div className="space-y-5 sm:space-y-6 max-w-4xl">
                             <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Package size={12} /> Quick Apply Preset</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-indigo-50 border-indigo-300 text-indigo-700 shadow-sm" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
-                            <div><p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Gauge size={12} /> Resource Limits</p><div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">{LIMIT_RESOURCES_CONFIG.map(res => { const limit = editLimits[res.key] || { max: -1, period: "unlimited" }; const colors = getLimitColor(res.color); const isUnlimited = limit.period === "unlimited"; return <div key={res.key} className={`p-4 ${colors.bg} border ${colors.border} rounded-xl transition-all ${isUnlimited ? "opacity-70" : ""}`}><div className="flex items-center gap-2 mb-3"><div className={`p-1.5 ${colors.iconBg} rounded-lg`}><res.icon size={14} className={colors.iconText} /></div><div><p className="text-sm font-bold text-gray-900">{res.label}</p><p className="text-[10px] text-slate-400">{res.description}</p></div></div><div className="flex items-center gap-3"><div className="flex-1"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Limit</label><input type="number" min="0" value={isUnlimited ? "" : limit.max} onChange={e => updateLimitField(res.key, "max", parseInt(e.target.value) || 0)} disabled={isUnlimited} placeholder={isUnlimited ? "∞" : "0"} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-gray-900 focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all text-sm font-bold disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`} /></div><div className="w-36"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Period</label><select value={limit.period} onChange={e => updateLimitField(res.key, "period", e.target.value)} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-sm font-bold focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all appearance-none cursor-pointer`}>{PERIOD_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div></div></div>; })}</div></div>
+                            <div className="space-y-5">
+                              <div className="flex items-center justify-between gap-3">
+                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-1.5"><Gauge size={12} /> Resource Limits</p>
+                                <button onClick={() => { if (confirm(`Reset the usage counters of every resource for ${user.name}?`)) saveUser(user._id, "resetAllUsage"); }} disabled={saving === user._id + "resetAllUsage"} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">{saving === user._id + "resetAllUsage" ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />} Reset all usage</button>
+                              </div>
+                              {LIMIT_GROUPS.map(group => (
+                                <div key={group}>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em] mb-2">{group}</p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                                    {LIMIT_RESOURCES_CONFIG.filter(res => res.group === group).map(res => {
+                                      const limit = editLimits[res.key] || { max: -1, period: "unlimited" };
+                                      const colors = getLimitColor(res.color);
+                                      const isUnlimited = limit.period === "unlimited";
+                                      const used = user.usage?.[res.key]?.count || 0;
+                                      const resetAt = user.usage?.[res.key]?.resetAt;
+                                      const pct = isUnlimited || limit.max <= 0 ? 0 : Math.min(100, Math.round((used / limit.max) * 100));
+                                      return (
+                                        <div key={res.key} className={`p-4 ${colors.bg} border ${colors.border} rounded-xl transition-all`}>
+                                          <div className="flex items-start gap-2 mb-3">
+                                            <div className={`p-1.5 ${colors.iconBg} rounded-lg`}><res.icon size={14} className={colors.iconText} /></div>
+                                            <div className="flex-1 min-w-0"><p className="text-sm font-bold text-gray-900">{res.label}</p><p className="text-[10px] text-slate-400">{res.description}</p></div>
+                                            <button title="Reset this usage counter" onClick={() => saveUser(user._id, "resetUsage", { resetUsage: { [res.key]: true } })} disabled={used === 0 || saving === user._id + "resetUsage"} className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent"><RotateCcw size={12} /></button>
+                                          </div>
+                                          <div className="flex items-center gap-3">
+                                            <div className="flex-1"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Limit</label><input type="number" min="0" value={isUnlimited ? "" : limit.max} onChange={e => updateLimitField(res.key, "max", parseInt(e.target.value) || 0)} disabled={isUnlimited} placeholder={isUnlimited ? "∞" : "0"} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-gray-900 focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all text-sm font-bold disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`} /></div>
+                                            <div className="w-36"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Period</label><select value={limit.period} onChange={e => updateLimitField(res.key, "period", e.target.value)} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-sm font-bold focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all appearance-none cursor-pointer`}>{PERIOD_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
+                                          </div>
+                                          <div className="mt-3">
+                                            <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500">
+                                              <span>Used <span className="font-bold text-slate-800">{used}</span>{isUnlimited ? " times" : ` / ${limit.max}`}</span>
+                                              {resetAt && !isUnlimited && limit.period !== "total" && <span>Resets {new Date(resetAt).toLocaleDateString()}</span>}
+                                            </div>
+                                            {!isUnlimited && <div className="mt-1 h-1.5 rounded-full bg-white overflow-hidden"><div className={`h-full rounded-full ${pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} /></div>}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
                             <div className="flex justify-end gap-3 pt-3 border-t border-slate-200"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "limits")} disabled={saving === user._id + "limits"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-violet-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "limits" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Limits</button></div>
                           </div>
                         )}
@@ -852,14 +894,14 @@ export default function AdminBillingPage() {
                         {editTab === "sidebar" && (
                           <div className="space-y-5 max-w-2xl">
                             <p className="text-sm font-bold text-gray-900">Sidebar Visibility</p>
-                            <p className="text-xs text-slate-400">Hide or show specific sidebar sections or links for this user. If a section has all links hidden or is hidden entirely, it will automatically disappear from the sidebar.</p>
+                            <p className="text-xs text-slate-400">Disable sidebar sections or single links for this user. Disabled links stay visible but greyed out with a lock, and opening that page directly (URL, bookmark or search) shows a locked screen instead of the page.</p>
 
                             <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2">
                               {SIDEBAR_SECTIONS.map(section => (
                                 <div key={section.title} className="border border-slate-200 rounded-xl p-3 bg-white">
                                   <div className="flex items-center justify-between mb-2">
                                     <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">{section.title}</p>
-                                    <button
+                                    {section.category && <button
                                       onClick={() => {
                                         const isCategoryHidden = editHiddenLinks.includes(`category:${section.title}`);
                                         if (isCategoryHidden) {
@@ -874,8 +916,8 @@ export default function AdminBillingPage() {
                                           : "bg-red-50 text-red-600 border-red-200"
                                       }`}
                                     >
-                                      {editHiddenLinks.includes(`category:${section.title}`) ? "Show Category" : "Hide Category"}
-                                    </button>
+                                      {editHiddenLinks.includes(`category:${section.title}`) ? "Enable Category" : "Disable Category"}
+                                    </button>}
                                   </div>
                                   <div className="grid grid-cols-2 gap-2 pl-2 border-l-2 border-slate-100">
                                     {section.links.map(link => (

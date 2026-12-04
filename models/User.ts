@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { LIMIT_RESOURCES } from "../lib/limitResources";
 
 /* =========================================================
    LIMIT SCHEMA
@@ -27,6 +28,14 @@ const usageItemSchema = new mongoose.Schema(
     resetAt: { type: Date, default: null },
   },
   { _id: false }
+);
+
+const limitsShape = Object.fromEntries(
+  LIMIT_RESOURCES.map((key) => [key, { type: limitItemSchema, default: () => ({ max: -1, period: "unlimited" }) }])
+);
+
+const usageShape = Object.fromEntries(
+  LIMIT_RESOURCES.map((key) => [key, { type: usageItemSchema, default: () => ({ count: 0, resetAt: null }) }])
 );
 
 /* =========================================================
@@ -256,85 +265,9 @@ const UserSchema = new mongoose.Schema(
       default: [],
     },
 
-    /* Limits */
-    limits: {
-      tags: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      workflows: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      templates: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      testMessages: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      campaigns: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      optNumbers: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      forms: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      whatsappNumbers: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-      aiAgents: {
-        type: limitItemSchema,
-        default: () => ({ max: -1, period: "unlimited" }),
-      },
-    },
-
-    /* Usage */
-    usage: {
-      tags: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      workflows: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      templates: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      testMessages: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      campaigns: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      optNumbers: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      forms: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      whatsappNumbers: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-      aiAgents: {
-        type: usageItemSchema,
-        default: () => ({ count: 0, resetAt: null }),
-      },
-    },
+    /* Limits + usage: one entry per resource in lib/limitResources.ts */
+    limits: limitsShape,
+    usage: usageShape,
   },
   { timestamps: true }
 );

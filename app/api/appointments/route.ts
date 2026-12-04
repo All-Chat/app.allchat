@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Appointment from "@/models/Appointment";
 import { getAppointmentAuth } from "@/lib/appointments-auth";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 import {
   createAppointment,
   getAppointmentSettings,
@@ -89,6 +90,9 @@ export async function POST(req: NextRequest) {
   if (!isDate(body.date) || !isTime(body.time))
     return NextResponse.json({ success: false, message: "Pick a date and time" }, { status: 400 });
 
+  const blocked = await limitGuard(String(auth.userId), "appointments");
+  if (blocked) return blocked;
+
   const settings = await getAppointmentSettings(auth.userId, auth.tenantId);
   const result = await createAppointment({
     userId: auth.userId,
@@ -105,6 +109,7 @@ export async function POST(req: NextRequest) {
     skipAvailabilityCheck: !!body.force,
   });
   if (!result.ok) return NextResponse.json({ success: false, message: result.error }, { status: 409 });
+  await incrementUsage(String(auth.userId), "appointments");
   return NextResponse.json({ success: true, appointment: serialize(result.appointment.toObject()) });
 }
 
