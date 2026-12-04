@@ -26,6 +26,7 @@ import path from "path";
 import mongoose from "mongoose";
 import { Job, Cache } from "@/lib/queue";
 import { describeOrder, saveWhatsAppOrder, onOrderReceived, handleCheckoutReply } from "@/lib/orders";
+import { emitEvent } from "@/lib/integrations/server";
 
 export const runtime = "nodejs";
 
@@ -696,7 +697,7 @@ async function processAndSaveMessage(msg: any, num: any) {
     whatsappMessageId: msg.id,
   }).lean();
 
-  if (exists) return;
+  if (exists) return null;
 
   const { text, messageType, mediaId } = parseMessage(msg);
 
@@ -715,6 +716,8 @@ async function processAndSaveMessage(msg: any, num: any) {
       ? new Date(parseInt(msg.timestamp) * 1000)
       : new Date(),
   });
+
+  return { text, messageType };
 }
 
 // ===========================================================================
@@ -2056,13 +2059,24 @@ export async function POST(req: NextRequest) {
         for (const msg of value.messages || []) {
           if (msg.type === "reaction" || msg.type === "system") continue;
 
-          await processAndSaveMessage(msg, num);
+          const saved = await processAndSaveMessage(msg, num);
 
           // ADDED: Find the WhatsApp profile name belonging to this sender.
           const senderInfo = (value.contacts || []).find(
             (contact: any) =>
               String(contact.wa_id) === String(msg.from)
           );
+
+          // Meta retries webhooks; only report messages seen for the first time.
+          if (saved) emitEvent(num.userId, "message.received", {
+            phone: msg.from,
+            name: senderInfo?.profile?.name || "",
+            text: saved.text,
+            type: saved.messageType,
+            messageId: msg.id,
+            phoneNumberId,
+            receivedAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000).toISOString() : new Date().toISOString(),
+          });
 
           // Orders placed from the WhatsApp cart: save, reply, start checkout in chat.
           if (msg.type === "order") {
@@ -2074,6 +2088,19 @@ export async function POST(req: NextRequest) {
                 senderInfo?.profile?.name || ""
               );
               if (order) {
+                emitEvent(num.userId, "order.created", {
+                  orderId: String(order._id),
+                  orderNumber: order.orderNumber || "",
+                  phone: msg.from,
+                  name: senderInfo?.profile?.name || "",
+                  summary: describeOrder(msg.order),
+                  items: (msg.order?.product_items || []).map((i: any) => ({
+                    productId: i.product_retailer_id,
+                    quantity: Number(i.quantity || 0),
+                    price: Number(i.item_price || 0),
+                    currency: i.currency,
+                  })),
+                });
                 await onOrderReceived(order, {
                   userId: String(num.userId),
                   phoneNumberId: num.phoneNumberId,
@@ -2117,6 +2144,16 @@ export async function POST(req: NextRequest) {
         // -------------------- Status callbacks --------------------
         for (const statusObj of value.statuses || []) {
           const { id, status, recipient_id, errors } = statusObj;
+
+          if (["sent", "delivered", "read", "failed"].includes(status)) {
+            emitEvent(num.userId, "message.status", {
+              messageId: id,
+              phone: recipient_id,
+              status,
+              error: status === "failed" ? errors?.[0]?.title || errors?.[0]?.message || "Failed" : null,
+              at: statusObj.timestamp ? new Date(parseInt(statusObj.timestamp) * 1000).toISOString() : new Date().toISOString(),
+            });
+          }
 
           if (status === "delivered" || status === "read") {
             await Message.updateOne(
