@@ -242,7 +242,7 @@ export default function AppointmentsPage() {
                   birthday in one calendar.
                 </p>
               </div>
-              <div className="grid grid-cols-3 gap-3 sm:min-w-[420px]">
+              <div className="grid w-full grid-cols-3 gap-2 sm:gap-3 lg:w-auto lg:min-w-[420px]">
                 <Stat icon={<CalendarDays size={17} />} label="Today" value={todaysAppts.length} tone="emerald" />
                 <Stat icon={<Clock size={17} />} label="Next 7 days" value={upcoming.length} tone="teal" />
                 <Stat icon={<Cake size={17} />} label="Birthdays today" value={todaysBirthdays.length} tone="pink" />
@@ -373,12 +373,13 @@ function Stat({ icon, label, value, tone }: { icon: React.ReactNode; label: stri
     pink: "text-pink-600 bg-pink-100",
   };
   return (
-    <div className="rounded-2xl border border-white/80 bg-white/85 p-4 shadow-sm backdrop-blur">
-      <div className="flex items-center gap-2">
-        <span className={`rounded-lg p-2 ${tones[tone]}`}>{icon}</span>
-        <span className="text-xs font-medium text-slate-500">{label}</span>
+    <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-white/80 bg-white/85 p-3 shadow-sm backdrop-blur sm:p-4">
+      {/* Phones: icon above the label so nothing gets squeezed; wider screens: side by side */}
+      <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+        <span className={`shrink-0 rounded-lg p-1.5 sm:p-2 ${tones[tone]}`}>{icon}</span>
+        <span className="text-[11px] font-medium leading-tight text-slate-500 sm:text-xs">{label}</span>
       </div>
-      <p className="mt-3 text-2xl font-bold tabular-nums text-slate-900">{value}</p>
+      <p className="mt-2 text-xl font-bold tabular-nums text-slate-900 sm:mt-3 sm:text-2xl">{value}</p>
     </div>
   );
 }
@@ -869,21 +870,31 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
     setEditing({ id: a.id, date, time: slots.includes(a.time) ? a.time : slots[0] || "", slots });
   };
 
-  const exportCsv = () => {
+  const exportExcel = async () => {
+    const XLSX = await import("xlsx");
     const head = ["Date", "Time", "Customer", "Phone", "Service", "Status", "Source", "Notes", "Reminder sent", "Booked on"];
-    const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = rows.map((r) =>
-      [r.date, r.time, r.customerName, r.phone, r.serviceName, STATUS_META[r.status].label, r.source, r.notes, r.reminderSentAt ? "Yes" : "No", r.createdAt?.slice(0, 10)]
-        .map(esc)
-        .join(",")
-    );
-    const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `appointments_${from}_to_${to}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const data = rows.map((r) => [
+      r.date,
+      r.time,
+      r.customerName || "",
+      r.phone || "",
+      r.serviceName || "",
+      STATUS_META[r.status]?.label || r.status,
+      r.source || "",
+      r.notes || "",
+      r.reminderSentAt ? "Yes" : "No",
+      r.createdAt?.slice(0, 10) || "",
+    ]);
+    const ws = XLSX.utils.aoa_to_sheet([head, ...data]);
+    // Column widths sized to the longest value in each column (capped)
+    ws["!cols"] = head.map((h, i) => ({
+      wch: Math.min(48, Math.max(h.length, ...data.map((row) => String(row[i] ?? "").length)) + 2),
+    }));
+    // Keep the header row visible while scrolling
+    ws["!views"] = [{ state: "frozen", ySplit: 1 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Appointments");
+    XLSX.writeFile(wb, `appointments_${from}_to_${to}.xlsx`);
   };
 
   return (
@@ -929,11 +940,11 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
           </div>
         </div>
         <button
-          onClick={exportCsv}
+          onClick={exportExcel}
           disabled={!rows.length}
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
         >
-          <Download size={15} /> Export CSV
+          <Download size={15} /> Export Excel
         </button>
       </div>
 
