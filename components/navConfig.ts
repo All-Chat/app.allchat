@@ -44,6 +44,7 @@ import {
   GalleryHorizontal,
   Store,
   ShoppingCart,
+  Blocks,
 } from "lucide-react";
 
 export type IconType = React.ComponentType<{ className?: string }>;
@@ -60,7 +61,10 @@ export interface NavCategory {
   items: NavLink[];
 }
 
-export const topLinks: NavLink[] = [{ name: "Overview", icon: LayoutGrid, href: "/dashboard" }];
+export const topLinks: NavLink[] = [
+  { name: "Overview", icon: LayoutGrid, href: "/dashboard" },
+  { name: "Integrations", icon: Blocks, href: "/integrations" },
+];
 
 export const categories: NavCategory[] = [
   {

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Form from "@/models/Form";
 import FormResponse from "@/models/FormResponse";
+import { emitEvent } from "@/lib/integrations/server";
 
 export async function POST(req: Request) {
   try {
@@ -17,6 +18,13 @@ export async function POST(req: Request) {
       userId: form.userId, // Link response to the form owner
       phone: phone || "Unknown",
       data
+    });
+
+    emitEvent(form.userId, "form.submitted", {
+      formId: String(form._id),
+      formName: form.name || "",
+      phone: phone || "",
+      answers: data || {},
     });
 
     return NextResponse.json({ success: true });
