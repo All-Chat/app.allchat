@@ -25,6 +25,7 @@ import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
 import { Job, Cache } from "@/lib/queue";
+import { describeOrder, saveWhatsAppOrder, onOrderReceived, handleCheckoutReply } from "@/lib/orders";
 
 export const runtime = "nodejs";
 
@@ -660,6 +661,10 @@ function parseMessage(msg: any) {
 
     case "contacts":
       text = msg.contacts?.[0]?.name?.formatted_name || "Contact";
+      break;
+
+    case "order":
+      text = describeOrder(msg.order);
       break;
 
     default:
@@ -2059,6 +2064,35 @@ export async function POST(req: NextRequest) {
               String(contact.wa_id) === String(msg.from)
           );
 
+          // Orders placed from the WhatsApp cart: save, reply, start checkout in chat.
+          if (msg.type === "order") {
+            try {
+              const order = await saveWhatsAppOrder(
+                msg,
+                String(num.userId),
+                phoneNumberId,
+                senderInfo?.profile?.name || ""
+              );
+              if (order) {
+                await onOrderReceived(order, {
+                  userId: String(num.userId),
+                  phoneNumberId: num.phoneNumberId,
+                  token: num.accessToken,
+                });
+              }
+            } catch (orderErr) {
+              console.error("❌ Failed to save WhatsApp order:", orderErr);
+            }
+            continue; // don't let workflows / AI agent answer a cart order
+          }
+
+          // Address replies and payment buttons for an open checkout.
+          try {
+            if (await handleCheckoutReply(msg, num)) continue;
+          } catch (checkoutErr) {
+            console.error("❌ Checkout reply handling failed:", checkoutErr);
+          }
+
           // ADDED: Automatically classify the reply into a Lead Type.
           await captureLeadFromReply(
             msg,
@@ -2100,7 +2134,13 @@ export async function POST(req: NextRequest) {
               {
                 $set: {
                   status,
-                  error: errors?.[0]?.message || "Failed",
+                  // Keep Meta's reason, e.g. "(131053) Media upload error: …"
+                  error: [
+                    errors?.[0]?.code ? `(${errors[0].code})` : "",
+                    errors?.[0]?.title || errors?.[0]?.message || "Failed",
+                    errors?.[0]?.error_data?.details || "",
+                  ].filter(Boolean).join(" ").slice(0, 1000),
+                  errorCode: errors?.[0]?.code ?? null,
                 },
               }
             );

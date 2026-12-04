@@ -2,10 +2,11 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import Template from "@/models/Template";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     await connectDB();
     const session = await getServerSession(authOptions);
@@ -20,7 +21,11 @@ export async function GET() {
     }
 
     const allTemplates: any[] = [];
-    let url: string | null = `https://graph.facebook.com/v21.0/${wabaId}/message_templates?status=APPROVED&limit=100`;
+    // ?all=1 returns every template (approved, in review, rejected…) so pages can show their status.
+    const includeAll = new URL(req.url).searchParams.get("all") === "1";
+    let url: string | null =
+      `https://graph.facebook.com/v21.0/${wabaId}/message_templates?limit=100&fields=id,name,status,category,language,components,rejected_reason` +
+      (includeAll ? "" : "&status=APPROVED");
 
     while (url) {
       const res: Response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
@@ -35,12 +40,24 @@ export async function GET() {
       url = data.paging?.next || null;
     }
 
+    // Commerce templates keep their product/card setup in our DB.
+    const commerceDocs: any[] = await Template.find({
+      userId: session.user.id,
+      commerce: { $ne: null },
+    })
+      .select("name commerce")
+      .lean();
+    const commerceByName = new Map(commerceDocs.map((d) => [d.name, d.commerce]));
+
     const templates = allTemplates.map((t: any) => ({
       id: t.id,
       name: t.name,
       category: t.category,
       language: t.language,
       components: t.components,
+      status: t.status || "APPROVED",
+      rejectedReason: t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : null,
+      commerce: commerceByName.get(t.name) || null,
     }));
 
     return NextResponse.json({ success: true, templates });

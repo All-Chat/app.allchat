@@ -1,4 +1,4 @@
-/* eslint-disable react-hooks/set-state-in-effect */
+/* eslint-disable react-hooks/set-state-in-effect, @next/next/no-img-element */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
@@ -183,7 +183,13 @@ export default function AllTemplatesPage() {
   };
 
   const filteredTemplates = templates
-    .filter(t => statusFilter === "all" || t.status?.toLowerCase() === statusFilter)
+    .filter(t => {
+      if (statusFilter === "all") return true;
+      const st = String(t.status || "").toUpperCase();
+      if (statusFilter === "approved") return st === "APPROVED";
+      if (statusFilter === "pending") return ["PENDING", "IN_APPEAL", "PENDING_DELETION"].includes(st);
+      return ["REJECTED", "DISABLED", "PAUSED", "DELETED", "LIMIT_EXCEEDED"].includes(st);
+    })
     .filter(t => {
       if (!searchTerm) return true;
       return t.name?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -286,8 +292,8 @@ export default function AllTemplatesPage() {
               >
                 <option value="all">All Status</option>
                 <option value="approved">Approved</option>
-                <option value="pending">Pending</option>
-                <option value="rejected">Rejected</option>
+                <option value="pending">In review</option>
+                <option value="rejected">Rejected / Paused / Disabled</option>
               </select>
             </div>
           </div>
@@ -580,6 +586,13 @@ export default function AllTemplatesPage() {
                           return <p className="text-[11px] text-gray-500 px-1 mb-1">{footer.text}</p>;
                         })()}
 
+                        {/* Rejection reason */}
+                        {viewingTemplate.rejected_reason && viewingTemplate.rejected_reason !== "NONE" && (
+                          <p className="mx-1 mb-1 rounded bg-red-50 px-2 py-1 text-[11px] text-red-700">
+                            Rejected: {String(viewingTemplate.rejected_reason).replace(/_/g, " ")}
+                          </p>
+                        )}
+
                         {/* Time and Ticks */}
                         <div className="flex items-center justify-end gap-1 text-[10px] text-gray-500 px-1">
                           12:00 PM
@@ -605,6 +618,45 @@ export default function AllTemplatesPage() {
                         );
                       })()}
                     </div>
+
+                    {/* Carousel cards (media / product carousel templates) */}
+                    {(() => {
+                      const carousel = viewingTemplate.components?.find((c: any) => c.type === "CAROUSEL");
+                      if (!carousel?.cards?.length) return null;
+                      return (
+                        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                          {carousel.cards.map((card: any, ci: number) => {
+                            const comps = card.components || [];
+                            const h = comps.find((c: any) => c.type === "HEADER");
+                            const b = comps.find((c: any) => c.type === "BODY");
+                            const btns = comps.find((c: any) => c.type === "BUTTONS")?.buttons || [];
+                            const sample = h?.example?.header_handle?.[0];
+                            return (
+                              <div key={ci} className="w-44 shrink-0 overflow-hidden rounded-lg bg-white shadow-sm">
+                                <div className={`flex h-24 items-center justify-center ${h?.format === "VIDEO" ? "bg-slate-800" : "bg-slate-200"}`}>
+                                  {h?.format === "IMAGE" && typeof sample === "string" && sample.startsWith("http") ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={sample} alt="" className="h-full w-full object-cover" />
+                                  ) : h?.format === "VIDEO" ? (
+                                    <Video className="h-8 w-8 text-slate-400" />
+                                  ) : h?.format === "PRODUCT" ? (
+                                    <span className="text-[11px] font-semibold text-slate-500">Product {ci + 1}</span>
+                                  ) : (
+                                    <ImageIcon className="h-8 w-8 text-slate-400" />
+                                  )}
+                                </div>
+                                {b?.text && <p className="whitespace-pre-wrap px-2 py-1.5 text-xs text-gray-800">{b.text}</p>}
+                                {btns.map((btn: any, bi: number) => (
+                                  <div key={bi} className="border-t border-slate-100 py-1.5 text-center text-xs font-medium text-[#00a5f4]">
+                                    {btn.type === "SPM" ? btn.text || "View" : btn.text}
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

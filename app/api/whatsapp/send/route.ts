@@ -9,6 +9,13 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getPriceForCategory } from "@/lib/billing";
 import { checkLimit, incrementUsage } from "@/lib/limits";
+import {
+  buildCarouselComponentsFromMeta,
+  buildCommerceComponentsForTemplate,
+  resolveWhatsAppCredentials,
+  sampleHeaderParam,
+  uploadComponentMedia,
+} from "@/lib/commerce";
 import fs from "fs";
 import path from "path";
 
@@ -98,8 +105,27 @@ async function fetchFullTemplate(
   phoneNumberId: string,
   accessToken: string,
   templateName: string,
-  languageCode: string
+  languageCode: string,
+  wabaId?: string
 ): Promise<any | null> {
+  // Template definitions live on the WhatsApp Business Account.
+  if (wabaId) {
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}&fields=name,language,status,category,components&limit=50`,
+        { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const list: any[] = (data?.data || []).filter((t: any) => t.name === templateName);
+        const tpl = list.find((t) => t.language === languageCode) || list[0];
+        if (tpl?.components?.length > 0) return tpl;
+      }
+    } catch {
+      /* fall through to the legacy lookup */
+    }
+  }
+
   try {
     let res = await fetch(
       `https://graph.facebook.com/v21.0/${phoneNumberId}/message_templates?name=${encodeURIComponent(templateName)}&language=${encodeURIComponent(languageCode)}`,
@@ -596,7 +622,15 @@ export async function POST(req: Request) {
       variables = [Math.floor(1000 + Math.random() * 9000).toString()];
     }
 
-    const metaTemplate = await fetchFullTemplate(PHONE_NUMBER_ID, ACCESS_TOKEN, templateName, languageCode);
+    const { wabaId: WABA_ID } = resolveWhatsAppCredentials(user.toObject(), PHONE_NUMBER_ID);
+    const payerWaba = String(payer._id) !== String(user._id)
+      ? resolveWhatsAppCredentials(payer.toObject(), PHONE_NUMBER_ID).wabaId
+      : "";
+    const metaTemplate =
+      (await fetchFullTemplate(PHONE_NUMBER_ID, ACCESS_TOKEN, templateName, languageCode, WABA_ID)) ||
+      (payerWaba && payerWaba !== WABA_ID
+        ? await fetchFullTemplate(PHONE_NUMBER_ID, ACCESS_TOKEN, templateName, languageCode, payerWaba)
+        : null);
     let detectedHeaderFormat = getTemplateHeaderFormat(metaTemplate);
     const userHeaderType = headerMediaType.toLowerCase().trim();
     const validMediaTypes = ["image", "video", "document"];
@@ -623,6 +657,41 @@ export async function POST(req: Request) {
     }
 
     let components = buildComponents(detectedHeaderFormat, variables, uploadedMediaId, mediaUrl);
+
+    // Commerce templates (carousel / catalog / multi-product): fill card media,
+    // products and sections from the setup saved when the template was created.
+    const commerceTpl =
+      (await buildCommerceComponentsForTemplate(String(user._id), templateName, variables)) ||
+      (String(payer._id) !== String(user._id)
+        ? await buildCommerceComponentsForTemplate(String(payer._id), templateName, variables)
+        : null);
+    if (commerceTpl) {
+      components = commerceTpl.components;
+    } else {
+      // Carousel with no saved setup: fill the cards from Meta's own samples.
+      try {
+        const carouselComponents = buildCarouselComponentsFromMeta(metaTemplate, variables);
+        if (carouselComponents) components = carouselComponents;
+      } catch (carouselErr: any) {
+        return NextResponse.json({ success: false, message: carouselErr.message }, { status: 400 });
+      }
+
+      // Media header but no media chosen: use the sample image/video/document from approval.
+      if (needsMedia && !components.some((c: any) => c.type === "header")) {
+        const sampleHeader = sampleHeaderParam(metaTemplate);
+        if (sampleHeader) components = [sampleHeader, ...components];
+      }
+    }
+
+    // Carousel cards: upload each card's media to WhatsApp first and send the media id,
+    // so a bad/unreachable image fails here with a clear message instead of failing silently later.
+    if (components.some((c: any) => c.type === "carousel")) {
+      try {
+        components = await uploadComponentMedia(components, PHONE_NUMBER_ID, ACCESS_TOKEN);
+      } catch (mediaErr: any) {
+        return NextResponse.json({ success: false, message: mediaErr.message }, { status: 400 });
+      }
+    }
 
     let result = await sendToWhatsApp(PHONE_NUMBER_ID, ACCESS_TOKEN, sanitizedPhone, templateName, languageCode, components);
     let sendSuccess = result.ok;
@@ -665,9 +734,14 @@ export async function POST(req: Request) {
     }
 
     if (!sendSuccess && !wamid) {
-      console.error("❌ WhatsApp Error (all attempts failed):", JSON.stringify(data, null, 2));
+      console.error("❌ WhatsApp Error (all attempts failed):", JSON.stringify(data, null, 2), "| components:", JSON.stringify(components));
+      const details = data.error?.error_data?.details;
       return NextResponse.json(
-        { success: false, error: data.error, message: data.error?.message || "Failed to send" },
+        {
+          success: false,
+          error: data.error,
+          message: details ? `${data.error?.message || "Failed to send"} — ${details}` : data.error?.message || "Failed to send",
+        },
         { status: 400 }
       );
     }

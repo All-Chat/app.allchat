@@ -188,12 +188,12 @@ export default function SendMessagePage() {
   const fetchTemplates = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/campaigns/templates");
+      const res = await fetch("/api/campaigns/templates?all=1");
       if (res.status === 401) { window.location.href = "/"; return; }
       const data = await res.json();
       if (data.success && data.templates) {
         setTemplates(data.templates);
-        if (data.templates.length === 0) toast.info("No approved templates found.");
+        if (data.templates.length === 0) toast.info("No templates found.");
       } else { toast.error("Failed to load templates"); }
     } catch (err) { console.error(err); toast.error("Error fetching templates"); }
     setLoading(false);
@@ -518,7 +518,7 @@ export default function SendMessagePage() {
                 </label>
                 {loading ? (
                   <div className="flex items-center gap-3 p-4 border border-gray-200 rounded-xl bg-gray-50 text-gray-500 text-sm">
-                    <Loader2 className="w-5 h-5 animate-spin text-green-500" /> Loading approved templates...
+                    <Loader2 className="w-5 h-5 animate-spin text-green-500" /> Loading templates...
                   </div>
                 ) : (
                   <select
@@ -527,13 +527,32 @@ export default function SendMessagePage() {
                     disabled={isAtLimit}
                     className="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition appearance-none cursor-pointer shadow-sm text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <option value="" disabled>{templates.length > 0 ? "-- Choose an approved template --" : "No approved templates available"}</option>
-                    {templates.map((t: any, i: number) => {
-                      const headerComp = t.components?.find((c: any) => c.type === "HEADER");
-                      const hasMedia = headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format);
-                      const mediaLabel = hasMedia ? ` [${headerComp.format}]` : "";
-                      const catLabel = t.category ? ` [${t.category}]` : "";
-                      return <option key={`${t.name}-${t.language}-${i}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language || "N/A"}){mediaLabel}{catLabel}</option>;
+                    <option value="" disabled>{templates.length > 0 ? "-- Choose a template --" : "No templates available"}</option>
+                    {[
+                      ["Approved", (t: any) => String(t.status || "APPROVED").toUpperCase() === "APPROVED"],
+                      ["In review", (t: any) => ["PENDING", "IN_APPEAL", "PENDING_DELETION"].includes(String(t.status).toUpperCase())],
+                      ["Rejected / paused / disabled", (t: any) => ["REJECTED", "PAUSED", "DISABLED", "DELETED", "LIMIT_EXCEEDED"].includes(String(t.status).toUpperCase())],
+                    ].map(([groupLabel, match]: any) => {
+                      const group = templates.filter(match);
+                      if (group.length === 0) return null;
+                      const approved = groupLabel === "Approved";
+                      return (
+                        <optgroup key={groupLabel} label={`${groupLabel} (${group.length})`}>
+                          {group.map((t: any, i: number) => {
+                            const headerComp = t.components?.find((c: any) => c.type === "HEADER");
+                            const hasMedia = headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format);
+                            const mediaLabel = hasMedia ? ` [${headerComp.format}]` : "";
+                            const catLabel = t.category ? ` [${t.category}]` : "";
+                            const shopLabel = t.commerce?.kind ? " [SHOP]" : "";
+                            const statusLabel = approved ? "" : ` - ${String(t.status).replace(/_/g, " ")}`;
+                            return (
+                              <option key={`${t.name}-${t.language}-${i}`} value={`${t.name}|${t.language}`} disabled={!approved}>
+                                {t.name} ({t.language || "N/A"}){mediaLabel}{catLabel}{shopLabel}{statusLabel}
+                              </option>
+                            );
+                          })}
+                        </optgroup>
+                      );
                     })}
                   </select>
                 )}
@@ -553,6 +572,12 @@ export default function SendMessagePage() {
                         <Wallet size={12} /> Est. Cost: {formatINR(estimatedCost)}
                       </span>
                     )}
+                  </div>
+                )}
+
+                {selectedTemplate?.commerce?.kind && (
+                  <div className="mt-2 rounded-lg border border-violet-100 bg-violet-50 p-3 text-xs text-violet-700">
+                    🛍️ Commerce template ({String(selectedTemplate.commerce.kind).replace("_", " ").toLowerCase()}). Cards, products and sections are filled in automatically from the setup saved in E-commerce → WhatsApp Templates.
                   </div>
                 )}
 

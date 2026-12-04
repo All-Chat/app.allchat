@@ -37,6 +37,13 @@ import {
   ChartPie,
   CalendarClock,
   CalendarCheck,
+  ShoppingBag,
+  Package,
+  FolderTree,
+  Boxes,
+  GalleryHorizontal,
+  Store,
+  ShoppingCart,
 } from "lucide-react";
 
 export type IconType = React.ComponentType<{ className?: string }>;
@@ -83,6 +90,18 @@ export const categories: NavCategory[] = [
       { name: "Create Drip Campaign", icon: CirclePlus, href: "/drip-campaigns/create" },
       { name: "Drip Campaign List", icon: ListOrdered, href: "/drip-campaigns" },
       { name: "Drip Reports", icon: ChartPie, href: "/drip-campaigns/reports" },
+    ],
+  },
+  {
+    title: "E-commerce",
+    icon: ShoppingBag,
+    items: [
+      { name: "Products", icon: Package, href: "/ecommerce/products/list" },
+      { name: "Categories", icon: FolderTree, href: "/ecommerce/categories/list" },
+      { name: "Catalogues", icon: Boxes, href: "/ecommerce/catalogues/list" },
+      { name: "WhatsApp Templates", icon: GalleryHorizontal, href: "/ecommerce/templates" },
+      { name: "WhatsApp Shop", icon: Store, href: "/ecommerce/whatsapp" },
+      { name: "Orders", icon: ShoppingCart, href: "/ecommerce/orders" },
     ],
   },
   {
@@ -154,11 +173,8 @@ export const extraTitles: Record<string, { name: string; category?: string }> = 
   "/dashboard/sheet-sync-manage": { name: "Manage Sheet Sync", category: "Sheets" },
   "/dashboard/sheet-sync-reports": { name: "Sheet Sync Reports", category: "Sheets" },
   "/ecommerce/catalogues": { name: "Catalogue", category: "E-commerce" },
-  "/ecommerce/catalogues/list": { name: "Catalogues", category: "E-commerce" },
   "/ecommerce/categories": { name: "Category", category: "E-commerce" },
-  "/ecommerce/categories/list": { name: "Categories", category: "E-commerce" },
   "/ecommerce/products": { name: "Product", category: "E-commerce" },
-  "/ecommerce/products/list": { name: "Products", category: "E-commerce" },
   "/admin/billing": { name: "Admin Panel", category: "Admin" },
   "/admin/whitelabel": { name: "White Label", category: "Admin" },
   "/sync-campaign": { name: "Sync Campaign", category: "Campaigns" },

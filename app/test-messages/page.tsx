@@ -267,6 +267,13 @@ export default function TestMessagesPage() {
                 })()}
               </div>
 
+              {(viewMessage as any).error && (
+                <div className="p-3 bg-red-50 rounded-xl border border-red-100">
+                  <p className="text-[10px] font-bold text-red-500 uppercase mb-1">Failure reason (from WhatsApp)</p>
+                  <p className="text-sm text-red-700 break-words">{(viewMessage as any).error}</p>
+                </div>
+              )}
+
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <p className="text-[10px] font-bold text-slate-500 uppercase mb-1">Recipient Number</p>
                 <p className="text-sm font-mono font-bold text-slate-900">+{viewMessage.phone}</p>

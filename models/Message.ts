@@ -18,6 +18,8 @@ export interface IMessage extends Document {
   templateBodyText?: string;
   templateFooter?: string;
   templateButtons?: string;
+  error?: string | null;
+  errorCode?: number | null;
   templateLanguage?: string;
   
   // ✅ THE MISSING FIELDS ADDED HERE
@@ -75,6 +77,10 @@ const MessageSchema = new Schema<IMessage>(
     
     // ✅ ADDED: source field
     source: { type: String, default: null },
+
+    // Delivery failure reason reported by Meta in the status webhook.
+    error: { type: String, default: null },
+    errorCode: { type: Number, default: null },
   },
   { timestamps: true }
 );
@@ -92,5 +98,10 @@ MessageSchema.index({ userId: 1, createdAt: -1 });
 
 // ✅ ADDED: Index for source field — speeds up test message queries
 MessageSchema.index({ userId: 1, source: 1, createdAt: -1 });
+
+// Recompile if a long-running process cached the model before `error` existed.
+if (mongoose.models.Message && !mongoose.models.Message.schema.path("error")) {
+  mongoose.deleteModel("Message");
+}
 
 export default mongoose.models.Message || mongoose.model<IMessage>("Message", MessageSchema);

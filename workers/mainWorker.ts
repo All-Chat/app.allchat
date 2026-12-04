@@ -18,6 +18,13 @@ import mongoose from 'mongoose';
 import { syncCampaignToGoogleSheet } from '../lib/googleSheetSync';
 import { Job, Cache } from '../lib/queue';
 import { getPriceForCategory } from '../lib/billing';
+import {
+  buildCarouselComponentsFromMeta,
+  buildCommerceComponentsForTemplate,
+  resolveWhatsAppCredentials,
+  sampleHeaderParam,
+  uploadComponentMedia,
+} from '../lib/commerce';
 
 const CAMPAIGN_QUEUE = 'campaign-processing';
 const REPORT_BATCH_SIZE = Math.max(1, Number(process.env.CAMPAIGN_BATCH_SIZE || 20));
@@ -255,6 +262,8 @@ async function processCampaignLoop(data: any, jobId: any): Promise<'paused' | 'f
   }
 
   let headerFormat = '';
+  let commerceOwnerId: string | null | undefined;
+  let metaTemplateDef: any = undefined;
   let lastStatusCheck = 0;
   let campaign: any = null;
   let totalApiMs = 0;
@@ -295,6 +304,43 @@ async function processCampaignLoop(data: any, jobId: any): Promise<'paused' | 'f
           cleanStr(campaign.mediaType || 'none'),
         );
         await Campaign.updateOne({ _id: campaignId }, { $set: { templateHeaderFormat: headerFormat } });
+      }
+    }
+
+    // Commerce templates (carousel / catalog / multi-product) are filled from their saved setup.
+    if (commerceOwnerId === undefined) {
+      commerceOwnerId = null;
+      for (const ownerId of [String(userId), String(payerId)]) {
+        const found = await buildCommerceComponentsForTemplate(ownerId, cleanStr(campaign.templateName), []).catch(() => null);
+        if (found) { commerceOwnerId = ownerId; break; }
+      }
+    }
+
+    // No saved setup: load the definition from Meta so carousels / media headers
+    // can fall back to the samples Meta stored when the template was approved.
+    if (!commerceOwnerId && metaTemplateDef === undefined) {
+      metaTemplateDef = null;
+      try {
+        const owner: any = await User.findById(userId).lean();
+        const wabaIds = [
+          resolveWhatsAppCredentials(owner, PHONE_NUMBER_ID).wabaId,
+          resolveWhatsAppCredentials(payer, PHONE_NUMBER_ID).wabaId,
+        ].filter((id, i, all) => id && all.indexOf(id) === i);
+        const name = cleanStr(campaign.templateName).toLowerCase();
+        const lang = cleanStr(campaign.languageCode || 'en');
+        for (const wabaId of wabaIds) {
+          const res = await fetch(
+            `https://graph.facebook.com/${META_API_VERSION}/${wabaId}/message_templates?name=${encodeURIComponent(name)}&fields=name,language,components&limit=50`,
+            { headers: { Authorization: `Bearer ${ACCESS_TOKEN}` } },
+          );
+          if (!res.ok) continue;
+          const json: any = await res.json();
+          const list: any[] = (json?.data || []).filter((t: any) => t.name === name);
+          const def = list.find((t) => t.language === lang) || list[0];
+          if (def) { metaTemplateDef = def; break; }
+        }
+      } catch (e: any) {
+        console.warn(`[campaign ${campaignId}] template definition lookup failed:`, e?.message || e);
       }
     }
 
@@ -348,6 +394,9 @@ async function processCampaignLoop(data: any, jobId: any): Promise<'paused' | 'f
       generateOtp: campaign.generateOtp,
       otpLength: campaign.otpLength || 4,
       mediaUrl: campaign.mediaUrl,
+      // Set when the template is a commerce template (carousel / catalog / MPM).
+      commerceOwnerId: commerceOwnerId as string | null,
+      metaTemplateDef,
     };
 
     try {
@@ -653,7 +702,31 @@ async function metaSenderWorker(
   phoneNumberId: string,
   headerFormat: string,
 ): Promise<{ status: 'sent' | 'failed'; wamid?: string | null; error?: string }> {
-  let components = buildCampaignComponents(headerFormat, variables, tc.mediaUrl || '');
+  let components = tc.commerceOwnerId
+    ? ((await buildCommerceComponentsForTemplate(tc.commerceOwnerId, tc.templateName, variables))?.components
+      || buildCampaignComponents(headerFormat, variables, tc.mediaUrl || ''))
+    : buildCampaignComponents(headerFormat, variables, tc.mediaUrl || '');
+
+  if (!tc.commerceOwnerId && tc.metaTemplateDef) {
+    try {
+      const carousel = buildCarouselComponentsFromMeta(tc.metaTemplateDef, variables);
+      if (carousel) components = carousel;
+    } catch (err: any) {
+      return { status: 'failed', error: err?.message || 'Carousel template has no card media' };
+    }
+    if (!tc.mediaUrl && !components.some((c: any) => c.type === 'header')) {
+      const sampleHeader = sampleHeaderParam(tc.metaTemplateDef);
+      if (sampleHeader) components = [sampleHeader, ...components];
+    }
+  }
+  if (components.some((c: any) => c.type === 'carousel')) {
+    try {
+      components = await uploadComponentMedia(components, phoneNumberId, token);
+    } catch (err: any) {
+      return { status: 'failed', error: err?.message || 'Carousel card media could not be uploaded' };
+    }
+  }
+
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   const url = `https://graph.facebook.com/${META_API_VERSION}/${phoneNumberId}/messages`;
   const maxRetries = 3;

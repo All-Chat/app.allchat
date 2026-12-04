@@ -15,7 +15,17 @@ const TemplateSchema = new mongoose.Schema({
   components: { type: Array, default: [] },
   status: { type: String, default: "pending" },
   metaTemplateId: { type: String },
+  // Commerce templates (carousel / catalog / multi-product). See lib/commerce.ts.
+  // Holds the product, card and section setup used to fill parameters at send time.
+  commerce: { type: Object, default: null },
   error: { type: Object },
 }, { timestamps: true });
+
+// A dev server (or long-running worker) can hold a model compiled from an older
+// schema. Mongoose then silently drops fields it doesn't know (e.g. `commerce`),
+// so recompile when the cached model is missing a path.
+if (mongoose.models.Template && !mongoose.models.Template.schema.path("commerce")) {
+  mongoose.deleteModel("Template");
+}
 
 export default mongoose.models.Template || mongoose.model("Template", TemplateSchema);

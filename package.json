@@ -4,26 +4,37 @@
   "private": true,
   "scripts": {
     "dev": "set NEXT_PRIVATE_DISABLE_HMR=1 && next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "worker:whatsapp": "tsx scripts/whatsappSetupWorker.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1076.0",
+    "@aws-sdk/s3-request-presigner": "^3.1076.0",
     "@hello-pangea/dnd": "^18.0.1",
+    "@huggingface/transformers": "^4.2.0",
     "@tailwindcss/vite": "^4.3.0",
     "@upstash/redis": "^1.38.0",
+    "@whiskeysockets/baileys": "^7.0.0-rc13",
     "bcryptjs": "^3.0.3",
-    "bullmq": "^5.78.0",
+    "bullmq": "^5.80.1",
+    "exceljs": "^4.4.0",
+    "googleapis": "^173.0.0",
+    "ioredis": "^5.11.1",
     "lucide-react": "^1.17.0",
     "mongodb": "^7.2.0",
     "mongoose": "^9.6.2",
     "next": "16.2.6",
     "next-auth": "^4.24.14",
     "next-themes": "^0.4.6",
+    "openai": "^7.9.0",
+    "qrcode-terminal": "^0.12.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-toastify": "^11.1.0",
+    "reactflow": "^11.11.4",
+    "styled-components": "^6.4.3",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
@@ -32,9 +43,12 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dotenv": "^17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
     "tailwindcss": "^4.3.0",
+    "tsconfig-paths": "^4.2.0",
+    "tsx": "^4.23.12",
     "typescript": "^5"
   }
 }

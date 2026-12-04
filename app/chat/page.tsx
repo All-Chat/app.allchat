@@ -17,8 +17,9 @@ import {
   MoreVertical, Paperclip, Smile, Mic, Phone, Video,
   FileText, ArrowDown, X, Lock, Tag, ExternalLink,
   Image as ImageIcon, ArrowLeft, ChevronDown, Radio, AlertCircle,
-  Check, Forward, UserCheck, Users, Trash2,
+  Check, Forward, UserCheck, Users, Trash2, ShoppingBag,
 } from "lucide-react";
+import ProductMessageModal from "@/components/ProductMessageModal";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -145,6 +146,7 @@ export default function ChatPage() {
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeChat, setActiveChat] = useState<string | null>(null);
+  const [showProductModal, setShowProductModal] = useState(false);
   const [activeChatData, setActiveChatData] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -770,6 +772,17 @@ export default function ChatPage() {
 
   const handleBackToChats = () => setShowChatList(true);
 
+  // Deep link: /chat?phone=91XXXXXXXXXX opens that conversation once chats load (used by Orders).
+  const deepLinkDone = useRef(false);
+  useEffect(() => {
+    if (deepLinkDone.current || chats.length === 0 || typeof window === "undefined") return;
+    const wanted = new URLSearchParams(window.location.search).get("phone")?.replace(/\D/g, "");
+    if (!wanted) { deepLinkDone.current = true; return; }
+    const match = chats.find((c) => String(c._id).replace(/\D/g, "") === wanted);
+    if (match) { deepLinkDone.current = true; handleChatSelect(match); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chats]);
+
   /* -------------------- FORMATTING HELPERS -------------------- */
 
   const formatTime = (d: string | undefined) => {
@@ -1280,6 +1293,7 @@ export default function ChatPage() {
                   <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,video/*,audio/*,.pdf" disabled={isInputDisabled} />
                   <button className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Smile className="w-5 h-5 sm:w-6 sm:h-6" /></button>
                   <button onClick={() => fileInputRef.current?.click()} className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Paperclip className="w-5 h-5 sm:w-6 sm:h-6 rotate-45" /></button>
+                  <button onClick={() => setShowProductModal(true)} title="Send products" className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" /></button>
                   <div className="flex-1 flex items-center bg-white rounded-2xl px-3 sm:px-5 shadow-sm border border-gray-100 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all min-w-0">
                     <input
                       type="text"
@@ -1358,6 +1372,17 @@ export default function ChatPage() {
         )}
 
         <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
+        {showProductModal && activeChat && (
+          <ProductMessageModal
+            phone={activeChat.replace(/\D/g, "")}
+            whatsappPhoneNumberId={selectedWabaId}
+            onClose={() => setShowProductModal(false)}
+            onSent={() => {
+              toast.success("Products sent");
+              loadMessages();
+            }}
+          />
+        )}
       </div>
     </>
   );

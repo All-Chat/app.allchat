@@ -155,7 +155,7 @@ export default function CreateCampaign() {
 
   const fetchTemplates = async () => {
     try {
-      const res = await fetch("/api/campaigns/templates");
+      const res = await fetch("/api/campaigns/templates?all=1");
       const data = await res.json();
       if (res.status === 401) { window.location.href = "/"; return; }
       if (data.success) setTemplates(data.templates);
@@ -797,7 +797,14 @@ export default function CreateCampaign() {
                 >
                   <option value="">Select Template</option>
                   {templates.map((t: any, i: number) => (
-                    <option key={`${t.name}-${t.language}-${i}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language || "N/A"})</option>
+                    <option
+                      key={`${t.name}-${t.language}-${i}`}
+                      value={`${t.name}|${t.language}`}
+                      disabled={String(t.status || "APPROVED").toUpperCase() !== "APPROVED"}
+                    >
+                      {t.name} ({t.language || "N/A"}){t.commerce?.kind ? " [SHOP]" : ""}
+                      {String(t.status || "APPROVED").toUpperCase() !== "APPROVED" ? ` - ${String(t.status).replace(/_/g, " ")}` : ""}
+                    </option>
                   ))}
                 </select>
 

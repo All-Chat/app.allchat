@@ -65,7 +65,7 @@ export async function GET() {
     });
 
     // 4. Fetch templates from Meta API (Restoring your previous code)
-    let url: string | null = `https://graph.facebook.com/v21.0/${WABA_ID}/message_templates?fields=id,name,status,category,language,created_at,components`;
+    let url: string | null = `https://graph.facebook.com/v21.0/${WABA_ID}/message_templates?fields=id,name,status,category,language,created_at,components,rejected_reason`;
     const allTemplates: WhatsAppTemplate[] = [];
 
     while (url) {
@@ -105,6 +105,8 @@ export async function GET() {
         createdAt: dbTpl?.createdAt || metaTpl.created_at,
         // ✅ Take updatedAt from DB (represents when it was approved/saved in your system)
         updatedAt: dbTpl?.updatedAt || null,
+        // Commerce templates: products/cards are filled automatically when sending.
+        commerce: dbTpl?.commerce || null,
       };
     });
 

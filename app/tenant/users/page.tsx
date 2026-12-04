@@ -43,12 +43,14 @@ export default function TenantManagementPage() {
   
   const [viewingUser, setViewingUser] = useState<any>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [showCreatePass, setShowCreatePass] = useState(false); // Added state for Create Modal
 
   const [editingUser, setEditingUser] = useState<any>(null);
   const [editLimits, setEditLimits] = useState<Record<string, any>>({});
   const [editName, setEditName] = useState("");
   const [editPass, setEditPass] = useState("");
   const [showEditCurrentPass, setShowEditCurrentPass] = useState(false); 
+  const [showEditNewPass, setShowEditNewPass] = useState(false); // Added state for Edit New Password
   const [editTab, setEditTab] = useState<"limits" | "account" | "credentials">("limits");
 
   const [actionLoading, setActionLoading] = useState(false);
@@ -153,6 +155,7 @@ export default function TenantManagementPage() {
     setEditPass("");
     setEditTab("limits");
     setShowEditCurrentPass(false);
+    setShowEditNewPass(false); // Reset new password visibility
     setShowEditModal(true);
   };
 
@@ -246,7 +249,7 @@ export default function TenantManagementPage() {
           title="Team Members"
           description="Create, manage and monitor your sub-users."
           actions={
-            <button onClick={() => setShowCreateModal(true)} className={headerBtn.primary}>
+            <button onClick={() => { setShowCreateModal(true); setShowCreatePass(false); }} className={headerBtn.primary}>
               <UserPlus size={16} /> Create Sub-User
             </button>
           }
@@ -336,7 +339,23 @@ export default function TenantManagementPage() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Password</label>
-                  <input type="password" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all" />
+                  <div className="relative">
+                    <input
+                      type={showCreatePass ? "text" : "password"}
+                      value={newUser.password}
+                      onChange={e => setNewUser({ ...newUser, password: e.target.value })}
+                      required
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCreatePass(!showCreatePass)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
+                      tabIndex={-1}
+                    >
+                      {showCreatePass ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -383,7 +402,12 @@ export default function TenantManagementPage() {
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Password</p>
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-bold text-gray-800 font-mono">{showPassword ? viewingUser.password : "••••••••"}</p>
-                      <button onClick={() => setShowPassword(!showPassword)} className="text-slate-400 hover:text-emerald-600">
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="text-slate-400 hover:text-emerald-600 ml-2 transition-colors"
+                        tabIndex={-1}
+                      >
                         {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
                     </div>
@@ -484,7 +508,8 @@ export default function TenantManagementPage() {
                       <button
                         type="button"
                         onClick={() => setShowEditCurrentPass(!showEditCurrentPass)}
-                        className="absolute right-3 top-3 text-slate-400 hover:text-emerald-600"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
+                        tabIndex={-1}
                       >
                         {showEditCurrentPass ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
@@ -493,13 +518,23 @@ export default function TenantManagementPage() {
 
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Set New Password</label>
-                    <input 
-                      type="password" 
-                      value={editPass} 
-                      onChange={e => setEditPass(e.target.value)} 
-                      placeholder="Leave blank to keep current" 
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all" 
-                    />
+                    <div className="relative">
+                      <input
+                        type={showEditNewPass ? "text" : "password"}
+                        value={editPass}
+                        onChange={e => setEditPass(e.target.value)}
+                        placeholder="Leave blank to keep current"
+                        className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditNewPass(!showEditNewPass)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
+                        tabIndex={-1}
+                      >
+                        {showEditNewPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
