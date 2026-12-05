@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import Message from "@/models/Message";
@@ -1481,11 +1481,7 @@ async function handleAIAgentMessage(
     let aiResponse = null;
 
     try {
-      aiResponse = await getAgentResponse(
-        text,
-        agent._id.toString(),
-        agent.details
-      );
+      aiResponse = await getAgentResponse(text, agent.toObject ? agent.toObject() : agent);
     } catch (aiErr) {
       console.error(
         "❌ [AI Agent] Error fetching AI response:",
@@ -2004,6 +2000,26 @@ async function addOptOutNumber(
 // ===========================================================================
 // MAIN WEBHOOK POST HANDLER
 // ===========================================================================
+/**
+ * Atomically claim an incoming WhatsApp message id. Returns false if another delivery of the
+ * same message already claimed it (the unique index on Cache.key makes this race-free).
+ */
+async function claimIncomingMessage(messageId: string | undefined): Promise<boolean> {
+  if (!messageId) return true;
+  try {
+    await Cache.create({
+      key: `wa-incoming:${messageId}`,
+      value: "1",
+      expireAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+    });
+    return true;
+  } catch (err: any) {
+    if (err?.code === 11000) return false; // duplicate key: already being handled
+    console.error("[WEBHOOK] Could not claim message, processing anyway:", err?.message);
+    return true;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     await connectDB();
@@ -2078,6 +2094,14 @@ export async function POST(req: NextRequest) {
             receivedAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000).toISOString() : new Date().toISOString(),
           });
 
+          // Meta re-sends a webhook when we answer slowly (e.g. while the AI agent is thinking).
+          // A message must trigger workflows / AI replies / orders only once, or the customer
+          // gets the same reply several times.
+          if (!saved || !(await claimIncomingMessage(msg.id))) {
+            console.log(`[WEBHOOK] Skipping already-processed message ${msg.id}`);
+            continue;
+          }
+
           // Orders placed from the WhatsApp cart: save, reply, start checkout in chat.
           if (msg.type === "order") {
             try {
@@ -2135,7 +2159,9 @@ export async function POST(req: NextRequest) {
           );
 
           if (!handledByWorkflow) {
-            await handleAIAgentMessage(msg, num, baseUrl);
+            // The AI can take several seconds. Reply after Meta has its 200 OK,
+            // so Meta doesn't time out and re-send the message.
+            after(() => handleAIAgentMessage(msg, num, baseUrl));
           }
 
           await handleCampaignReply(msg, num);
