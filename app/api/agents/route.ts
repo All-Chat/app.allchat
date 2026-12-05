@@ -5,6 +5,7 @@ import Agent from "@/models/Agent";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, incrementUsage } from "@/lib/limits";
+import { pickAgentFields } from "@/lib/agentFields";
 
 export async function GET() {
   try {
@@ -38,12 +39,13 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
+    const fields = pickAgentFields(await req.json());
 
     const tenantId = (session.user as any)?.parentTenantId || (session.user as any)?.tenantId || null;
 
     const newAgent = await Agent.create({
-      ...body,
+      ...fields,
+      active: false,
       userId,
       tenantId,
     });
