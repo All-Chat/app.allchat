@@ -160,6 +160,26 @@ export default function TemplatesPage() {
 
   const isMediaHeader = ["image", "video", "document"].includes(headerType);
 
+  // Replace the body text and restore the caret without moving the page or the
+  // textarea's own scroll. Setting a new value resets the textarea's scroll, and a
+  // plain focus() scrolls the page, so before this fix the view jumped to the bottom.
+  const replaceBodyKeepingScroll = (newText: string, selStart: number, selEnd: number) => {
+    const textarea = bodyRef.current;
+    if (!textarea) return;
+    const areaScroll = textarea.scrollTop;
+    const winX = window.scrollX;
+    const winY = window.scrollY;
+
+    setBodyText(newText);
+
+    requestAnimationFrame(() => {
+      textarea.focus({ preventScroll: true });
+      textarea.setSelectionRange(selStart, selEnd);
+      textarea.scrollTop = areaScroll;
+      if (window.scrollX !== winX || window.scrollY !== winY) window.scrollTo(winX, winY);
+    });
+  };
+
   // ✅ NEW: Text Formatting Handler
   const applyFormatting = (marker: string) => {
     const textarea = bodyRef.current;
@@ -167,24 +187,9 @@ export default function TemplatesPage() {
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const selectedText = bodyText.substring(start, end);
-    
-    let newText;
-    if (selectedText) {
-      newText = bodyText.substring(0, start) + marker + selectedText + marker + bodyText.substring(end);
-    } else {
-      newText = bodyText.substring(0, start) + marker + marker + bodyText.substring(end);
-    }
-    
-    setBodyText(newText);
-    
-    setTimeout(() => {
-      textarea.focus();
-      if (selectedText) {
-        textarea.setSelectionRange(start + marker.length, end + marker.length);
-      } else {
-        textarea.setSelectionRange(start + marker.length, start + marker.length);
-      }
-    }, 0);
+
+    const newText = bodyText.substring(0, start) + marker + selectedText + marker + bodyText.substring(end);
+    replaceBodyKeepingScroll(newText, start + marker.length, end + marker.length);
   };
 
   // ✅ NEW: Add Variable Handler
@@ -205,14 +210,8 @@ export default function TemplatesPage() {
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const newText = bodyText.substring(0, start) + insertText + bodyText.substring(end);
-    
-    setBodyText(newText);
-    
-    setTimeout(() => {
-      textarea.focus();
-      const newCursorPos = start + insertText.length;
-      textarea.setSelectionRange(newCursorPos, newCursorPos);
-    }, 0);
+    const newCursorPos = start + insertText.length;
+    replaceBodyKeepingScroll(newText, newCursorPos, newCursorPos);
   };
 
   const resetForm = () => {
