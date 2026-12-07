@@ -800,12 +800,32 @@ export async function POST(req: Request) {
         templateHeaderText: displayData.templateHeaderText || undefined,
         templateBodyText: displayData.templateBodyText || undefined,
         templateFooter: displayData.templateFooter || undefined,
-        templateButtons: displayData.templateButtons?.length > 0 ? displayData.templateButtons : undefined,
+        // Schema stores buttons as a JSON string; saving the raw array threw a CastError
+        // that was swallowed below, so test messages with buttons never reached the report.
+        templateButtons: displayData.templateButtons?.length > 0 ? JSON.stringify(displayData.templateButtons) : undefined,
         whatsappPhoneNumberId: PHONE_NUMBER_ID,
         source: "test",  // ✅ ADDED — marks as test message
       });
     } catch (dbErr) {
-      console.error("⚠️ DB save failed (message still sent):", dbErr);
+      console.error("⚠️ DB save failed (message still sent), retrying minimal record:", dbErr);
+      // Still record the send so it shows in the Test Messages report.
+      try {
+        await Message.create({
+          userId: session.user.id,
+          phone: sanitizedPhone,
+          text: `[Template: ${templateName}]`,
+          direction: "out",
+          messageType: "template",
+          whatsappMessageId: wamid,
+          status: "sent",
+          templateName,
+          templateLanguage: languageCode,
+          whatsappPhoneNumberId: PHONE_NUMBER_ID,
+          source: "test",
+        });
+      } catch (retryErr) {
+        console.error("⚠️ Minimal DB save also failed:", retryErr);
+      }
     }
 
     return NextResponse.json({
