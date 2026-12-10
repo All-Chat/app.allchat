@@ -15,7 +15,8 @@ import { getServerSession } from "next-auth";
 
 import { connectDB } from "@/lib/mongodb";
 import { authOptions } from "@/lib/auth";
-import { checkLimit, incrementUsage } from "@/lib/limits";
+import { checkLimit, decrementUsage, incrementUsage } from "@/lib/limits";
+import { EDITABLE_STATUSES } from "@/lib/meta-templates";
 
 import User from "@/models/User";
 import Template from "@/models/Template";
@@ -49,6 +50,8 @@ interface CardInput extends CommerceCard {
 }
 
 interface CreatePayload {
+  /** Edit mode: our database id of the commerce template being changed. */
+  editId?: string;
   name: string;
   language?: string;
   kind: CommerceKind;
@@ -169,15 +172,6 @@ export async function POST(request: NextRequest) {
     const ctx = await getContext();
     if (!ctx) return bad("Unauthorized", 401);
 
-    const limit = await checkLimit(ctx.userId, "templates");
-    if (!limit.allowed) {
-      return bad(
-        `Template limit reached (${limit.currentUsage}/${limit.limit} per ${limit.period}).`,
-        429,
-        { limitExceeded: true }
-      );
-    }
-
     const { token, wabaId, phoneNumberId } = resolveWhatsAppCredentials(ctx.user);
     if (!token || !wabaId) {
       return bad("WhatsApp credentials not configured. Please update Settings.");
@@ -192,6 +186,61 @@ export async function POST(request: NextRequest) {
       payload = JSON.parse(String(form.get("payload") || ""));
     } catch {
       return bad("Invalid template payload.");
+    }
+
+    /* ---------- Edit mode: the saved commerce template being changed ---------- */
+    let original: any = null;
+    let originalMeta: any = null;
+    if (payload.editId) {
+      original = await Template.findOne({
+        _id: payload.editId,
+        userId: ctx.userId,
+        commerce: { $ne: null },
+      }).lean();
+      if (!original) return bad("Template not found.", 404);
+      // Confirm it still exists in this WhatsApp Business Account, and get its live status.
+      const live = await graphFetch(`${wabaId}/message_templates`, token, {
+        query: { name: original.name, fields: "id,name,status,language", limit: "100" },
+      });
+      originalMeta = (live?.data || []).find(
+        (t: any) => String(t.id) === String(original.metaTemplateId)
+      );
+      if (!originalMeta) {
+        return bad("This template no longer exists on Meta. Create it again as a new template.", 404);
+      }
+    }
+
+    const editName = String(payload.name || "")
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/__+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 512);
+    // Same name and language: Meta updates the template in place. Otherwise it's a
+    // new template and the old one is deleted (Meta can't rename or change language).
+    const editInPlace =
+      !!original &&
+      editName === original.name &&
+      String(payload.language || "en").trim() === original.language;
+    if (editInPlace) {
+      const st = String(originalMeta.status || "").toUpperCase();
+      if (!EDITABLE_STATUSES.includes(st)) {
+        return bad(
+          `Meta only allows editing approved, rejected or paused templates. This one is ${st || "in review"}. Change the name to save it as a new template instead.`
+        );
+      }
+    }
+
+    if (!editInPlace) {
+      const limit = await checkLimit(ctx.userId, "templates");
+      if (!limit.allowed) {
+        return bad(
+          `Template limit reached (${limit.currentUsage}/${limit.limit} per ${limit.period}).`,
+          429,
+          { limitExceeded: true }
+        );
+      }
     }
 
     const kind = payload.kind;
@@ -210,8 +259,10 @@ export async function POST(request: NextRequest) {
     const bodyText = String(payload.bodyText || "").trim();
     if (!bodyText) return bad("Message body is required.");
 
-    const existing = await Template.findOne({ userId: ctx.userId, name }).lean();
-    if (existing) return bad(`A template named "${name}" already exists.`);
+    const existing: any = await Template.findOne({ userId: ctx.userId, name }).lean();
+    if (existing && !(original && String(existing._id) === String(original._id))) {
+      return bad(`A template named "${name}" already exists.`);
+    }
 
     /* ---------- Catalogue + products ---------- */
     let catalogue: any = null;
@@ -472,6 +523,28 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    /* ---------- Edit in place on Meta ---------- */
+    if (editInPlace && original) {
+      try {
+        await graphFetch(String(original.metaTemplateId), token, {
+          method: "POST",
+          body: { components },
+        });
+      } catch (error: any) {
+        console.error("Meta commerce template edit error:", error?.meta || error);
+        return bad(error?.message || "Meta rejected the changes.", 400, { metaError: error?.meta || null });
+      }
+      await Template.updateOne(
+        { _id: original._id },
+        { $set: { components, commerce: config, status: "pending" } }
+      );
+      return NextResponse.json({
+        success: true,
+        edited: true,
+        message: "Template updated and sent to Meta for review.",
+      });
+    }
+
     /* ---------- Submit to Meta ---------- */
     const metaPayload = { name, language, category: "MARKETING", components };
     console.log("META COMMERCE TEMPLATE PAYLOAD:", JSON.stringify(metaPayload).slice(0, 4000));
@@ -503,6 +576,29 @@ export async function POST(request: NextRequest) {
     });
 
     await incrementUsage(ctx.userId, "templates");
+
+    /* ---------- Edit as replacement: remove the old template ---------- */
+    if (original) {
+      try {
+        await graphFetch(`${wabaId}/message_templates`, token, {
+          method: "DELETE",
+          query: { name: original.name, hsm_id: String(original.metaTemplateId) },
+        });
+      } catch (error: any) {
+        return NextResponse.json({
+          success: true,
+          replaced: false,
+          message: `New template "${name}" was submitted, but the old "${original.name}" could not be deleted: ${error?.message || "unknown error"}. Delete it from View Templates.`,
+        });
+      }
+      await Template.deleteOne({ _id: original._id });
+      await decrementUsage(ctx.userId, "templates");
+      return NextResponse.json({
+        success: true,
+        replaced: true,
+        message: `Saved as new template "${name}" (pending Meta approval). The old "${original.name}" was deleted.`,
+      });
+    }
 
     return NextResponse.json({
       success: true,

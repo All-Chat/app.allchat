@@ -35,10 +35,12 @@ export type AgentReplySource = 'smalltalk' | 'profile' | 'faq' | 'knowledge' | '
 /* Models (loaded once per server process)                             */
 /* ------------------------------------------------------------------ */
 
+// Both models load 8-bit quantized ('q8'). The full-precision reply model is 1.87 GB, which
+// pushed the web process past PM2's memory limit, so PM2 restarted it mid-reply (504s).
 let generatorPromise: Promise<any> | null = null;
 const getGenerator = () => {
   if (!generatorPromise) {
-    generatorPromise = pipeline('text-generation', 'Xenova/Qwen1.5-0.5B-Chat', { device: 'cpu' }).catch((e) => {
+    generatorPromise = pipeline('text-generation', 'Xenova/Qwen1.5-0.5B-Chat', { device: 'cpu', dtype: 'q8' }).catch((e) => {
       generatorPromise = null;
       throw e;
     });
@@ -49,7 +51,7 @@ const getGenerator = () => {
 let extractorPromise: Promise<any> | null = null;
 const getExtractor = () => {
   if (!extractorPromise) {
-    extractorPromise = pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2').catch((e) => {
+    extractorPromise = pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { device: 'cpu', dtype: 'q8' }).catch((e) => {
       extractorPromise = null;
       throw e;
     });
@@ -61,6 +63,22 @@ async function embed(text: string): Promise<Float32Array> {
   const extractor = await getExtractor();
   const out = await extractor(text, { pooling: 'mean', normalize: true });
   return Float32Array.from(out.data as ArrayLike<number>);
+}
+
+/** Embed many texts in batches: much faster than one at a time for a large knowledge base. */
+async function embedMany(texts: string[], batchSize = 16): Promise<Float32Array[]> {
+  const extractor = await getExtractor();
+  const vectors: Float32Array[] = [];
+  for (let i = 0; i < texts.length; i += batchSize) {
+    const batch = texts.slice(i, i + batchSize);
+    const out = await extractor(batch, { pooling: 'mean', normalize: true });
+    const dim = out.dims[out.dims.length - 1];
+    const data = out.data as ArrayLike<number>;
+    for (let j = 0; j < batch.length; j++) {
+      vectors.push(Float32Array.from(Array.prototype.slice.call(data, j * dim, (j + 1) * dim)));
+    }
+  }
+  return vectors;
 }
 
 const dot = (a: Float32Array, b: Float32Array) => {
@@ -183,8 +201,7 @@ function getKnowledgeIndex(agentKey: string, details: string): Promise<Knowledge
 
   const promise = (async () => {
     const entries = buildKnowledgeEntries(details);
-    const vectors: Float32Array[] = [];
-    for (const e of entries) vectors.push(await embed(e.match));
+    const vectors = await embedMany(entries.map((e) => e.match));
     return { entries, vectors };
   })();
   promise.catch(() => indexCache.delete(key));
@@ -471,6 +488,7 @@ const SENTENCE_THRESHOLD = 0.48; // at or above this, a single matching sentence
 const EXCERPT_THRESHOLD = 0.42; // if the model can't write a grounded reply, still answer with an excerpt above this
 
 export async function answerAgentMessage(userMessage: string, agent: AgentProfile): Promise<AgentAnswer> {
+  const startedAt = Date.now();
   const message = (userMessage || '').trim();
   if (!message) return { reply: null, source: 'none' };
 
@@ -554,13 +572,22 @@ export async function answerAgentMessage(userMessage: string, agent: AgentProfil
   }
   try {
     // On a slow server the model can take minutes; customers shouldn't wait that long.
-    const generated = await Promise.race([
-      generateReply(message, contexts, agent),
-      new Promise<null>((resolve) => setTimeout(() => {
-        console.log(`[AI Agent] Model took longer than ${GENERATION_TIMEOUT_MS / 1000}s, answering from the knowledge base.`);
-        resolve(null);
-      }, GENERATION_TIMEOUT_MS)),
-    ]);
+    // The budget covers the whole reply, including building the knowledge index above.
+    const budgetMs = GENERATION_TIMEOUT_MS - (Date.now() - startedAt);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const generated =
+      budgetMs < 3_000
+        ? null
+        : await Promise.race([
+            generateReply(message, contexts, agent),
+            new Promise<null>((resolve) => {
+              timer = setTimeout(() => {
+                console.log(`[AI Agent] Reply took longer than ${GENERATION_TIMEOUT_MS / 1000}s, answering from the knowledge base.`);
+                resolve(null);
+              }, budgetMs);
+            }),
+          ]);
+    clearTimeout(timer);
     if (generated && mentionsTopic(generated)) return { reply: generated, source: 'knowledge', score: best.score };
     if (generated) console.log(`[AI Agent] Model reply was off-topic, not sending: "${generated}"`);
   } catch (err) {

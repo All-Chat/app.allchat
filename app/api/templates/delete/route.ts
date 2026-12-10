@@ -1,32 +1,52 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
-import { connectDB } from "@/lib/mongodb";
 import Template from "@/models/Template";
+import { decrementUsage } from "@/lib/limits";
+import { META_GRAPH, findOwnTemplate, getMetaTemplateContext, metaErrorMessage } from "@/lib/meta-templates";
 
+export const runtime = "nodejs";
+
+/**
+ * Delete one template (one language version) from Meta, then from our database.
+ * Query: ?id=<Meta template id>&name=<template name>
+ */
 export async function DELETE(req: Request) {
   try {
-    await connectDB();
+    const auth = await getMetaTemplateContext();
+    if (!auth.ok) return NextResponse.json({ success: false, message: auth.message }, { status: auth.status });
+    const { ctx } = auth;
 
     const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id");
+    const id = (searchParams.get("id") || "").trim();
+    const name = (searchParams.get("name") || "").trim();
+    if (!id || !name) {
+      return NextResponse.json({ success: false, message: "Template id and name are required." }, { status: 400 });
+    }
 
-    if (!id) {
+    const found = await findOwnTemplate(ctx, name, id);
+    if (!found.ok) return NextResponse.json({ success: false, message: found.message }, { status: found.status });
+
+    // hsm_id limits the delete to this language version; without it Meta deletes every language of the name.
+    const params = new URLSearchParams({ name, hsm_id: id });
+    const res = await fetch(`${META_GRAPH}/${ctx.wabaId}/message_templates?${params}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${ctx.token}` },
+    });
+    const data = await res.json();
+    if (!res.ok || data?.success === false) {
       return NextResponse.json(
-        { success: false, message: "Template ID missing" },
-        { status: 400 }
+        { success: false, message: metaErrorMessage(data, "Meta could not delete this template.") },
+        { status: 400 },
       );
     }
 
-    await Template.findByIdAndDelete(id);
+    const removed = await Template.deleteMany({ userId: ctx.userId, metaTemplateId: id });
+    // Only templates created here were counted against the plan limit.
+    if (removed.deletedCount > 0) await decrementUsage(ctx.userId, "templates");
 
-    return NextResponse.json({
-      success: true,
-      message: "Template deleted successfully",
-    });
+    return NextResponse.json({ success: true, message: "Template deleted from Meta." });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, message: err.message },
-      { status: 500 }
-    );
+    console.error("Template delete error:", err);
+    return NextResponse.json({ success: false, message: err?.message || "Internal server error" }, { status: 500 });
   }
 }

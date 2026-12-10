@@ -8,7 +8,8 @@ module.exports = {
       instances: 1,
       exec_mode: "fork",
       autorestart: true,
-      max_memory_restart: "1G",
+      // The AI agent's reply model (~0.5 GB, 8-bit) runs inside this process.
+      max_memory_restart: "2G",
       env: { NODE_ENV: "production" }
     },
     {
