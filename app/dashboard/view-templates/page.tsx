@@ -11,13 +11,32 @@ import {
   FileText, PlusCircle, RefreshCw, CheckCircle, XCircle, Clock,
   Eye, X, Search, Loader2, Tag, Globe, LayoutGrid, List, 
   Image as ImageIcon, Video, File, Phone, ExternalLink, CheckCheck,
-  ArrowLeft, MoreVertical, ScanEye } from "lucide-react";
+  ArrowLeft, MoreVertical, ScanEye, Pencil, Trash2, AlertTriangle } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
+
+/** Why a template can't be opened in the editor, or null if it can. */
+function templateEditBlocker(tpl: any): string | null {
+  const comps: any[] = tpl?.components || [];
+  // Commerce templates created in AllChat open in E-commerce → WhatsApp Templates instead.
+  if (tpl?.commerce) return null;
+  if (comps.some((c) => !["HEADER", "BODY", "FOOTER", "BUTTONS"].includes(c.type)))
+    return "This carousel wasn't created in AllChat, so it can't be edited here.";
+  if (comps.some((c) => c.type === "HEADER" && c.format && !["TEXT", "IMAGE", "VIDEO", "DOCUMENT"].includes(c.format)))
+    return "This header type can't be edited here.";
+  if (tpl?.parameter_format === "NAMED") return "Templates with named variables can't be edited here.";
+  const buttons: any[] = comps.find((c) => c.type === "BUTTONS")?.buttons || [];
+  const isAuth = String(tpl?.category || "").toUpperCase() === "AUTHENTICATION";
+  if (!isAuth && buttons.some((b) => !["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(b.type)))
+    return "Templates with this kind of button can't be edited here.";
+  return null;
+}
 
 export default function AllTemplatesPage() {
   const { status } = useSession();
+  const router = useRouter();
   const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -34,6 +53,10 @@ export default function AllTemplatesPage() {
   // View Modal State
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [viewingTemplate, setViewingTemplate] = useState<any>(null);
+
+  // Delete (goes to Meta)
+  const [deletingTemplate, setDeletingTemplate] = useState<any>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ✅ NEW: Bulletproof Date Formatter
   const formatDateTime = (dateInput: any) => {
@@ -173,6 +196,61 @@ export default function AllTemplatesPage() {
   const openViewModal = (template: any) => {
     setViewingTemplate(template);
     setIsViewModalOpen(true);
+  };
+
+  const openEdit = (tpl: any) => {
+    const blocker = templateEditBlocker(tpl);
+    if (blocker) return toast.info(blocker);
+    const editor = tpl.commerce ? "/ecommerce/templates" : "/dashboard/templates";
+    router.push(`${editor}?edit=${encodeURIComponent(String(tpl.id))}`);
+  };
+
+  const confirmDelete = async () => {
+    if (!deletingTemplate) return;
+    setDeleting(true);
+    try {
+      const params = new URLSearchParams({ id: String(deletingTemplate.id), name: deletingTemplate.name });
+      const res = await fetch(`/api/templates/delete?${params}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.message || "Meta could not delete this template.");
+        return;
+      }
+      toast.success(`"${deletingTemplate.name}" deleted from Meta`);
+      setTemplates((prev) => prev.filter((t) => t.id !== deletingTemplate.id));
+      setDeletingTemplate(null);
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Edit + delete buttons, shared by the grid and list views.
+  const actionButtons = (tpl: any, compact: boolean) => {
+    const blocker = templateEditBlocker(tpl);
+    const cls = compact
+      ? "p-2 rounded-lg transition-colors"
+      : "flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg transition-colors";
+    return (
+      <>
+        <button
+          onClick={() => openEdit(tpl)}
+          className={`${cls} ${blocker ? "text-slate-300 cursor-not-allowed" : compact ? "text-slate-400 hover:text-blue-600 hover:bg-blue-50" : "text-blue-600 hover:bg-blue-50"}`}
+          title={blocker || "Edit template"}
+          aria-disabled={!!blocker}
+        >
+          <Pencil size={compact ? 15 : 13} />{!compact && " Edit"}
+        </button>
+        <button
+          onClick={() => setDeletingTemplate(tpl)}
+          className={`${cls} ${compact ? "text-slate-400 hover:text-red-600 hover:bg-red-50" : "text-red-600 hover:bg-red-50"}`}
+          title="Delete template"
+        >
+          <Trash2 size={compact ? 15 : 13} />{!compact && " Delete"}
+        </button>
+      </>
+    );
   };
 
   const getStatusConfig = (status: string) => {
@@ -362,13 +440,14 @@ export default function AllTemplatesPage() {
                           </div>
                         </div>
 
-                        <div className="border-t border-slate-100 p-3 flex items-center justify-end gap-2 bg-slate-50/50 rounded-b-2xl">
+                        <div className="border-t border-slate-100 p-3 flex flex-wrap items-center justify-end gap-2 bg-slate-50/50 rounded-b-2xl">
                           <button
                             onClick={() => openViewModal(tpl)}
                             className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                           >
                             <Eye size={13} /> View Template
                           </button>
+                          {actionButtons(tpl, false)}
                         </div>
                       </div>
                     );
@@ -424,6 +503,7 @@ export default function AllTemplatesPage() {
                               >
                                 <Eye size={15} />
                               </button>
+                              {actionButtons(tpl, true)}
                             </div>
                           </div>
                         </div>
@@ -662,6 +742,44 @@ export default function AllTemplatesPage() {
               </div>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {deletingTemplate && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => !deleting && setDeletingTemplate(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-red-100 rounded-lg">
+                <AlertTriangle className="w-5 h-5 text-red-600" />
+              </div>
+              <h2 className="text-base font-bold text-slate-900">Delete this template?</h2>
+            </div>
+            <p className="text-sm text-slate-600">
+              <span className="font-semibold text-slate-900 break-all">{deletingTemplate.name}</span> ({deletingTemplate.language}) will be
+              deleted from Meta permanently. This can&apos;t be undone.
+            </p>
+            <ul className="text-xs text-slate-500 list-disc pl-5 space-y-1">
+              <li>Campaigns, drips, workflows and reminders using it will stop sending it.</li>
+              <li>Meta won&apos;t let you create a new template with this name for 30 days.</li>
+            </ul>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setDeletingTemplate(null)}
+                disabled={deleting}
+                className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={deleting}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50"
+              >
+                {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {deleting ? "Deleting…" : "Delete from Meta"}
+              </button>
+            </div>
           </div>
         </div>
       )}

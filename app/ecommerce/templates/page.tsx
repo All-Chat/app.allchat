@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import {
   AlertCircle,
@@ -161,6 +162,7 @@ const newCard = (layout: ButtonType[], productId = ''): Card => ({
 /* ================================================================== PAGE */
 
 export default function CommerceTemplatesPage() {
+  const router = useRouter()
   const [products, setProducts] = useState<Product[]>([])
   const [catalogues, setCatalogues] = useState<Catalogue[]>([])
   const [loading, setLoading] = useState(true)
@@ -193,6 +195,12 @@ export default function CommerceTemplatesPage() {
 
   const [previewIndex, setPreviewIndex] = useState(0)
 
+  // EDIT MODE (/ecommerce/templates?edit=<Meta template id>): the saved template being changed.
+  const [editTarget, setEditTarget] = useState<any>(null)
+  const isEditing = !!editTarget
+  // Meta can't rename a template or change its language: those are saved as a new template.
+  const willReplace = isEditing && (name !== editTarget.name || language !== editTarget.language)
+
   /* ---------------------------------------------------------- loading */
 
   const loadBase = useCallback(async () => {
@@ -224,6 +232,74 @@ export default function CommerceTemplatesPage() {
   useEffect(() => {
     if (cards.length === 0) setCards([newCard(buttonLayout), newCard(buttonLayout)])
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /* Edit mode: fill every field from the saved template and its product/card setup. */
+  useEffect(() => {
+    const editId = new URLSearchParams(window.location.search).get('edit')
+    if (!editId) return
+    ;(async () => {
+      try {
+        const res = await fetch('/api/ecommerce/templates', { cache: 'no-store' })
+        const data = await res.json()
+        const tpl = data.success
+          ? (data.templates || []).find((t: any) => String(t.metaTemplateId) === editId || String(t._id) === editId)
+          : null
+        if (!tpl?.commerce) {
+          setError('Template not found. Only commerce templates created here can be edited on this page.')
+          return
+        }
+        const c = tpl.commerce
+        const comps: any[] = tpl.components || []
+        const body = comps.find((x) => x.type === 'BODY')
+        const header = comps.find((x) => x.type === 'HEADER')
+        const footer = comps.find((x) => x.type === 'FOOTER')
+        const button = comps.find((x) => x.type === 'BUTTONS')?.buttons?.[0]
+
+        setEditTarget(tpl)
+        setKind(c.kind)
+        setName(tpl.name)
+        setLanguage(tpl.language || 'en')
+        if (c.catalogueId) setCatalogueId(c.catalogueId)
+        setBodyText(body?.text || '')
+        setBodyExamples((body?.example?.body_text?.[0] || []).map(String))
+        setHeaderText(header?.format === 'TEXT' ? header.text || '' : '')
+        setFooterText(footer?.text || '')
+        setButtonText(button?.text || '')
+        setThumbnailProductId(c.thumbnailProductId || '')
+
+        if (c.kind === 'MEDIA_CAROUSEL') {
+          setCardHeaderFormat(c.cardHeaderFormat === 'VIDEO' ? 'VIDEO' : 'IMAGE')
+          const saved: any[] = c.cards || []
+          setButtonLayout((saved[0]?.buttons || []).map((b: any) => b.type))
+          setCards(
+            saved.map((sc) => ({
+              key: uid(),
+              productId: sc.productId || '',
+              // A card's saved media link is reused, so its current image or video stays unless changed.
+              mediaSource: sc.mediaUrl ? 'url' : sc.productId ? 'product' : 'upload',
+              mediaUrl: sc.mediaUrl || '',
+              file: null,
+              previewUrl: '',
+              body: sc.body || '',
+              bodyExamples: sc.bodyExamples || [],
+              buttons: (sc.buttons || []).map((b: any) => ({ type: b.type, text: b.text || '', url: b.url || '', payload: b.payload || '' })),
+            })),
+          )
+        }
+        if (c.kind === 'PRODUCT_CAROUSEL') {
+          const saved: any[] = c.cards || []
+          setProductCardIds(saved.map((sc) => String(sc.productId)))
+          const b = saved[0]?.buttons?.[0]
+          if (b) setProductButton({ type: b.type, text: b.text || 'View', url: b.url || '' })
+        }
+        if (c.kind === 'MPM') {
+          setSections((c.sections || []).map((s: any) => ({ key: uid(), title: s.title, productIds: (s.productIds || []).map(String) })))
+        }
+      } catch {
+        setError('Could not load the template.')
+      }
+    })()
   }, [])
 
   const catalogue = catalogues.find((c) => c._id === catalogueId)
@@ -325,6 +401,13 @@ export default function CommerceTemplatesPage() {
     setSuccess('')
 
     if (!name.trim()) return setError('Give the template a name.')
+    if (
+      willReplace &&
+      !window.confirm(
+        `Meta can't rename a template or change its language.\n\n"${name}" will be submitted as a new template for review, and "${editTarget.name}" (${editTarget.language}) will be deleted from Meta permanently.\n\nContinue?`,
+      )
+    )
+      return
     if (!bodyText.trim()) return setError('Write the message body.')
     if (bodyExamples.some((v) => !v.trim())) return setError('Add a sample value for every {{n}} variable.')
     if (kind !== 'MEDIA_CAROUSEL' && !catalogue?.metaCatalogId)
@@ -332,6 +415,7 @@ export default function CommerceTemplatesPage() {
 
     const form = new FormData()
     const payload: any = {
+      editId: editTarget?._id,
       name,
       language,
       kind,
@@ -396,6 +480,10 @@ export default function CommerceTemplatesPage() {
         return
       }
       setSuccess(data.message || 'Template submitted to Meta.')
+      if (editTarget) {
+        setTimeout(() => router.push('/dashboard/view-templates'), 1800)
+        return
+      }
       resetForm()
     } catch {
       setError('Network error while submitting the template.')
@@ -419,13 +507,38 @@ export default function CommerceTemplatesPage() {
               <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600">
                 <ShoppingBag size={14} /> E-commerce
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-gray-900">WhatsApp commerce templates</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+                {isEditing ? 'Edit commerce template' : 'WhatsApp commerce templates'}
+              </h1>
               <p className="mt-2 text-sm text-gray-500">
-                Carousels, catalog and multi-product templates built from your products. Track approval in View Templates, then
-                send them from Send Test Message or Campaigns.
+                {isEditing
+                  ? `Editing "${editTarget.name}". Changes are sent to Meta for review.`
+                  : 'Carousels, catalog and multi-product templates built from your products. Track approval in View Templates, then send them from Send Test Message or Campaigns.'}
               </p>
             </div>
           </div>
+
+          {isEditing && (
+            <div
+              className={`mb-5 flex items-start gap-2 rounded-xl border p-4 text-sm ${
+                willReplace ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-blue-200 bg-blue-50 text-blue-800'
+              }`}
+            >
+              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              {willReplace ? (
+                <span>
+                  <strong>Saving as a new template.</strong> Meta can&apos;t rename a template or change its language. &quot;{name}&quot; will be
+                  submitted for review and &quot;{editTarget.name}&quot; will be deleted. Meta won&apos;t let you reuse the old name for 30 days.
+                </span>
+              ) : (
+                <span>
+                  <strong>Status: {String(editTarget.status).toUpperCase()}.</strong> Saving updates this template on Meta and sends it back for
+                  review. Meta allows editing an approved template once every 24 hours and up to 10 times in 30 days. Cards keep their current
+                  image or video unless you change it.
+                </span>
+              )}
+            </div>
+          )}
 
           {error && (
             <div className="mb-5 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
@@ -859,7 +972,7 @@ export default function CommerceTemplatesPage() {
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                   >
                     {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-                    Submit to Meta
+                    {isEditing ? (willReplace ? 'Save as new template' : 'Save changes') : 'Submit to Meta'}
                   </button>
                 </div>
               </div>

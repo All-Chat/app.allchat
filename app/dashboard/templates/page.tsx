@@ -46,10 +46,27 @@ export default function TemplatesPage() {
   const [mediaPermissionWarning, setMediaPermissionWarning] = useState(false);
   const [mediaPreviewError, setMediaPreviewError] = useState(false);
 
+  // EDIT MODE (/dashboard/templates?edit=<Meta template id>): the template as it is on Meta now.
+  const [editTarget, setEditTarget] = useState<any>(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const isEditing = !!editTarget;
+  // Meta can't rename a template or change its language (or the category once approved),
+  // so those changes are saved as a new template and the old one is deleted.
+  const willReplace =
+    isEditing &&
+    (name !== editTarget.name ||
+      language !== editTarget.language ||
+      (String(editTarget.status).toUpperCase() === "APPROVED" && category !== String(editTarget.category).toUpperCase()));
+  const originalMediaHeader = (() => {
+    const h = editTarget?.components?.find((c: any) => c.type === "HEADER");
+    return h && ["IMAGE", "VIDEO", "DOCUMENT"].includes(h.format) ? String(h.format).toLowerCase() : null;
+  })();
+
   const [templateLimit, setTemplateLimit] = useState<any>(null);
   const isLimitActive = templateLimit && templateLimit.limit.period !== "unlimited" && templateLimit.limit.max !== -1;
   const usagePercent = isLimitActive ? Math.min(100, Math.round(((templateLimit?.usage?.count || 0) / templateLimit.limit.max) * 100)) : 0;
-  const isAtLimit = isLimitActive && !templateLimit.allowed;
+  // An in-place edit doesn't use up a template, so the limit only blocks new templates.
+  const isAtLimit = isLimitActive && !templateLimit.allowed && (!isEditing || willReplace);
 
   const isAuthTemplate = category === "AUTHENTICATION";
 
@@ -101,6 +118,71 @@ export default function TemplatesPage() {
     }
   }, [status]);
 
+  // Fill every field from the template as it is on Meta.
+  const loadTemplateForEdit = async (editId: string) => {
+    setLoadingEdit(true);
+    try {
+      const res = await fetch("/api/templates/list", { cache: "no-store" });
+      const data = await res.json();
+      const tpl = data.success ? data.templates.find((t: any) => String(t.id) === editId) : null;
+      if (!tpl) {
+        toast.error("Template not found in your WhatsApp account.");
+        return;
+      }
+      const comps: any[] = tpl.components || [];
+      const header = comps.find((c) => c.type === "HEADER");
+      const body = comps.find((c) => c.type === "BODY");
+      const footer = comps.find((c) => c.type === "FOOTER");
+      const btns: any[] = comps.find((c) => c.type === "BUTTONS")?.buttons || [];
+      const cat = String(tpl.category || "MARKETING").toUpperCase();
+
+      setEditTarget(tpl);
+      setName(tpl.name);
+      setNameStatus("idle");
+      setCategory(cat);
+      setLanguage(tpl.language || "en");
+
+      if (header?.format === "TEXT") {
+        setHeaderType("text");
+        setHeaderText(header.text || "");
+      } else if (header && ["IMAGE", "VIDEO", "DOCUMENT"].includes(header.format)) {
+        setHeaderType(String(header.format).toLowerCase() as HeaderType);
+      } else {
+        setHeaderType("none");
+      }
+      setSampleFile(null);
+      setSampleUrl("");
+      setSampleSource("upload");
+
+      setBodyText(cat === "AUTHENTICATION" ? "" : body?.text || "");
+      const examples: string[] = body?.example?.body_text?.[0] || [];
+      setBodyExamples(Object.fromEntries(examples.map((v, i) => [i + 1, String(v)])));
+
+      setFooterText(
+        cat === "AUTHENTICATION"
+          ? footer?.code_expiration_minutes ? String(footer.code_expiration_minutes) : ""
+          : footer?.text || ""
+      );
+      setButtons(
+        cat === "AUTHENTICATION"
+          ? []
+          : btns
+              .filter((b) => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(b.type))
+              .map((b) => ({ id: uid(), type: b.type, text: b.text || "", url: b.url, phone: b.phone_number }))
+      );
+    } catch {
+      toast.error("Could not load the template.");
+    } finally {
+      setLoadingEdit(false);
+    }
+  };
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const editId = new URLSearchParams(window.location.search).get("edit");
+    if (editId) loadTemplateForEdit(editId);
+  }, [status]);
+
   const handleNameChange = (val: string) => {
     const formatted = val.toLowerCase().replace(/[^a-z0-9_]/g, "_");
     setName(formatted);
@@ -108,6 +190,12 @@ export default function TemplatesPage() {
     if (nameCheckTimer.current) clearTimeout(nameCheckTimer.current);
     
     if (!formatted.trim()) {
+      setNameStatus("idle");
+      return;
+    }
+
+    // Keeping the template's own name while editing is fine.
+    if (editTarget && formatted === editTarget.name) {
       setNameStatus("idle");
       return;
     }
@@ -223,12 +311,21 @@ export default function TemplatesPage() {
 
   const createTemplate = async () => {
     if (!name) { toast.error("Template name is required"); return; }
+    if (
+      willReplace &&
+      !window.confirm(
+        `Meta can't rename a template or change its language${String(editTarget.status).toUpperCase() === "APPROVED" ? " or approved category" : ""}.\n\n` +
+          `"${name}" will be submitted as a new template for review, and "${editTarget.name}" (${editTarget.language}) will be deleted from Meta permanently.\n\nContinue?`
+      )
+    ) return;
     if (nameStatus === "taken") { toast.error("Template name already exists. Please use another name."); return; }
     
     if (!isAuthTemplate) {
       if (!bodyText) { toast.error("Body text is required"); return; }
       if (headerType === "text" && !headerText) { toast.error("Please enter header text"); return; }
-      if (isMediaHeader && sampleSource === "upload" && !sampleFile) { toast.error("Please upload a sample media file"); return; }
+      // When editing, an empty upload keeps the template's current sample (same media type only).
+      const keepsCurrentSample = isEditing && originalMediaHeader === headerType;
+      if (isMediaHeader && sampleSource === "upload" && !sampleFile && !keepsCurrentSample) { toast.error("Please upload a sample media file"); return; }
       if (isMediaHeader && sampleSource === "url" && !sampleUrl.trim()) { toast.error("Please provide a sample media URL"); return; }
       if (isMediaHeader && sampleSource === "url" && sampleUrl.trim()) {
         try { new URL(sampleUrl.trim()); } catch { toast.error("Please enter a valid URL (include https://)"); return; }
@@ -291,6 +388,10 @@ export default function TemplatesPage() {
       formData.append("language", language);
       formData.append("components", JSON.stringify(components));
       formData.append("sampleSource", sampleSource);
+      if (editTarget) {
+        formData.append("editId", String(editTarget.id));
+        formData.append("editName", editTarget.name);
+      }
 
       if (!isAuthTemplate && isMediaHeader && sampleSource === "upload" && sampleFile) {
         formData.append("sampleFile", sampleFile);
@@ -333,6 +434,13 @@ export default function TemplatesPage() {
           setMediaPermissionWarning(true);
         }
         setSubmitting(false);
+        return;
+      }
+
+      if (editTarget) {
+        if (data.replaced === false) toast.warning(data.message, { autoClose: 12000 });
+        else toast.success(data.message || "Template updated and sent to Meta for review");
+        setTimeout(() => { window.location.href = "/dashboard/view-templates"; }, 1800);
         return;
       }
 
@@ -391,8 +499,12 @@ export default function TemplatesPage() {
             <PageHeader
               className="mb-6"
               icon={LayoutTemplate}
-              title="Create Template"
-              description="Design rich WhatsApp messages for Meta approval."
+              title={isEditing ? "Edit Template" : "Create Template"}
+              description={
+                isEditing
+                  ? `Editing "${editTarget.name}". Changes are sent to Meta for review.`
+                  : "Design rich WhatsApp messages for Meta approval."
+              }
               actions={<>
                 {templateLimit && (
                   <div className={`hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
@@ -455,6 +567,30 @@ export default function TemplatesPage() {
               </div>
             )}
 
+            {loadingEdit && (
+              <div className="mb-5 rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-2 text-sm text-slate-600">
+                <Loader2 size={16} className="animate-spin" /> Loading template…
+              </div>
+            )}
+
+            {isEditing && (
+              <div className={`mb-5 rounded-xl border p-3 flex items-start gap-2 text-xs ${willReplace ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-blue-50 border-blue-200 text-blue-800"}`}>
+                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                {willReplace ? (
+                  <p>
+                    <strong>Saving as a new template.</strong> Meta can&apos;t rename a template, change its language, or change the category of an approved one.
+                    &quot;{name}&quot; will be submitted for review and &quot;{editTarget.name}&quot; will be deleted. Meta won&apos;t let you reuse the old name for 30 days.
+                  </p>
+                ) : (
+                  <p>
+                    <strong>Status: {String(editTarget.status).toUpperCase()}.</strong> Saving updates this template on Meta and sends it back for review.
+                    {String(editTarget.status).toUpperCase() === "APPROVED" && " Meta allows editing an approved template once every 24 hours and up to 10 times in 30 days."}
+                    {" "}Changing the name or language saves it as a new template instead.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="space-y-5">
               {/* Name & Category & Language */}
               <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
@@ -505,6 +641,10 @@ export default function TemplatesPage() {
                       <option value="de">DE</option>
                       <option value="id">ID</option>
                       <option value="ar">AR</option>
+                      {/* A template being edited may use a language not in this list. */}
+                      {!["en", "en_US", "en_GB", "hi", "es", "pt_BR", "fr", "de", "id", "ar"].includes(language) && (
+                        <option value={language}>{language.toUpperCase()}</option>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -595,6 +735,9 @@ export default function TemplatesPage() {
                               <div>
                                 <Upload size={20} className="mx-auto text-gray-400 mb-1" />
                                 <p className="text-xs text-gray-500">Click to upload sample {headerType}</p>
+                                {isEditing && originalMediaHeader === headerType && (
+                                  <p className="text-[10px] text-emerald-600 font-medium mt-0.5">Leave empty to keep the current {headerType}</p>
+                                )}
                                 <p className="text-[10px] text-gray-400 mt-0.5">Max 5MB</p>
                               </div>
                             )}
@@ -750,7 +893,13 @@ export default function TemplatesPage() {
                   }`}
                 >
                   {submitting ? <Loader2 size={16} className="animate-spin" /> : isAtLimit ? <AlertTriangle size={16} /> : <Send size={16} />}
-                  {submitting ? "Submitting..." : isAtLimit ? "Limit Reached" : "Submit to Meta"}
+                  {submitting
+                    ? isEditing ? "Saving..." : "Submitting..."
+                    : isAtLimit
+                      ? "Limit Reached"
+                      : isEditing
+                        ? willReplace ? "Save as New Template" : "Save Changes"
+                        : "Submit to Meta"}
                 </button>
               </div>
             </div>

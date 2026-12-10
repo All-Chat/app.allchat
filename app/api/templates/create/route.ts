@@ -5,7 +5,13 @@ import User from "@/models/User";
 import Template from "@/models/Template";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { checkLimit, incrementUsage } from "@/lib/limits";
+import { checkLimit, decrementUsage, incrementUsage } from "@/lib/limits";
+import {
+  EDITABLE_STATUSES,
+  findOwnTemplate,
+  getMetaTemplateContext,
+  metaErrorMessage,
+} from "@/lib/meta-templates";
 
 export const runtime = "nodejs";
 
@@ -199,8 +205,55 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. TEMPLATE LIMIT CHECK
-    const limitCheck = await checkLimit(userId, "templates");
+    // 4. PARSE FORM DATA (read first: an in-place edit doesn't count against the limit)
+    const formData = await req.formData();
+
+    const name = String(formData.get("name") || "").trim();
+    const category = String(formData.get("category") || "MARKETING").toUpperCase();
+    const language = String(formData.get("language") || "en");
+
+    const componentsStr = formData.get("components");
+    const sampleFile = formData.get("sampleFile");
+    const sampleSource = String(formData.get("sampleSource") || "upload");
+    const sampleUrl = String(formData.get("sampleUrl") || "").trim();
+
+    // EDIT MODE: the Meta id and name of the template being edited.
+    const editId = String(formData.get("editId") || "").trim();
+    const editName = String(formData.get("editName") || "").trim();
+    let original: any = null;
+    let editInPlace = false;
+
+    if (editId) {
+      const auth = await getMetaTemplateContext();
+      if (!auth.ok) {
+        return NextResponse.json({ success: false, message: auth.message }, { status: auth.status });
+      }
+      const found = await findOwnTemplate(auth.ctx, editName, editId);
+      if (!found.ok) {
+        return NextResponse.json({ success: false, message: found.message }, { status: found.status });
+      }
+      original = found.template;
+      const originalStatus = String(original.status || "").toUpperCase();
+      const sameIdentity = name === original.name && language === original.language;
+      // Meta can't change the category of an approved template in place.
+      const categoryLocked = originalStatus === "APPROVED" && category !== String(original.category).toUpperCase();
+      editInPlace = sameIdentity && !categoryLocked;
+
+      if (editInPlace && !EDITABLE_STATUSES.includes(originalStatus)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Meta only allows editing approved, rejected or paused templates. This one is ${originalStatus || "in review"}. Change the name to save it as a new template instead.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // 2. TEMPLATE LIMIT CHECK (not for in-place edits)
+    const limitCheck = editInPlace
+      ? ({ allowed: true } as Awaited<ReturnType<typeof checkLimit>>)
+      : await checkLimit(userId, "templates");
 
     if (!limitCheck.allowed) {
       return NextResponse.json(
@@ -262,18 +315,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. PARSE FORM DATA
-    const formData = await req.formData();
-
-    const name = String(formData.get("name") || "").trim();
-    const category = String(formData.get("category") || "MARKETING").toUpperCase();
-    const language = String(formData.get("language") || "en");
-
-    const componentsStr = formData.get("components");
-    const sampleFile = formData.get("sampleFile");
-    const sampleSource = String(formData.get("sampleSource") || "upload");
-    const sampleUrl = String(formData.get("sampleUrl") || "").trim();
-
     if (!name || typeof componentsStr !== "string") {
       return NextResponse.json(
         { success: false, message: "Name and components are required." },
@@ -326,6 +367,13 @@ export async function POST(req: Request) {
       headerFormat
     );
 
+    // Editing a template whose header is the same media type: its current sample can be reused.
+    const originalHeader = original?.components?.find((c: any) => c.type === "HEADER");
+    const existingSampleUrl: string =
+      originalHeader && String(originalHeader.format).toUpperCase() === headerFormat
+        ? String(originalHeader.example?.header_handle?.[0] || "")
+        : "";
+
     if (isMediaHeader) {
       const allowedMimeTypes = MIME_TYPES[headerFormat];
 
@@ -371,10 +419,10 @@ export async function POST(req: Request) {
         }
       }
 
-      // SOURCE 2: PUBLIC URL
-      else if (sampleSource === "url" && sampleUrl) {
+      // SOURCE 2: PUBLIC URL, or (when editing without a new file) the current sample stored at Meta
+      else if ((sampleSource === "url" && sampleUrl) || existingSampleUrl) {
         const downloaded = await downloadSampleFromUrl(
-          sampleUrl,
+          sampleSource === "url" && sampleUrl ? sampleUrl : existingSampleUrl,
           allowedMimeTypes
         );
 
@@ -584,6 +632,46 @@ export async function POST(req: Request) {
 
     console.log("META TEMPLATE PAYLOAD:", JSON.stringify(metaPayload, null, 2));
 
+    // 8a. EDIT IN PLACE: same name and language, so Meta updates the existing template.
+    if (editInPlace && original) {
+      const categoryChanged = category !== String(original.category).toUpperCase();
+      const editResponse = await fetch(`${GRAPH_API}/${original.id}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${META_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          components: metaComponents,
+          ...(categoryChanged ? { category } : {}),
+        }),
+      });
+      const editData = await editResponse.json();
+
+      if (!editResponse.ok || editData.error || editData.success === false) {
+        console.error("Meta template edit error:", editData.error || editData);
+        return NextResponse.json(
+          {
+            success: false,
+            message: metaErrorMessage(editData, "Meta rejected the changes."),
+            metaError: editData.error || null,
+          },
+          { status: 400 }
+        );
+      }
+
+      await Template.updateMany(
+        { userId, metaTemplateId: original.id },
+        { $set: { category, components, status: "PENDING" } }
+      );
+
+      return NextResponse.json({
+        success: true,
+        edited: true,
+        message: "Template updated and sent to Meta for review.",
+      });
+    }
+
     const metaResponse = await fetch(
       `${GRAPH_API}/${WABA_ID}/message_templates`,
       {
@@ -638,6 +726,36 @@ export async function POST(req: Request) {
     });
 
     await incrementUsage(userId, "templates");
+
+    // 10. EDIT AS REPLACEMENT: the name, language or locked category changed, which Meta
+    //     can't do in place. The new template exists now, so remove the old one.
+    if (original) {
+      const params = new URLSearchParams({ name: original.name, hsm_id: String(original.id) });
+      const delResponse = await fetch(`${GRAPH_API}/${WABA_ID}/message_templates?${params}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${META_TOKEN}` },
+      });
+      const delData = await delResponse.json().catch(() => ({}));
+      if (!delResponse.ok || delData?.success === false) {
+        return NextResponse.json({
+          success: true,
+          replaced: false,
+          message: `New template "${safeName}" was submitted, but the old "${original.name}" could not be deleted: ${metaErrorMessage(delData, "unknown error")}. Delete it from View Templates.`,
+          meta: metaData,
+          template,
+        });
+      }
+      const removed = await Template.deleteMany({ userId, metaTemplateId: String(original.id) });
+      if (removed.deletedCount > 0) await decrementUsage(userId, "templates");
+
+      return NextResponse.json({
+        success: true,
+        replaced: true,
+        message: `Saved as new template "${safeName}" (pending Meta approval). The old "${original.name}" was deleted.`,
+        meta: metaData,
+        template,
+      });
+    }
 
     return NextResponse.json({
       success: true,
