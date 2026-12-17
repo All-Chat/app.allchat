@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
+import { renderWhatsApp } from "@/components/WhatsAppText";
 import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import Link from "next/link";
@@ -417,7 +418,7 @@ export default function AllTemplatesPage() {
                           </div>
 
                           <p className="text-sm text-slate-500 line-clamp-3 mb-5 min-h-[60px] leading-relaxed">
-                            {bodyText}
+                            {renderWhatsApp(bodyText)}
                           </p>
 
                           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
@@ -486,7 +487,7 @@ export default function AllTemplatesPage() {
                           </div>
 
                           <div className="hidden lg:block flex-1 min-w-0 px-4">
-                            <p className="text-xs text-slate-500 line-clamp-1">{bodyText}</p>
+                            <p className="text-xs text-slate-500 line-clamp-1">{renderWhatsApp(bodyText)}</p>
                           </div>
 
                           <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-3">
@@ -656,7 +657,7 @@ export default function AllTemplatesPage() {
                         {(() => {
                           const body = viewingTemplate.components?.find((c: any) => c.type === "BODY");
                           if (!body || !body.text) return null;
-                          return <p className="text-gray-800 text-sm mb-1 px-1 whitespace-pre-wrap">{body.text}</p>;
+                          return <p className="text-gray-800 text-sm mb-1 px-1 whitespace-pre-wrap">{renderWhatsApp(body.text)}</p>;
                         })()}
 
                         {/* Render Footer */}
@@ -725,7 +726,7 @@ export default function AllTemplatesPage() {
                                     <ImageIcon className="h-8 w-8 text-slate-400" />
                                   )}
                                 </div>
-                                {b?.text && <p className="whitespace-pre-wrap px-2 py-1.5 text-xs text-gray-800">{b.text}</p>}
+                                {b?.text && <p className="whitespace-pre-wrap px-2 py-1.5 text-xs text-gray-800">{renderWhatsApp(b.text)}</p>}
                                 {btns.map((btn: any, bi: number) => (
                                   <div key={bi} className="border-t border-slate-100 py-1.5 text-center text-xs font-medium text-[#00a5f4]">
                                     {btn.type === "SPM" ? btn.text || "View" : btn.text}

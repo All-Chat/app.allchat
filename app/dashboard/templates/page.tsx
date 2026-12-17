@@ -4,6 +4,7 @@
 
 import { useState, useMemo, useEffect, useRef } from "react";
 import Sidebar from "@/components/Sidebar";
+import { renderWhatsApp } from "@/components/WhatsAppText";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import {
@@ -269,15 +270,42 @@ export default function TemplatesPage() {
   };
 
   // ✅ NEW: Text Formatting Handler
+  // WhatsApp formatting can't span lines, so each selected line gets its own markers.
+  // Spaces and list/quote prefixes ("- ", "1. ", "> ") stay outside the markers so
+  // WhatsApp still recognises them. Clicking again on already-formatted lines removes it.
   const applyFormatting = (marker: string) => {
     const textarea = bodyRef.current;
     if (!textarea) return;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const selectedText = bodyText.substring(start, end);
 
-    const newText = bodyText.substring(0, start) + marker + selectedText + marker + bodyText.substring(end);
-    replaceBodyKeepingScroll(newText, start + marker.length, end + marker.length);
+    // Nothing selected: drop an empty pair and put the cursor between it.
+    if (start === end) {
+      const newText = bodyText.substring(0, start) + marker + marker + bodyText.substring(end);
+      replaceBodyKeepingScroll(newText, start + marker.length, start + marker.length);
+      return;
+    }
+
+    const selected = bodyText.substring(start, end);
+    const split = (line: string) => {
+      const m = /^(\s*(?:>\s?|[-*]\s+|\d+\.\s+)?\s*)(.*?)(\s*)$/.exec(line)!;
+      return { pre: m[1], core: m[2], post: m[3] };
+    };
+    const lines = selected.split("\n").map(split);
+    const filled = lines.filter((l) => l.core);
+    const isWrapped = (core: string) => core.length > marker.length * 2 && core.startsWith(marker) && core.endsWith(marker);
+    const unwrap = filled.length > 0 && filled.every((l) => isWrapped(l.core));
+
+    const formatted = lines
+      .map(({ pre, core, post }) => {
+        if (!core) return pre + post;
+        const next = unwrap ? core.slice(marker.length, -marker.length) : marker + core + marker;
+        return pre + next + post;
+      })
+      .join("\n");
+
+    const newText = bodyText.substring(0, start) + formatted + bodyText.substring(end);
+    replaceBodyKeepingScroll(newText, start, start + formatted.length);
   };
 
   // ✅ NEW: Add Variable Handler
@@ -964,7 +992,7 @@ export default function TemplatesPage() {
                       {isAuthTemplate ? (
                         `${bodyExamples[1] || "1234"} is your verification code. For your security, do not share this code.`
                       ) : (
-                        bodyText ? bodyText.replace(/\{\{(\d+)\}\}/g, (_, num) => bodyExamples[parseInt(num)] || `{{${num}}}`) : "Your message body here..."
+                        bodyText ? renderWhatsApp(bodyText.replace(/\{\{(\d+)\}\}/g, (_, num) => bodyExamples[parseInt(num)] || `{{${num}}}`)) : "Your message body here..."
                       )}
                     </p>
                     {footerText && <p className="text-[10px] text-gray-500 mt-1">{isAuthTemplate ? `This code expires in ${footerText} minutes.` : footerText}</p>}
