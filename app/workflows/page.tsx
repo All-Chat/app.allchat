@@ -526,6 +526,13 @@ const APPT_DEFAULT_MESSAGE = "Hi {name}! Let's book your {service} 📅";
 const APPT_LEGACY_MESSAGES = ["Let's book your test drive! 🚗", "Hi {name}! Let's book your test drive 🚗"];
 const APPT_DEFAULT_CONFIRM = "✅ Your {service} is booked for *{date}* at *{time}*. We look forward to seeing you, {name}!";
 
+// Output handles of the Book Appointment node. "appt-out" keeps its old id so saved flows still work.
+const APPT_OUTCOMES = [
+  { handle: "appt-out", label: "✅ Books an appointment", color: "#06b6d4", box: "border-cyan-100 bg-cyan-50 text-cyan-800" },
+  { handle: "appt-resched", label: "🔄 Changes the time", color: "#f59e0b", box: "border-amber-100 bg-amber-50 text-amber-800" },
+  { handle: "appt-cancel", label: "❌ Cancels it", color: "#f43f5e", box: "border-rose-100 bg-rose-50 text-rose-800" },
+];
+
 const AppointmentNode = ({ data, id }: any) => {
   const { setNodes, deleteElements } = useReactFlow();
   const [showMore, setShowMore] = useState(false);
@@ -544,7 +551,6 @@ const AppointmentNode = ({ data, id }: any) => {
   return (
     <div className="w-80 bg-white border border-cyan-200 shadow-lg rounded-2xl overflow-hidden group">
       <Handle type="target" position={Position.Left} className="!bg-cyan-500 !w-3 !h-3 !border-2 !border-white" />
-      <Handle type="source" position={Position.Right} id="appt-out" className="!bg-cyan-500 !w-3 !h-3 !border-2 !border-white" />
       <div className="p-3 border-b border-gray-100 flex justify-between items-start bg-gradient-to-r from-cyan-50 to-white">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-cyan-700">
@@ -660,11 +666,32 @@ const AppointmentNode = ({ data, id }: any) => {
           </div>
         )}
 
+        {/* Outcomes: each one has its own output handle */}
+        <div className="border-t border-gray-100 pt-2">
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-gray-500">When the customer…</p>
+          <div className="space-y-1">
+            {APPT_OUTCOMES.map((o) => (
+              <div key={o.handle} className={`relative rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${o.box}`}>
+                {o.label}
+                <Handle
+                  type="source"
+                  position={Position.Right}
+                  id={o.handle}
+                  style={{ background: o.color, right: -18 }}
+                  className="!w-3 !h-3 !border-2 !border-white"
+                />
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-[9px] leading-tight text-gray-400">
+            Connect a Tag node (and/or a next step) to each one. Cancel and change-time also work from the buttons under the booking message.
+          </p>
+        </div>
+
         <div className="flex items-center justify-between border-t border-gray-100 pt-2">
           <a href="/appointments" target="_blank" className="text-[10px] font-semibold text-cyan-700 hover:underline">
             Hours & busy days →
           </a>
-          <span className="text-[9px] text-gray-400">Right handle: after booking</span>
         </div>
       </div>
     </div>
@@ -1348,16 +1375,29 @@ function FlowCanvas({
           style: { stroke: "#0ea5e9", strokeWidth: 2 },
         });
       }
-      if (step.stepType === "appointment_node" && step.nextStepId) {
-        initEdges.push({
-          id: uid(),
-          source: step.id,
-          sourceHandle: "appt-out",
-          target: step.nextStepId,
-          animated: true,
-          type: "default",
-          markerEnd: { type: MarkerType.ArrowClosed, color: "#06b6d4" },
-          style: { stroke: "#06b6d4", strokeWidth: 2 },
+      if (step.stepType === "appointment_node") {
+        const links: [string, string | null | undefined][] = [
+          ["appt-out", step.nextStepId],
+          ["appt-out", step.bookedTagStepId],
+          ["appt-resched", step.rescheduledStepId],
+          ["appt-resched", step.rescheduledTagStepId],
+          ["appt-cancel", step.cancelledStepId],
+          ["appt-cancel", step.cancelledTagStepId],
+        ];
+        links.forEach(([handle, target]) => {
+          if (!target || !initialData.steps[target]) return;
+          const isTag = initialData.steps[target].stepType === "tag_node";
+          const color = isTag ? "#6366f1" : APPT_OUTCOMES.find((o) => o.handle === handle)!.color;
+          initEdges.push({
+            id: uid(),
+            source: step.id,
+            sourceHandle: handle,
+            target,
+            animated: true,
+            type: "default",
+            markerEnd: { type: MarkerType.ArrowClosed, color },
+            style: { stroke: color, strokeWidth: 2 },
+          });
         });
       }
       if (step.stepType === "url_action" && step.nextStepId) {
@@ -1449,7 +1489,10 @@ function FlowCanvas({
           if (targetCategory === "tag") strokeColor = "#6366f1";
           if (targetCategory === "opt_in") strokeColor = "#f97316";
           if (sourceHandle === "delay-out") strokeColor = "#0ea5e9";
-          if (sourceHandle === "appt-out") strokeColor = "#06b6d4";
+          if (targetCategory !== "tag") {
+            const outcome = APPT_OUTCOMES.find((o) => o.handle === sourceHandle);
+            if (outcome) strokeColor = outcome.color;
+          }
           if (sourceHandle === "url-out") strokeColor = "#a855f7";
           if (sourceHandle === "call-out") strokeColor = "#f43f5e";
           if (sourceHandle === "tag-out") strokeColor = "#6366f1";
@@ -1610,8 +1653,24 @@ function FlowCanvas({
           stepData.delaySeconds = n.data.delaySeconds || 10;
         }
         if (stepType === "appointment_node") {
-          const apptTargetEdge = edges.find((e) => e.source === n.id && e.sourceHandle === "appt-out");
-          stepData.nextStepId = apptTargetEdge?.target || null;
+          // Each outcome can lead to one next step and one Tag node.
+          const outcome = (handle: string) => {
+            const outs = edges.filter((e) => e.source === n.id && e.sourceHandle === handle);
+            const typeOf = (e: Edge) => nodes.find((node) => node.id === e.target)?.type;
+            return {
+              next: outs.find((e) => typeOf(e) && typeOf(e) !== "tag_node")?.target || null,
+              tag: outs.find((e) => typeOf(e) === "tag_node")?.target || null,
+            };
+          };
+          const booked = outcome("appt-out");
+          const resched = outcome("appt-resched");
+          const cancelled = outcome("appt-cancel");
+          stepData.nextStepId = booked.next;
+          stepData.bookedTagStepId = booked.tag;
+          stepData.rescheduledStepId = resched.next;
+          stepData.rescheduledTagStepId = resched.tag;
+          stepData.cancelledStepId = cancelled.next;
+          stepData.cancelledTagStepId = cancelled.tag;
           stepData.bookingMode = n.data.bookingMode === "menu" ? "menu" : "ai";
           stepData.serviceName = String(n.data.serviceName ?? APPT_DEFAULT_SERVICE).trim();
           stepData.askDob = n.data.askDob !== false;

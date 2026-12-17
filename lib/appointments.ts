@@ -120,6 +120,32 @@ export function nodeOverrides(step: any) {
   return o;
 }
 
+/**
+ * What runs after each outcome of a "Book Appointment" node: its Tag node first,
+ * then its next step. Older flows only have nextStepId (booked).
+ */
+export type Outcome = "booked" | "rescheduled" | "cancelled";
+export function outcomesFromStep(step: any): Record<Outcome, string[]> {
+  const ids = (...list: any[]) => list.filter(Boolean).map(String);
+  return {
+    booked: ids(step?.bookedTagStepId, step?.nextStepId),
+    rescheduled: ids(step?.rescheduledTagStepId, step?.rescheduledStepId),
+    cancelled: ids(step?.cancelledTagStepId, step?.cancelledStepId),
+  };
+}
+
+export async function runOutcome(ctx: BookingCtx, state: any, kind: Outcome) {
+  if (!ctx.continueWith) return;
+  const list: string[] = state?.outcomes?.[kind] || (kind === "booked" && state?.nextStepId ? [state.nextStepId] : []);
+  for (const stepId of list) {
+    try {
+      await ctx.continueWith(stepId);
+    } catch (err) {
+      console.error(`[Appointments] "${kind}" step ${stepId} failed:`, err);
+    }
+  }
+}
+
 export function applyOverrides(settings: any, overrides: any) {
   return overrides ? { ...settings, ...overrides } : settings;
 }
@@ -233,6 +259,7 @@ export async function createAppointment(opts: {
   source: "whatsapp" | "manual";
   notes?: string;
   workflowId?: any;
+  workflowStepId?: string | null;
   phoneNumberId?: string | null;
   skipAvailabilityCheck?: boolean;
   serviceName?: string;
@@ -258,6 +285,7 @@ export async function createAppointment(opts: {
     source: opts.source,
     notes: opts.notes || "",
     workflowId: opts.workflowId || null,
+    workflowStepId: opts.workflowStepId || null,
     phoneNumberId: opts.phoneNumberId || null,
     // Reminders whose send time had already passed when this was booked are skipped
     // (the booking confirmation covers them). See lib/appointment-reminders.ts.
@@ -405,6 +433,19 @@ export async function logOutgoing(
 
 export type Row = { id: string; title: string; description?: string };
 
+/**
+ * Buttons shown under the "booked" / "rescheduled" message. The appointment id is
+ * inside the button id, so a tap works even hours later when no booking chat is open.
+ * Taps are handled by handleManageTap() in appointment-ai.ts.
+ */
+export const MANAGE_PREFIX = "appt_mgr_";
+export function manageButtons(appointmentId: any): Row[] {
+  return [
+    { id: `${MANAGE_PREFIX}resched_${appointmentId}`, title: "🕒 Change time" },
+    { id: `${MANAGE_PREFIX}cancel_${appointmentId}`, title: "❌ Cancel booking" },
+  ];
+}
+
 export async function say(ctx: BookingCtx, out: { text: string; rows?: Row[]; buttonLabel?: string; quick?: Row[] }) {
   let payload: any;
   let logText = out.text;
@@ -538,6 +579,7 @@ async function finishBooking(ctx: BookingCtx, settings: any, state: any) {
     time: state.time,
     source: "whatsapp",
     workflowId: state.workflowId,
+    workflowStepId: state.stepId,
     phoneNumberId: ctx.phoneNumberId,
   });
   if (!result.ok) {
@@ -553,8 +595,9 @@ async function finishBooking(ctx: BookingCtx, settings: any, state: any) {
       time: formatTimeLabel(state.time),
       service: settings.serviceName || "appointment",
     }),
+    quick: manageButtons(result.appointment._id),
   });
-  if (state.nextStepId && ctx.continueWith) await ctx.continueWith(state.nextStepId);
+  await runOutcome(ctx, state, "booked");
 }
 
 /** Entry point from the workflow engine (stepType "appointment_node"). */
@@ -591,6 +634,7 @@ export async function startAppointmentBooking(ctx: BookingCtx, step: any, workfl
     nextStepId: step.nextStepId || null,
     intro: (step.message || "").trim(),
     overrides,
+    outcomes: outcomesFromStep(step),
   };
   await sendDatePicker(ctx, settings, state);
 }
@@ -615,6 +659,14 @@ function replyOf(msg: any) {
  * Returns true when the message was consumed by the booking flow.
  */
 export async function handleAppointmentReply(ctx: BookingCtx, session: any, msg: any) {
+  // "Change time" / "Cancel booking" buttons under a booking confirmation.
+  // Checked first: they work whether or not a booking chat is open.
+  const tapped = replyOf(msg).id;
+  if (tapped.startsWith(MANAGE_PREFIX)) {
+    const { handleManageTap } = await import("./appointment-ai");
+    return handleManageTap(ctx, tapped);
+  }
+
   const state = session?.appointment;
   if (!state?.stage) return false;
 

@@ -1211,7 +1211,7 @@ async function executeWorkflowsForMessage(
     }
 
     // -------------------- Appointment booking continuation --------------------
-    if (activeSession?.appointment?.stage) {
+    if (activeSession?.appointment?.stage || String(buttonPayload || "").startsWith("appt_mgr_")) {
       const handledByBooking = await handleAppointmentReply(
         buildBookingCtx(num, msg.from, baseUrl),
         activeSession,

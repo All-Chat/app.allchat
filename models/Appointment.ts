@@ -29,6 +29,9 @@ const AppointmentSchema = new mongoose.Schema(
     notes: { type: String, default: "" },
 
     workflowId: { type: mongoose.Schema.Types.ObjectId, ref: "Workflow", default: null },
+    // The "Book Appointment" node that made it: its Rescheduled / Cancelled outputs
+    // run when the customer later taps Change time / Cancel booking.
+    workflowStepId: { type: String, default: null },
     phoneNumberId: { type: String, default: null },
 
     // When the date/time was last set (booking or reschedule): reminders that were
