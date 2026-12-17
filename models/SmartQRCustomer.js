@@ -1,0 +1,23 @@
+import mongoose from "mongoose";
+
+// One person who scanned a Smart QR (identified per phone/browser).
+const SmartQRCustomerSchema = new mongoose.Schema(
+  {
+    qr: { type: mongoose.Schema.Types.ObjectId, ref: "SmartQR", required: true, index: true },
+    visitorId: { type: String, required: true },
+    name: String,
+    phone: String,
+    visits: { type: Number, default: 0 },
+    stamps: { type: Number, default: 0 },
+    totalStamps: { type: Number, default: 0 },
+    rewardsRedeemed: { type: Number, default: 0 },
+    firstVisit: Date,
+    lastVisit: Date,
+    lastStampAt: Date,
+  },
+  { timestamps: true }
+);
+
+SmartQRCustomerSchema.index({ qr: 1, visitorId: 1 }, { unique: true });
+
+export default mongoose.models.SmartQRCustomer || mongoose.model("SmartQRCustomer", SmartQRCustomerSchema);
