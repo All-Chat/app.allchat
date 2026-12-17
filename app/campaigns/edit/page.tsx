@@ -25,6 +25,9 @@ function EditCampaignContent() {
   const [templates, setTemplates] = useState<any[]>([]);
   const [tags, setTags] = useState<any[]>([]);
   const [selectedTag, setSelectedTag] = useState("");
+  const [segments, setSegments] = useState<any[]>([]);
+  const [selectedSegment, setSelectedSegment] = useState("");
+  const [loadingSegment, setLoadingSegment] = useState(false);
   
   // Exclude Tags State
   const [isExcludeDropdownOpen, setIsExcludeDropdownOpen] = useState(false);
@@ -164,6 +167,7 @@ function EditCampaignContent() {
       const res = await fetch("/api/tags");
       const data = await res.json();
       if (data.tags) setTags(data.tags);
+      fetch("/api/segments").then((r) => r.json()).then((d) => { if (d.success) setSegments(d.segments); }).catch(() => {});
     } catch (err) { console.error("Failed to fetch tags", err); }
   };
 
@@ -303,8 +307,43 @@ function EditCampaignContent() {
     }
   };
 
+  const handleSegmentSelect = async (segmentId: string) => {
+    setSelectedSegment(segmentId);
+    setSelectedTag("");
+    setAdditionalFields([]);
+    setAdditionalFieldsData([]);
+    setInputMethod('tag');
+    if (!segmentId) return;
+    setLoadingSegment(true);
+    try {
+      const res = await fetch(`/api/segments/${segmentId}/contacts`);
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || "Couldn't load segment");
+      if (data.contacts.length > 0) {
+        setTagContacts(data.contacts);
+        const numbers = data.contacts.map((c: any) => c.phone);
+        const names = data.contacts.map((c: any) => c.name || "");
+        const { finalNumbers, finalNames, finalVariables } = cleanAndValidateNumbers(numbers, names, [], [], [], excludedTagNumbers);
+        setRawNumbers(finalNumbers);
+        setRawNames(finalNames);
+        setRawVariables(finalVariables);
+        toast.success(`Loaded ${finalNumbers.length} valid numbers from segment: ${data.segment?.name || ""}`);
+      } else {
+        toast.error("No contacts match this segment right now");
+        setTagContacts([]);
+        setRawNumbers([]);
+        setStats({ valid: 0, invalid: 0, duplicates: 0, optedOut: 0, excludedOut: 0 });
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Error loading segment");
+    } finally {
+      setLoadingSegment(false);
+    }
+  };
+
   const handleTagSelect = async (tagName: string) => {
     setSelectedTag(tagName);
+    setSelectedSegment("");
     setAdditionalFields([]);
     setAdditionalFieldsData([]);
     setInputMethod('tag');
@@ -338,6 +377,7 @@ function EditCampaignContent() {
         const campaign = data.campaigns[0];
         if (campaign) {
           setInputMethod('existing');
+    setSelectedSegment("");
           setCampaignName(campaign.name);
           setNameStatus("available"); 
           setRawNumbers(campaign.phoneNumbers || []);
@@ -494,6 +534,7 @@ function EditCampaignContent() {
 
   const handleTextNumbers = () => {
     setInputMethod('text');
+    setSelectedSegment("");
     const lines = rawText.split(/[\n,;]+/).map(n => n.trim()).filter(n => n);
     const { finalNumbers, finalNames, finalVariables } = cleanAndValidateNumbers(lines, lines.map(() => ""), [], [], [], excludedTagNumbers);
     setRawNumbers(finalNumbers);
@@ -552,6 +593,7 @@ function EditCampaignContent() {
   const processFileColumns = () => {
     if (!selectedPhoneCol || selectedPhoneCol === "skip") { toast.error("Select Phone column"); return; }
     setInputMethod('file');
+    setSelectedSegment("");
     
     const phoneIdx = fileHeaders.indexOf(selectedPhoneCol);
     const nameIdx = selectedNameCol !== "skip" ? fileHeaders.indexOf(selectedNameCol) : -1;
@@ -872,6 +914,21 @@ function EditCampaignContent() {
                     ) : (
                       <input type="text" value={selectedCountryCode} onChange={(e) => setSelectedCountryCode(e.target.value.replace(/\D/g, ""))} className="w-full sm:w-36 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all" />
                     )}
+                  </div>
+                </div>
+
+                {/* Load from Segment */}
+                <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-extrabold text-indigo-800 uppercase tracking-widest flex items-center gap-2"><Filter size={14} /> Load from Segment</label>
+                    <a href="/segments" target="_blank" className="text-[11px] font-bold text-indigo-600 hover:underline">Manage segments</a>
+                  </div>
+                  <div className="relative">
+                    <select value={selectedSegment} onChange={(e) => handleSegmentSelect(e.target.value)} disabled={loadingSegment} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 transition-all font-medium disabled:opacity-60">
+                      <option value="">-- Select a Segment to Load Contacts --</option>
+                      {segments.map((s) => (<option key={s._id} value={s._id}>{s.name}{s.lastCount != null ? ` (${Number(s.lastCount).toLocaleString()})` : ""}</option>))}
+                    </select>
+                    {loadingSegment && <Loader2 size={16} className="animate-spin text-indigo-500 absolute right-10 top-1/2 -translate-y-1/2" />}
                   </div>
                 </div>
 

@@ -17,7 +17,7 @@ import PageLoader from "@/components/ui/PageLoader";
 import {
   Droplets, Plus, Trash2, Upload, FileSpreadsheet, Tag as TagIcon, Ban, ChevronDown, X, Loader2,
   Clock, MessageSquare, LayoutTemplate, Users, ArrowDown, Send, AlertCircle, Check, ArrowUp,
-  ClipboardPaste, Link as LinkIcon, Image as ImageIcon, Film, FileText, Columns3, Eye, Copy, Save, Sheet, RefreshCw,
+  ClipboardPaste, Filter, Link as LinkIcon, Image as ImageIcon, Film, FileText, Columns3, Eye, Copy, Save, Sheet, RefreshCw,
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -49,10 +49,13 @@ const MEDIA_ACCEPT: Record<string, string> = { IMAGE: "image/jpeg,image/png", VI
 
 /* ---------- Multi-select tag dropdown ---------- */
 function TagMultiSelect({
-  label, icon, tags, selected, onChange, color,
+  label, icon, tags, selected, onChange, color, labels, placeholder = "Select tags…", noun = "tags",
 }: {
   label: string; icon: React.ReactNode; tags: string[]; selected: string[]; onChange: (v: string[]) => void; color: "emerald" | "red";
+  /** Optional display names when values are ids (used for segments). */
+  labels?: Record<string, string>; placeholder?: string; noun?: string;
 }) {
+  const show = (t: string) => labels?.[t] ?? t;
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -63,17 +66,17 @@ function TagMultiSelect({
   }, []);
   const toggle = (t: string) => onChange(selected.includes(t) ? selected.filter((x) => x !== t) : [...selected, t]);
   const chip = color === "emerald" ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-red-50 border-red-200 text-red-700";
-  const shown = tags.filter((t) => t.toLowerCase().includes(q.toLowerCase()));
+  const shown = tags.filter((t) => show(t).toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div ref={ref} className="relative">
       <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-2">{icon} {label}</label>
       <button type="button" onClick={() => setOpen((o) => !o)}
         className="w-full min-h-[46px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-left flex items-center gap-2 flex-wrap hover:border-slate-300">
-        {selected.length === 0 && <span className="text-sm text-slate-400">Select tags…</span>}
+        {selected.length === 0 && <span className="text-sm text-slate-400">{placeholder}</span>}
         {selected.map((t) => (
           <span key={t} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-semibold ${chip}`}>
-            {t}
+            {show(t)}
             <X size={12} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); toggle(t); }} />
           </span>
         ))}
@@ -82,18 +85,18 @@ function TagMultiSelect({
       {open && (
         <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg p-1">
           {tags.length > 6 && (
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tags…"
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${noun}…`}
               className="w-full px-3 py-2 mb-1 text-sm border border-slate-100 rounded-lg focus:outline-none" />
           )}
           <div className="max-h-56 overflow-y-auto">
-            {shown.length === 0 && <p className="text-xs text-slate-400 p-3">No tags found.</p>}
+            {shown.length === 0 && <p className="text-xs text-slate-400 p-3">No {noun} found.</p>}
             {shown.map((t) => (
               <button key={t} type="button" onClick={() => toggle(t)}
                 className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-700 hover:bg-slate-50 text-left">
                 <span className={`w-4 h-4 rounded border flex items-center justify-center ${selected.includes(t) ? (color === "emerald" ? "bg-emerald-500 border-emerald-500" : "bg-red-500 border-red-500") : "border-slate-300"}`}>
                   {selected.includes(t) && <Check size={11} className="text-white" />}
                 </span>
-                {t}
+                {show(t)}
               </button>
             ))}
           </div>
@@ -150,11 +153,19 @@ function CreateDripCampaignInner() {
   const [tags, setTags] = useState<string[]>([]);
   const [includeTags, setIncludeTags] = useState<string[]>([]);
   const [excludeTags, setExcludeTags] = useState<string[]>([]);
+  const [segments, setSegments] = useState<{ _id: string; name: string; lastCount?: number | null }[]>([]);
+  // Opened from the Segments page ("Start drip") → preselect that segment.
+  const [includeSegments, setIncludeSegments] = useState<string[]>(() => { const seg = search.get("segment"); return seg ? [seg] : []; });
+  const [excludeSegments, setExcludeSegments] = useState<string[]>([]);
   const [countryCode, setCountryCode] = useState("91");
   const [countries, setCountries] = useState<any[]>([]);
   const [optOut, setOptOut] = useState<Set<string>>(new Set());
 
   const tagCache = useRef<Record<string, Contact[]>>({});
+  const segmentLabels = useMemo(
+    () => Object.fromEntries(segments.map((s) => [s._id, s.lastCount != null ? `${s.name} (${Number(s.lastCount).toLocaleString()})` : s.name])),
+    [segments],
+  );
   const [tagContacts, setTagContacts] = useState<Contact[]>([]);
   const [excludedNumbers, setExcludedNumbers] = useState<Set<string>>(new Set());
   const [loadingTags, setLoadingTags] = useState(false);
@@ -198,6 +209,7 @@ function CreateDripCampaignInner() {
       .then((d) => d.success && setTemplates(d.templates || []))
       .catch(() => {}).finally(() => setTemplatesLoading(false));
     fetch("/api/tags").then((r) => r.json()).then((d) => setTags([...new Set<string>((d.tags || []).map((t: any) => t.name))])).catch(() => {});
+    fetch("/api/segments").then((r) => r.json()).then((d) => d.success && setSegments(d.segments || [])).catch(() => {});
     fetch("/api/opt-numbers").then((r) => r.json()).then((d) => {
       const s = new Set<string>();
       (d.numbers || []).forEach((n: any) => { const x = String(n.phoneNumber).replace(/\D/g, ""); if (x) { s.add(x); s.add(x.slice(-10)); } });
@@ -276,23 +288,37 @@ function CreateDripCampaignInner() {
     return tagCache.current[tag];
   };
 
+  const fetchSegment = async (id: string) => {
+    const key = `segment:${id}`;
+    if (!tagCache.current[key]) {
+      const d = await fetch(`/api/segments/${id}/contacts`).then((r) => r.json());
+      if (!d.success) throw new Error(d.error || "Couldn't load segment");
+      tagCache.current[key] = (d.contacts || []).map((c: any) => ({ phone: c.phone, name: c.name && c.name !== "Unknown" ? c.name : "" }));
+    }
+    return tagCache.current[key];
+  };
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoadingTags(true);
       try {
-        const inc = (await Promise.all(includeTags.map(fetchTag))).flat();
+        const [incT, incS, excT, excS] = await Promise.all([
+          Promise.all(includeTags.map(fetchTag)), Promise.all(includeSegments.map(fetchSegment)),
+          Promise.all(excludeTags.map(fetchTag)), Promise.all(excludeSegments.map(fetchSegment)),
+        ]);
+        const inc = [...incT.flat(), ...incS.flat()];
         const exc = new Set<string>();
-        (await Promise.all(excludeTags.map(fetchTag))).flat().forEach((c) => { const n = normalize(c.phone); if (n) exc.add(n); });
+        [...excT.flat(), ...excS.flat()].forEach((c) => { const n = normalize(c.phone); if (n) exc.add(n); });
         if (!cancelled) { setTagContacts(inc); setExcludedNumbers(exc); }
-      } catch {
-        toast.error("Couldn't load tag contacts");
+      } catch (e: any) {
+        toast.error(e?.message || "Couldn't load tag contacts");
       } finally {
         if (!cancelled) setLoadingTags(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [includeTags, excludeTags, countryCode]);
+  }, [includeTags, excludeTags, includeSegments, excludeSegments, countryCode]);
 
   // ---------- Typed numbers ----------
   const parseNumbers = () => {
@@ -648,6 +674,19 @@ function CreateDripCampaignInner() {
                 selected={excludeTags} onChange={setExcludeTags} color="red" />
             </div>
 
+            {/* Segments */}
+            <div className="grid sm:grid-cols-2 gap-4 mt-4">
+              <TagMultiSelect label="Load contacts from segments" icon={<Filter size={12} />} noun="segments" placeholder="Select segments…"
+                tags={segments.map((s) => s._id)} labels={segmentLabels} selected={includeSegments}
+                onChange={(v) => { setIncludeSegments(v); setExcludeSegments((ex) => ex.filter((t) => !v.includes(t))); }} color="emerald" />
+              <TagMultiSelect label="Exclude contacts in segments" icon={<Ban size={12} />} noun="segments" placeholder="Select segments…"
+                tags={segments.map((s) => s._id).filter((id) => !includeSegments.includes(id))} labels={segmentLabels}
+                selected={excludeSegments} onChange={setExcludeSegments} color="red" />
+            </div>
+            {segments.length === 0 && (
+              <p className="text-xs text-slate-400 mt-2">No segments yet. <a href="/segments" target="_blank" className="text-emerald-600 font-semibold hover:underline">Create one</a> to load contacts by conditions.</p>
+            )}
+
             {/* Typed numbers */}
             <div className="mt-5">
               <label className={label}>Enter numbers</label>
@@ -811,10 +850,10 @@ function CreateDripCampaignInner() {
             </div>
             {audience.list.length > 0 && (
               <p className="text-xs text-slate-500 mt-2">
-                From tags: {audience.stats.fromTags.toLocaleString()} · typed: {audience.stats.fromTyped.toLocaleString()} · {listSource === "sheet" ? "Google Sheet" : "file"}: {audience.stats.fromFile.toLocaleString()}
+                From tags/segments: {audience.stats.fromTags.toLocaleString()} · typed: {audience.stats.fromTyped.toLocaleString()} · {listSource === "sheet" ? "Google Sheet" : "file"}: {audience.stats.fromFile.toLocaleString()}
               </p>
             )}
-            {loadingTags && <p className="text-xs text-slate-400 mt-2 flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Loading tag contacts…</p>}
+            {loadingTags && <p className="text-xs text-slate-400 mt-2 flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Loading tag/segment contacts…</p>}
           </section>
 
           {/* 3. Steps */}
