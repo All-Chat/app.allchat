@@ -88,7 +88,18 @@ const DripCampaignSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
-// Always rebuild from this schema: reusing a model cached by an older version
-// of this file (dev hot reload) would reject new fields/statuses like "draft".
-if (mongoose.models.DripCampaign) mongoose.deleteModel("DripCampaign");
-export default mongoose.model("DripCampaign", DripCampaignSchema);
+// Rebuild only if a cached model is from an older version of this file (dev hot
+// reload), which would reject new fields/statuses like "draft".
+// Never rebuild unconditionally: the app routes and instrumentation.ts each load
+// this file. Deleting the model before the DB has connected leaves the other
+// copy's collection off the connection, and every query on it then fails with
+// "dripcampaigns.findOne() buffering timed out".
+const cachedDripCampaign = mongoose.models.DripCampaign;
+if (
+  cachedDripCampaign &&
+  (!(cachedDripCampaign.schema.path("status") as any)?.enumValues?.includes("draft") ||
+    !cachedDripCampaign.schema.path("sheetSource.autoSync"))
+) {
+  mongoose.deleteModel("DripCampaign");
+}
+export default mongoose.models.DripCampaign || mongoose.model("DripCampaign", DripCampaignSchema);
