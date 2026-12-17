@@ -352,7 +352,9 @@ export async function register() {
 
         const activeCampaigns = await SheetCampaign.find({ status: "running" });
         if (activeCampaigns.length > 0) {
-          await Promise.allSettled(activeCampaigns.map(c => processCampaign(c)));
+          const { withSheetCampaignLock } = await import("@/lib/sheet-campaign-lock");
+          // Lock each campaign so workers/sheetWorker.ts can't send the same rows at the same time.
+          await Promise.allSettled(activeCampaigns.map(c => withSheetCampaignLock(c._id, processCampaign)));
         }
 
       } catch (error) {
@@ -362,7 +364,11 @@ export async function register() {
       }
     };
 
-    setTimeout(runWorker, 5000);
+    // Start the sheet loop only once per process, even if register() runs twice.
+    if (!(globalThis as any).__sheetLoopStarted) {
+      (globalThis as any).__sheetLoopStarted = true;
+      setTimeout(runWorker, 5000);
+    }
 
     // ==========================================
     // ✅ DRIP CAMPAIGNS (lib/drip.ts)

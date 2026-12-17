@@ -19,6 +19,8 @@ const SheetCampaignSchema = new mongoose.Schema(
     failedCount: { type: Number, default: 0 },
     totalDeducted: { type: Number, default: 0 },
     lastSynced: { type: Date, default: null },
+    // Set while one process is sending this campaign (see lib/sheet-campaign-lock.ts)
+    processingLockAt: { type: Date, default: null },
     reportSheetId: { type: Number, default: null }, 
     // ✅ NEW FIELDS FOR THE REPORT SPREADSHEET
     reportSpreadsheetId: { type: String, default: null },

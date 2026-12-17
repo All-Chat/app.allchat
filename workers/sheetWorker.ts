@@ -335,7 +335,9 @@ async function startSheetCampaignWorker() {
 
       const activeCampaigns = await SheetCampaign.find({ status: "running" });
       if (activeCampaigns.length > 0) {
-        await Promise.allSettled(activeCampaigns.map(c => processSheetCampaign(c)));
+        const { withSheetCampaignLock } = await import("../lib/sheet-campaign-lock");
+        // Lock each campaign so the Next.js process (instrumentation.ts) can't send the same rows at the same time.
+        await Promise.allSettled(activeCampaigns.map(c => withSheetCampaignLock(c._id, processSheetCampaign)));
       }
 
     } catch (error) {
