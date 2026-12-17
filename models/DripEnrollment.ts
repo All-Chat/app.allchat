@@ -37,6 +37,10 @@ const DripEnrollmentSchema = new mongoose.Schema({
 DripEnrollmentSchema.index({ status: 1, nextRunAt: 1 });
 DripEnrollmentSchema.index({ campaignId: 1, phone: 1 }, { unique: true });
 
-// Always rebuild from this schema (see DripCampaign.ts).
-if (mongoose.models.DripEnrollment) mongoose.deleteModel("DripEnrollment");
-export default mongoose.model("DripEnrollment", DripEnrollmentSchema);
+// Rebuild only if a cached model is from an older version of this file.
+// Never rebuild unconditionally (see DripCampaign.ts): it leaves the other
+// loaded copy stuck with "buffering timed out".
+if (mongoose.models.DripEnrollment && !mongoose.models.DripEnrollment.schema.path("fields")) {
+  mongoose.deleteModel("DripEnrollment");
+}
+export default mongoose.models.DripEnrollment || mongoose.model("DripEnrollment", DripEnrollmentSchema);
