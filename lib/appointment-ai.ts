@@ -10,6 +10,8 @@
  */
 import Appointment from "../models/Appointment";
 import CustomerBirthday from "../models/CustomerBirthday";
+import Session from "../models/Session";
+import Workflow from "../models/Workflow";
 import {
   type BookingCtx,
   type Row,
@@ -25,6 +27,10 @@ import {
   formatDateLabel,
   formatTimeLabel,
   fillPlaceholders,
+  manageButtons,
+  MANAGE_PREFIX,
+  outcomesFromStep,
+  runOutcome,
   parseDob,
   partsInTz,
   zonedToUtc,
@@ -298,8 +304,11 @@ async function book(ctx: BookingCtx, settings: any, state: any) {
       appt.reminderError = null;
       await appt.save();
       await saveState(ctx.customerPhone, null);
-      await say(ctx, { text: `🔄 Done! Your ${vars.service} is now on *${vars.date}* at *${vars.time}*. See you then, ${vars.name}!` });
-      if (state.nextStepId && ctx.continueWith) await ctx.continueWith(state.nextStepId);
+      await say(ctx, {
+        text: `🔄 Done! Your ${vars.service} is now on *${vars.date}* at *${vars.time}*. See you then, ${vars.name}!`,
+        quick: manageButtons(appt._id),
+      });
+      await runOutcome(ctx, state, "rescheduled");
       return;
     }
   }
@@ -314,13 +323,14 @@ async function book(ctx: BookingCtx, settings: any, state: any) {
     time,
     source: "whatsapp",
     workflowId: state.workflowId,
+    workflowStepId: state.stepId,
     phoneNumberId: ctx.phoneNumberId,
   });
   if (!result.ok) return showTimesForDay(ctx, settings, state, date, "Sorry, that slot was just taken. 😕");
 
   await saveState(ctx.customerPhone, null);
-  await say(ctx, { text: fillPlaceholders(settings.confirmationMessage, vars) });
-  if (state.nextStepId && ctx.continueWith) await ctx.continueWith(state.nextStepId);
+  await say(ctx, { text: fillPlaceholders(settings.confirmationMessage, vars), quick: manageButtons(result.appointment._id) });
+  await runOutcome(ctx, state, "booked");
 }
 
 async function upcomingFor(ctx: BookingCtx, settings: any) {
@@ -353,6 +363,7 @@ export async function startAiBooking(ctx: BookingCtx, step: any, workflowId: any
     options: [],
     misses: 0,
     overrides,
+    outcomes: outcomesFromStep(step),
   };
   const name = firstName(await customerName(ctx.userId, ctx.customerPhone));
   const service = settings.serviceName || "appointment";
@@ -386,6 +397,63 @@ export async function startAiBooking(ctx: BookingCtx, step: any, workflowId: any
       { id: "appt_earliest", title: "Earliest slot" },
       { id: "appt_days", title: "📅 Show dates" },
     ],
+  });
+}
+
+/**
+ * The customer tapped "Change time" or "Cancel booking" under a confirmation message.
+ * Opens a short booking chat for that one appointment and lets the assistant take over
+ * (reschedule → asks for a new day/time; cancel → asks "Are you sure?").
+ */
+export async function handleManageTap(ctx: BookingCtx, buttonId: string) {
+  const m = buttonId.slice(MANAGE_PREFIX.length).match(/^(resched|cancel)_([a-f0-9]{24})$/i);
+  if (!m) return false;
+  const [, action, apptId] = m;
+  const appt: any = await Appointment.findOne({ _id: apptId, userId: ctx.userId, phone: ctx.customerPhone }).lean();
+  if (!appt || appt.status !== "booked" || (appt.startAt && new Date(appt.startAt).getTime() < Date.now())) {
+    const why =
+      appt?.status === "cancelled"
+        ? "This booking was already cancelled."
+        : "This booking is no longer active, so it can't be changed.";
+    await say(ctx, { text: `${why} Message us anytime to book a new one. 🙂` });
+    return true;
+  }
+  // The node that made this booking decides what runs after a change (tags, next steps).
+  let step: any = null;
+  if (appt.workflowId && appt.workflowStepId) {
+    const wf: any = await Workflow.findOne({ _id: appt.workflowId, userId: ctx.userId }).select("steps").lean();
+    step = wf?.steps?.[appt.workflowStepId] || null;
+  }
+  const outcomes = step ? outcomesFromStep(step) : { booked: [], rescheduled: [], cancelled: [] };
+  const state: any = {
+    mode: "ai",
+    stage: "manage",
+    startedAt: Date.now(),
+    workflowId: appt.workflowId ? String(appt.workflowId) : null,
+    stepId: appt.workflowStepId || null,
+    nextStepId: null,
+    outcomes,
+    options: [],
+    misses: 0,
+    existingId: String(appt._id),
+    overrides: { ...(step ? nodeOverrides(step) : {}), serviceName: appt.serviceName },
+  };
+  // A finished booking clears the chat state, so the session may be gone: upsert it.
+  // workflowId lets the outcome steps (tags etc.) find their workflow.
+  await Session.updateOne(
+    { phone: ctx.customerPhone },
+    {
+      $set: {
+        userId: ctx.userId,
+        appointment: state,
+        updatedAt: new Date(),
+        ...(appt.workflowId ? { workflowId: appt.workflowId } : {}),
+      },
+    },
+    { upsert: true }
+  );
+  return handleAiReply(ctx, state, {
+    interactive: { button_reply: { id: action === "resched" ? "appt_resched" : "appt_cancel_existing" } },
   });
 }
 
@@ -443,6 +511,7 @@ export async function handleAiReply(ctx: BookingCtx, state: any, msg: any) {
         await Appointment.updateOne({ _id: state.existingId, phone: ctx.customerPhone }, { $set: { status: "cancelled" } });
         await saveState(ctx.customerPhone, null);
         await say(ctx, { text: `Your ${service} has been cancelled. ❌ Message us anytime to book again.` });
+        await runOutcome(ctx, state, "cancelled");
         return true;
       }
       if (id === "appt_cancel_no" || p.intent === "no") {

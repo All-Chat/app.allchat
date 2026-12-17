@@ -1382,6 +1382,9 @@ function SettingsTab({
           <div>
             <label className={labelCls}>Booking confirmation</label>
             <textarea rows={3} className={inputCls} value={s.confirmationMessage} onChange={(e) => set("confirmationMessage", e.target.value)} />
+            <p className="mt-1 text-xs text-slate-400">
+              Sent with two buttons: <b>🕒 Change time</b> and <b>❌ Cancel booking</b>. When the customer taps one, the booking assistant reschedules or cancels it for them.
+            </p>
           </div>
           <div>
             <label className={labelCls}>When no slots are free</label>
