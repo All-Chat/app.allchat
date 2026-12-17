@@ -47,6 +47,9 @@ import {
   Blocks,
   Filter,
   ListFilter,
+  QrCode,
+  Sparkles,
+  ScanLine,
 } from "lucide-react";
 
 export type IconType = React.ComponentType<{ className?: string }>;
@@ -134,6 +137,15 @@ export const categories: NavCategory[] = [
       { name: "Opted-Out Numbers", icon: Ban, href: "/opt-numbers" },
       { name: "Create Form", icon: FormInput, href: "/forms" },
       { name: "Form Responses", icon: ClipboardCheck, href: "/forms/responses" },
+    ],
+  },
+  {
+    title: "QR Codes",
+    icon: QrCode,
+    items: [
+      { name: "QR Generator", icon: QrCode, href: "/qr-generator" },
+      { name: "Create Smart QR", icon: Sparkles, href: "/smart-qr/create" },
+      { name: "Smart QR List", icon: ScanLine, href: "/smart-qr" },
     ],
   },
   {
