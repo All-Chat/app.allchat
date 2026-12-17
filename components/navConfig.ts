@@ -45,6 +45,8 @@ import {
   Store,
   ShoppingCart,
   Blocks,
+  Filter,
+  ListFilter,
 } from "lucide-react";
 
 export type IconType = React.ComponentType<{ className?: string }>;
@@ -115,6 +117,14 @@ export const categories: NavCategory[] = [
       { name: "Workflows", icon: GitBranch, href: "/workflows" },
       { name: "AI Agent", icon: Bot, href: "/agents" },
       { name: "Tags", icon: Tags, href: "/tags" },
+    ],
+  },
+  {
+    title: "Segments",
+    icon: Filter,
+    items: [
+      { name: "Create Segment", icon: CirclePlus, href: "/segments/create" },
+      { name: "Segment List", icon: ListFilter, href: "/segments" },
     ],
   },
   {
