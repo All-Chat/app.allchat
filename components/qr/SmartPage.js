@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Gift, Star, ArrowUpRight, Share2, Link2, Check, Loader2, Store, MapPin } from "lucide-react";
+import { Gift, Star, ArrowUpRight, Share2, Link2, Check, Loader2, Store, MapPin, Clock, Sparkles } from "lucide-react";
 import { BrandIcon, cx } from "./ui";
 
 export const PAGE_THEMES = {
@@ -116,6 +116,55 @@ function StampCard({ qr, customer, color, busy, onStamp, msg, needForm, form, se
   );
 }
 
+function BonusTasks({ qr, customer, color, theme, form, setForm, known, onOpen, onClaim, busyTask, taskMsg, opened }) {
+  const tasks = qr.stamp?.tasks || [];
+  if (!tasks.length) return null;
+  const status = (id) => (customer?.tasksDone || []).find((t) => t.taskId === id)?.status;
+  return (
+    <div className="mt-4 rounded-3xl p-5" style={{ background: theme.card, border: `1px solid ${theme.line}` }}>
+      <div className="flex items-center gap-2 font-bold" style={{ color: theme.text }}><Sparkles size={16} style={{ color }} /> Bonus stamps</div>
+      <p className="text-xs mt-0.5" style={{ color: theme.muted }}>Get an extra stamp for each one. Tap, do it, then come back here.</p>
+      {!known && (
+        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" className="mt-3 w-full rounded-xl px-3 py-2.5 text-sm outline-none border" style={{ background: theme.bg || "#fff", color: theme.text, borderColor: theme.line }} />
+      )}
+      <div className="mt-3 space-y-2.5">
+        {tasks.map((t) => {
+          const link = (qr.links || []).find((l) => l.id === t.linkId);
+          if (!link) return null;
+          const st = status(t.id);
+          const wasOpened = !!opened[t.id];
+          return (
+            <div key={t.id} className="rounded-2xl p-3" style={{ background: theme.bg || "#f6f7f6" }}>
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0"><BrandIcon type={link.type} size={18} /></span>
+                <span className="flex-1 min-w-0 text-sm font-bold truncate" style={{ color: theme.text }}>{t.label}</span>
+                <span className="text-[11px] font-bold px-2 py-1 rounded-full shrink-0" style={{ background: color + "1a", color }}>+1 ⭐</span>
+              </div>
+              {st === "approved" ? (
+                <p className="mt-2 flex items-center gap-1 text-xs font-bold text-emerald-600"><Check size={14} /> Done. Stamp added. Thank you!</p>
+              ) : st === "pending" ? (
+                <p className="mt-2 flex items-center gap-1 text-xs font-bold text-amber-600"><Clock size={14} /> Waiting for the staff to confirm</p>
+              ) : st === "rejected" ? (
+                <p className="mt-2 text-xs font-semibold" style={{ color: theme.muted }}>The staff couldn&apos;t confirm this one.</p>
+              ) : (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <a href={link.url} target="_blank" rel="noopener noreferrer" onClick={() => onOpen(t, link)} className="text-center py-2 rounded-xl text-xs font-bold text-white" style={{ background: color }}>
+                    {wasOpened ? "Open again" : "1. Open"}
+                  </a>
+                  <button type="button" disabled={!wasOpened || busyTask === t.id} onClick={() => onClaim(t)} className="py-2 rounded-xl text-xs font-bold border disabled:opacity-40 flex items-center justify-center gap-1" style={{ borderColor: color, color }}>
+                    {busyTask === t.id && <Loader2 size={12} className="animate-spin" />} 2. I did it, give my stamp
+                  </button>
+                </div>
+              )}
+              {taskMsg[t.id] && <p className="mt-2 text-[11px] font-semibold" style={{ color: theme.muted }}>{taskMsg[t.id]}</p>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** The page a customer sees after scanning. `preview` = used inside the builder (no network calls). */
 export default function SmartPage({ qr, preview = false }) {
   const theme = PAGE_THEMES[qr.theme?.page] || PAGE_THEMES.clean;
@@ -129,6 +178,9 @@ export default function SmartPage({ qr, preview = false }) {
   const [form, setForm] = useState({ name: "", phone: "", code: "" });
   const [hello, setHello] = useState("Welcome to");
   const vid = useRef(null);
+  const [opened, setOpened] = useState({});
+  const [busyTask, setBusyTask] = useState(null);
+  const [taskMsg, setTaskMsg] = useState({});
 
   useEffect(() => {
     setHello(`${greeting()}, welcome to`);
@@ -136,6 +188,7 @@ export default function SmartPage({ qr, preview = false }) {
     const c = new URLSearchParams(window.location.search).get("c");
     if (c && /^\d{4,8}$/.test(c)) setForm((f) => ({ ...f, code: c }));
     vid.current = visitorId();
+    try { setOpened(JSON.parse(localStorage.getItem(`sqr_open_${qr.slug}`) || "{}")); } catch {}
     api(qr.slug, "visit", { visitorId: vid.current, event: "scan" })
       .then((r) => r.success && setCustomer(r.customer))
       .finally(() => setLoaded(true));
@@ -164,6 +217,27 @@ export default function SmartPage({ qr, preview = false }) {
       setCustomer(r.customer);
       setMsg(r.full ? "Card complete! Your reward is ready 🎉" : "Stamp added! See you next time ✨");
     } else setMsg(r.error || "Could not add stamp");
+  };
+
+  const openTask = (t, link) => {
+    click(link);
+    setOpened((o) => {
+      const n = { ...o, [t.id]: Date.now() };
+      try { localStorage.setItem(`sqr_open_${qr.slug}`, JSON.stringify(n)); } catch {}
+      return n;
+    });
+    setTaskMsg((m) => ({ ...m, [t.id]: "" }));
+  };
+  const claimTask = async (t) => {
+    if (preview) return setTaskMsg((m) => ({ ...m, [t.id]: "This is a preview. Customers get their bonus here." }));
+    if (!customer?.name && !form.name.trim()) return setTaskMsg((m) => ({ ...m, [t.id]: "Please type your name above first." }));
+    setBusyTask(t.id);
+    const r = await api(qr.slug, "task", { visitorId: vid.current, taskId: t.id, name: form.name, phone: form.phone }).catch(() => ({ error: "Network error" }));
+    setBusyTask(null);
+    if (r.success) {
+      setCustomer(r.customer);
+      setTaskMsg((m) => ({ ...m, [t.id]: r.pending ? "Sent! The staff will confirm it." : r.full ? "Stamp added. Your card is full, reward ready! 🎉" : "Stamp added! 🎉" }));
+    } else setTaskMsg((m) => ({ ...m, [t.id]: r.error || "Could not add the bonus" }));
   };
 
   const copy = async () => {
@@ -206,6 +280,7 @@ export default function SmartPage({ qr, preview = false }) {
         {qr.stamp?.enabled && (
           <div className="mt-4">
             <StampCard qr={qr} customer={customer} color={color} busy={busy} msg={msg} onStamp={stamp} needForm={!known && loaded} form={form} setForm={setForm} />
+            <BonusTasks qr={qr} customer={customer} color={color} theme={theme} form={form} setForm={setForm} known={!!known} onOpen={openTask} onClaim={claimTask} busyTask={busyTask} taskMsg={taskMsg} opened={opened} />
           </div>
         )}
 

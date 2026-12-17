@@ -14,6 +14,8 @@ const SmartQRCustomerSchema = new mongoose.Schema(
     firstVisit: Date,
     lastVisit: Date,
     lastStampAt: Date,
+    // Bonus tasks: "approved" (stamp given), "pending" (waiting for staff), "rejected"
+    tasksDone: [{ _id: false, taskId: String, status: String, at: Date }],
   },
   { timestamps: true }
 );

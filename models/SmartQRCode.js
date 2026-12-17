@@ -9,6 +9,7 @@ const SmartQRCodeSchema = new mongoose.Schema({
   expiresAt: { type: Date, required: true },
   usedAt: { type: Date, default: null },
   usedBy: { type: mongoose.Schema.Types.ObjectId, ref: "SmartQRCustomer" },
+  cancelledAt: { type: Date, default: null }, // staff cancelled it before anyone used it
 });
 
 SmartQRCodeSchema.index({ qr: 1, code: 1, usedAt: 1 });

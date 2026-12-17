@@ -10,6 +10,7 @@ const view = (c, names) => ({
   expiresAt: c.expiresAt,
   usedAt: c.usedAt,
   usedBy: c.usedBy ? names[String(c.usedBy)] || "Customer" : null,
+  cancelledAt: c.cancelledAt || null,
 });
 
 // Staff: recent one-time codes and whether they were used.
@@ -48,6 +49,28 @@ export async function POST(req, { params }) {
     return json({ success: true, code: doc.code, expiresAt: doc.expiresAt, minutes: CODE_MINUTES }, 201);
   } catch (err) {
     console.error("SMARTQR NEW CODE:", err);
+    return fail("Server error", 500);
+  }
+}
+
+// Staff cancel a code that is still waiting: { code }
+export async function DELETE(req, { params }) {
+  const { slug } = await params;
+  try {
+    const { qr, error } = await loadOwned(slug);
+    if (error) return error;
+    const { code } = await req.json().catch(() => ({}));
+    if (typeof code !== "string" || !/^\d{4,8}$/.test(code)) return fail("Bad code");
+    const now = new Date();
+    const hit = await SmartQRCode.findOneAndUpdate(
+      { qr: qr._id, code, usedAt: null, cancelledAt: null, expiresAt: { $gt: now } },
+      { $set: { cancelledAt: now, expiresAt: now } },
+      { returnDocument: "after" }
+    );
+    if (!hit) return fail("That code was already used, cancelled or expired", 404);
+    return json({ success: true });
+  } catch (err) {
+    console.error("SMARTQR CANCEL CODE:", err);
     return fail("Server error", 500);
   }
 }

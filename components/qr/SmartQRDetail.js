@@ -38,12 +38,12 @@ export default function SmartQRDetail({ slug, toast }) {
 
   useEffect(() => { setUrl(`${window.location.origin}/s/${slug}`); load(); }, [load, slug]);
 
-  const act = async (id, action) => {
-    setBusyId(id + action);
-    const r = await fetch(`/api/smart-qr/${slug}/customers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) }).then((x) => x.json()).catch(() => ({}));
+  const act = async (id, action, taskId) => {
+    setBusyId(id + action + (taskId || ""));
+    const r = await fetch(`/api/smart-qr/${slug}/customers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action, taskId }) }).then((x) => x.json()).catch(() => ({}));
     setBusyId(null);
     if (!r.success) return toast(r.error || "Failed", "error");
-    toast(action === "redeem" ? "Reward marked as given. New card started." : action === "stamp" ? "Stamp added" : "Customer removed");
+    toast({ redeem: "Reward marked as given. New card started.", stamp: "Stamp added", approveTask: "Bonus approved. Stamp added.", rejectTask: "Bonus rejected" }[action] || "Customer removed");
     load();
   };
   const togglePause = async () => {
@@ -69,7 +69,7 @@ export default function SmartQRDetail({ slug, toast }) {
   const total = qr.stamp.total;
   const maxDay = Math.max(1, ...s.days.map((d) => d.scans));
   const list = dash.customers
-    .filter((c) => (filter === "all" ? true : filter === "reward" ? qr.stamp.enabled && c.stamps >= total : c.status === filter))
+    .filter((c) => (filter === "all" ? true : filter === "reward" ? qr.stamp.enabled && c.stamps >= total : filter === "bonus" ? c.pendingTasks?.length : c.status === filter))
     .filter((c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q.toLowerCase()));
   const clickRows = (qr.links || []).map((l) => ({ ...l, n: s.clicks?.[l.id] || 0 })).sort((a, b) => b.n - a.n);
   const maxClick = Math.max(1, ...clickRows.map((l) => l.n));
@@ -122,6 +122,12 @@ export default function SmartQRDetail({ slug, toast }) {
 
       {tab === "overview" && (
         <>
+          {s.pendingTasks > 0 && (
+            <button type="button" onClick={() => setFilter("bonus")} className="w-full flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-900 hover:bg-amber-100">
+              <Gift size={18} className="shrink-0" />
+              <span><b>{s.pendingTasks} bonus stamp{s.pendingTasks === 1 ? " is" : "s are"} waiting for you.</b> Check they really followed or reviewed, then approve. Click to see them.</span>
+            </button>
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               { label: "Scans today", value: s.today, icon: ScanLine, tint: "text-emerald-700 bg-emerald-50" },
@@ -184,7 +190,7 @@ export default function SmartQRDetail({ slug, toast }) {
                 <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" className="pl-9 py-2" />
               </div>
               <div className="flex gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold">
-                {[["all", "All"], ["reward", "Reward ready"]].map(([k, l]) => (
+                {[["all", "All"], ["reward", "Reward ready"], ...(s.pendingTasks ? [["bonus", `Bonus waiting (${s.pendingTasks})`]] : [])].map(([k, l]) => (
                   <button key={k} type="button" onClick={() => setFilter(k)} className={cx("px-3 py-1.5 rounded-lg", filter === k ? "bg-white shadow-sm text-slate-900" : "text-slate-500")}>{l}</button>
                 ))}
               </div>
@@ -206,6 +212,20 @@ export default function SmartQRDetail({ slug, toast }) {
                         <div className="text-xs text-slate-500">{c.visits} visit{c.visits === 1 ? "" : "s"} · {ago(c.lastVisit)}{c.phone ? ` · ${c.phone}` : ""}</div>
                       </div>
                     </div>
+                    {c.pendingTasks?.length > 0 && (
+                      <div className="flex flex-col gap-1.5 sm:max-w-xs">
+                        {c.pendingTasks.map((tid) => {
+                          const task = (qr.stamp.tasks || []).find((t) => t.id === tid);
+                          return (
+                            <div key={tid} className="flex items-center gap-1.5 rounded-xl bg-amber-50 border border-amber-200 px-2 py-1.5">
+                              <span className="text-[11px] font-semibold text-amber-900 flex-1 truncate">⏳ {task?.label || "Bonus task"}</span>
+                              <button type="button" onClick={() => act(c.id, "approveTask", tid)} className="text-[11px] font-bold px-2 py-1 rounded-lg bg-emerald-600 text-white">{busyId === c.id + "approveTask" + tid ? "…" : "Approve"}</button>
+                              <button type="button" onClick={() => act(c.id, "rejectTask", tid)} className="text-[11px] font-bold px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-600">Reject</button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     {qr.stamp.enabled && (
                       <div className="flex items-center gap-1" title={`${c.stamps}/${total} stamps`}>
                         {Array.from({ length: total }).map((_, i) => <span key={i} className={cx("w-2.5 h-2.5 rounded-full", i < c.stamps ? "bg-emerald-600" : "bg-slate-200")} />)}

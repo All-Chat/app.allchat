@@ -48,6 +48,17 @@ const SmartQRSchema = new mongoose.Schema(
         digits: { type: Number, default: 4 },
       },
       counterSecret: String,
+      // Bonus stamps for actions like "Follow us on Instagram". Each task gives one stamp, once per customer.
+      tasks: [
+        {
+          _id: false,
+          id: String,
+          linkId: String, // which link on the page the customer must open
+          label: String, // e.g. "Follow us on Instagram"
+          enabled: { type: Boolean, default: true },
+        },
+      ],
+      taskVerify: { type: String, default: "auto" }, // "auto" = stamp straight away, "staff" = staff approve first
     },
     design: { type: mongoose.Schema.Types.Mixed, default: {} },
     stats: {

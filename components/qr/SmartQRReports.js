@@ -30,6 +30,7 @@ function eventText(e) {
   if (e.type === "scan") return e.first ? "scanned for the first time" : "scanned the QR";
   if (e.type === "click") return `tapped “${e.link?.label || "a link"}”`;
   if (e.type === "stamp") {
+    if (e.check === "task") return `got a bonus stamp for “${e.link?.label || "a task"}”${e.by === "owner" ? " (approved by you)" : ""}`;
     if (e.by === "owner" || e.check === "owner") return "got a stamp (added by you)";
     const how = { location: "location", code: "counter code", otp: "one-time code" };
     const parts = (e.check || "").split("+").filter((x) => how[x]).map((x) => how[x]);

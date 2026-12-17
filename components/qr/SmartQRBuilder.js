@@ -34,6 +34,12 @@ const LINK_TYPES = {
   link: { label: "My link", ph: "https://..." },
 };
 
+const TASK_LABELS = {
+  instagram: "Follow us on Instagram", youtube: "Subscribe on YouTube", google: "Leave a Google review", facebook: "Like our Facebook page",
+  x: "Follow us on X", linkedin: "Follow us on LinkedIn", telegram: "Join our Telegram channel", whatsapp: "Join us on WhatsApp",
+  spotify: "Follow us on Spotify", tripadvisor: "Review us on Tripadvisor", threads: "Follow us on Threads", zomato: "Rate us on Zomato", swiggy: "Rate us on Swiggy",
+};
+
 const COLORS = ["#0f5e46", "#059669", "#1d4ed8", "#7c3aed", "#be185d", "#dc2626", "#ea580c", "#a16207", "#111827", "#14213d"];
 const STEPS = [
   { id: "brand", label: "Brand", icon: Store },
@@ -46,7 +52,7 @@ const blank = () => ({
   name: "", tagline: "", greeting: "", logo: "",
   theme: { color: "#0f5e46", page: "clean" },
   links: [],
-  stamp: { enabled: true, total: 5, reward: "A coffee on us", cooldownHours: 20, geo: { enabled: false, lat: null, lng: null, radius: 150 }, counter: { enabled: false, mode: "onetime", digits: 4 } },
+  stamp: { enabled: true, total: 5, reward: "A coffee on us", cooldownHours: 20, geo: { enabled: false, lat: null, lng: null, radius: 150 }, counter: { enabled: false, mode: "onetime", digits: 4 }, tasks: [], taskVerify: "auto" },
 });
 const uid = () => Math.random().toString(36).slice(2, 9);
 const normUrl = (u) => (!u ? "" : /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : "https://" + u);
@@ -72,7 +78,7 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
       .then((r) => {
         if (!r.owner) { setMissing(true); return; }
         const d = r.data;
-        setForm({ name: d.name, tagline: d.tagline, greeting: d.greeting, logo: d.logo, theme: { color: "#0f5e46", page: "clean", ...d.theme }, links: d.links, stamp: { ...blank().stamp, ...d.stamp, geo: { ...blank().stamp.geo, ...(d.stamp.geo || {}) }, counter: { enabled: !!d.stamp.counter?.enabled, mode: d.stamp.counter?.mode || "rotating", digits: d.stamp.counter?.digits || 4 } } });
+        setForm({ name: d.name, tagline: d.tagline, greeting: d.greeting, logo: d.logo, theme: { color: "#0f5e46", page: "clean", ...d.theme }, links: d.links, stamp: { ...blank().stamp, ...d.stamp, geo: { ...blank().stamp.geo, ...(d.stamp.geo || {}) }, counter: { enabled: !!d.stamp.counter?.enabled, mode: d.stamp.counter?.mode || "rotating", digits: d.stamp.counter?.digits || 4 }, tasks: d.stamp.tasks || [], taskVerify: d.stamp.taskVerify || "auto" } });
         if (d.design && Object.keys(d.design).length) {
           setDesign((x) => ({ ...x, ...d.design, gradient: { ...DEFAULT_DESIGN.gradient, ...(d.design.gradient || {}) } }));
           if (typeof d.design.useLogo === "boolean") setQrLogoOn(d.design.useLogo);
@@ -91,6 +97,15 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
   const setTheme = (patch) => setForm((f) => ({ ...f, theme: { ...f.theme, ...patch } }));
   const setStamp = (patch) => setForm((f) => ({ ...f, stamp: { ...f.stamp, ...patch } }));
   const setCounter = (patch) => setForm((f) => ({ ...f, stamp: { ...f.stamp, counter: { ...f.stamp.counter, ...patch } } }));
+  const toggleTask = (l, on) => setForm((f) => {
+    const tasks = f.stamp.tasks || [];
+    const has = tasks.find((t) => t.linkId === l.id);
+    const next = has
+      ? tasks.map((t) => (t.linkId === l.id ? { ...t, enabled: on } : t))
+      : [...tasks, { id: uid(), linkId: l.id, label: TASK_LABELS[l.type] || `Visit: ${l.label}`, enabled: on }];
+    return { ...f, stamp: { ...f.stamp, tasks: next } };
+  });
+  const setTaskLabel = (linkId, label) => setForm((f) => ({ ...f, stamp: { ...f.stamp, tasks: f.stamp.tasks.map((t) => (t.linkId === linkId ? { ...t, label } : t)) } }));
   const setGeo = (patch) => setForm((f) => ({ ...f, stamp: { ...f.stamp, geo: { ...f.stamp.geo, ...patch } } }));
   const [locating, setLocating] = useState(false);
   const useMyLocation = () => {
@@ -163,7 +178,7 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
     }
   };
 
-  const previewQR = { ...form, slug: saved || "preview", links: form.links.filter((l) => l.enabled && (l.url || l.raw)), stamp: { ...form.stamp, needsLocation: form.stamp.geo.enabled, needsCode: form.stamp.counter.enabled }, active: true };
+  const previewQR = { ...form, slug: saved || "preview", links: form.links.filter((l) => l.enabled && (l.url || l.raw)), stamp: { ...form.stamp, needsLocation: form.stamp.geo.enabled, needsCode: form.stamp.counter.enabled, tasks: (form.stamp.tasks || []).filter((t) => t.enabled && form.links.some((l) => l.id === t.linkId && l.enabled)) }, active: true };
 
   if (loading) return <div className="flex items-center justify-center py-32 text-slate-500"><Loader2 className="animate-spin mr-2" /> Loading your Smart QR…</div>;
   if (missing) return <Card><p className="font-semibold text-slate-700">This Smart QR was not found, or it belongs to another account.</p><Link href="/smart-qr" className="text-emerald-700 font-bold text-sm">Back to Smart QR List</Link></Card>;
@@ -325,6 +340,48 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
                     )}
                   </div>
 
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+                  <div>
+                    <h4 className="flex items-center gap-2 font-bold text-slate-900"><Gift size={16} className="text-emerald-600" /> Bonus stamps for following you</h4>
+                    <p className="text-xs text-slate-500 mt-1">Give one extra stamp when a customer follows you on Instagram, subscribes on YouTube, leaves a review and so on. Each bonus works <b>once per customer</b>. Tick the buttons that should give a bonus.</p>
+                  </div>
+                  {form.links.filter((l) => l.enabled && (l.url || l.raw)).length === 0 ? (
+                    <p className="text-sm text-slate-400">Add links in step 2 first (for example Instagram or YouTube).</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {form.links.filter((l) => l.enabled && (l.url || l.raw)).map((l) => {
+                        const t = (form.stamp.tasks || []).find((x) => x.linkId === l.id);
+                        const on = !!t?.enabled;
+                        return (
+                          <div key={l.id} className={cx("flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border bg-white p-3", on ? "border-emerald-300" : "border-slate-200")}>
+                            <label className="flex items-center gap-2.5 sm:w-56 shrink-0 cursor-pointer">
+                              <input type="checkbox" checked={on} onChange={(e) => toggleTask(l, e.target.checked)} className="w-4 h-4 accent-emerald-600" />
+                              <BrandIcon type={l.type} size={18} />
+                              <span className="text-sm font-semibold text-slate-700 truncate">{l.label}</span>
+                            </label>
+                            {on && <Input value={t.label} maxLength={60} onChange={(e) => setTaskLabel(l.id, e.target.value)} placeholder="What should they do?" className="py-2" />}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-600 mb-2">When do they get the bonus stamp?</span>
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {[
+                        ["auto", "Straight away", "After they open your page and come back. Easy, but we trust them."],
+                        ["staff", "After staff approve", "It shows as “waiting” in your dashboard. Check they really followed, then press Approve."],
+                      ].map(([m, t, d]) => (
+                        <button key={m} type="button" onClick={() => setStamp({ taskVerify: m })} className={cx("text-left rounded-xl border-2 p-3 transition bg-white", form.stamp.taskVerify === m ? "border-emerald-600 bg-emerald-50/60" : "border-slate-200 hover:border-slate-300")}>
+                          <div className="text-sm font-bold text-slate-900">{t}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{d}</div>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-2">Instagram, YouTube and Google don&apos;t tell any website who followed. So we check the customer opened your page first, and allow each bonus only once.</p>
+                  </div>
                 </div>
               </div>
             )}

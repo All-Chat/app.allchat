@@ -2,7 +2,7 @@ import SmartQRCustomer from "@/models/SmartQRCustomer";
 import SmartQRCode from "@/models/SmartQRCode";
 import { loadQR, json, fail, validVisitor, logEvent, deviceOf, distanceMeters, counterCodeOk } from "@/lib/smartqr";
 
-const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed });
+const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })) });
 const need = (error, what) => json({ success: false, error, need: what }, 403);
 const far = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 
@@ -55,7 +55,7 @@ export async function POST(req, { params }) {
       if (qr.stamp.counter.mode === "onetime") {
         // Each code works once. Mark it used in the same step so two phones can't share it.
         const hit = await SmartQRCode.findOneAndUpdate(
-          { qr: qr._id, code, usedAt: null, expiresAt: { $gt: new Date() } },
+          { qr: qr._id, code, usedAt: null, cancelledAt: null, expiresAt: { $gt: new Date() } },
           { $set: { usedAt: new Date(), usedBy: c._id } },
           { returnDocument: "after" }
         );
