@@ -29,6 +29,13 @@ const SmartQRSchema = new mongoose.Schema(
       page: { type: String, default: "clean" },
     },
     links: { type: [LinkSchema], default: [] },
+    // Which parts of the customer page are shown
+    sections: {
+      header: { type: Boolean, default: true }, // logo, name, welcome
+      stamp: { type: Boolean, default: true }, // stamp card
+      bonus: { type: Boolean, default: true }, // bonus stamps
+      links: { type: Boolean, default: true }, // link buttons
+    },
     stamp: {
       enabled: { type: Boolean, default: true },
       total: { type: Number, default: 5 },
@@ -59,6 +66,37 @@ const SmartQRSchema = new mongoose.Schema(
         },
       ],
       taskVerify: { type: String, default: "auto" }, // "auto" = stamp straight away, "staff" = staff approve first
+      // After the reward is given: true = start a new card, false = finished (one card per customer)
+      restart: { type: Boolean, default: true },
+      // Message shown when the card is full / a gift is won
+      winMessage: { type: String, default: "Show this screen at the counter to collect your gift." },
+      // Details asked from the customer the first time
+      form: {
+        name: { type: String, default: "required" }, // required | optional | hidden
+        phone: { type: String, default: "optional" },
+        custom: [
+          {
+            _id: false,
+            id: String,
+            label: String,
+            type: { type: String, default: "text" }, // text | number | email | date | select
+            options: [String], // for select
+            required: { type: Boolean, default: false },
+          },
+        ],
+      },
+      // Gift wheel: when the card is full the customer spins and wins one gift.
+      // canWin/weight are secret (never sent to customers): a gift can show on the wheel but never be picked.
+      gifts: [
+        {
+          _id: false,
+          id: String,
+          name: String,
+          image: String, // small data URL
+          canWin: { type: Boolean, default: true },
+          weight: { type: Number, default: 10 }, // relative chance
+        },
+      ],
     },
     design: { type: mongoose.Schema.Types.Mixed, default: {} },
     stats: {

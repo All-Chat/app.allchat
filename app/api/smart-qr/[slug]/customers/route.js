@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import SmartQRCustomer from "@/models/SmartQRCustomer";
 import SmartQREvent from "@/models/SmartQREvent";
-import { loadOwned, json, fail, customerStatus, logEvent } from "@/lib/smartqr";
+import { loadOwned, json, fail, customerStatus, logEvent, cardFinished } from "@/lib/smartqr";
 
 // Owner: customers + summary numbers.
 export async function GET(req, { params }) {
@@ -16,6 +16,9 @@ export async function GET(req, { params }) {
       totalStamps: c.totalStamps || 0, rewardsRedeemed: c.rewardsRedeemed || 0, firstVisit: c.firstVisit, lastVisit: c.lastVisit,
       status: customerStatus(c, now),
       pendingTasks: (c.tasksDone || []).filter((t) => t.status === "pending").map((t) => t.taskId),
+      extra: c.extra || {},
+      noNewCard: !!c.noNewCard,
+      prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name, at: c.prize.at } : null,
     }));
     const stats = qr.toObject({ flattenMaps: true }).stats || {};
     const daily = stats.daily || {};
@@ -44,19 +47,25 @@ export async function GET(req, { params }) {
   }
 }
 
-// Owner actions on one customer: { id, action: "redeem" | "stamp" | "delete" | "approveTask" | "rejectTask", taskId? }
+// Owner actions on one customer:
+// { id, action: "redeem" | "stamp" | "delete" | "approveTask" | "rejectTask" | "stopNewCard" | "allowNewCard", taskId?, newCard? }
 export async function POST(req, { params }) {
   const { slug } = await params;
   try {
     const { qr, error } = await loadOwned(slug);
     if (error) return error;
-    const { id, action, taskId } = await req.json().catch(() => ({}));
+    const { id, action, taskId, newCard } = await req.json().catch(() => ({}));
     if (!mongoose.isValidObjectId(id)) return fail("Bad customer id");
     const c = await SmartQRCustomer.findOne({ _id: id, qr: qr._id });
     if (!c) return fail("Customer not found", 404);
     if (action === "delete") {
       await c.deleteOne();
       await SmartQREvent.deleteMany({ qr: qr._id, customer: c._id });
+      return json({ success: true });
+    }
+    if (action === "stopNewCard" || action === "allowNewCard") {
+      c.noNewCard = action === "stopNewCard";
+      await c.save();
       return json({ success: true });
     }
     if (action === "approveTask" || action === "rejectTask") {
@@ -76,17 +85,22 @@ export async function POST(req, { params }) {
       await logEvent({ qr: qr._id, customer: c._id, type: "stamp", linkId: task?.linkId, by: "owner", check: "task" });
       return json({ success: true });
     }
+    let prizeName;
     if (action === "redeem") {
+      prizeName = c.prize?.name;
       c.stamps = 0;
       c.rewardsRedeemed += 1;
+      c.prize = undefined;
+      if (newCard === false) c.noNewCard = true; // "Give & finish" for this customer
     } else if (action === "stamp") {
+      if (cardFinished(qr.stamp, c)) return fail("This customer already finished their card (one card per customer)");
       if (c.stamps >= (qr.stamp?.total || 5)) return fail("Card is already full");
       c.stamps += 1;
       c.totalStamps += 1;
       c.lastStampAt = new Date();
     } else return fail("Unknown action");
     await c.save();
-    await logEvent({ qr: qr._id, customer: c._id, type: action === "redeem" ? "reward" : "stamp", by: "owner", check: "owner" });
+    await logEvent({ qr: qr._id, customer: c._id, type: action === "redeem" ? "reward" : "stamp", by: "owner", check: "owner", prize: prizeName });
     return json({ success: true });
   } catch (err) {
     console.error("SMARTQR CUSTOMER ACTION:", err);

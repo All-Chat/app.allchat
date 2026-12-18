@@ -7,7 +7,8 @@ import { renderQR, qrDataURL, scanWarnings } from "@/lib/qr/engine";
 import { createSvgCanvas } from "./svgCanvas";
 import { cx, Segmented, downloadDataURL, downloadText } from "./ui";
 
-const SIZES = { s: { cell: 10, label: "Small" }, m: { cell: 20, label: "Medium" }, l: { cell: 40, label: "Large" } };
+// px ≈ cell × 37 for a typical link: ~1000, ~2000, ~4000 px
+const SIZES = { s: { cell: 27, label: "1000 px" }, m: { cell: 54, label: "2000 px" }, l: { cell: 108, label: "4000 px" } };
 
 export function exportQR(data, design, logo, format, cell = 20, name = "qrcode") {
   const opts = { ...design, logoImg: logo?.img, cell };

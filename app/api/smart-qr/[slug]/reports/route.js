@@ -28,12 +28,12 @@ export async function GET(req, { params }) {
       return json({
         success: true,
         customer: {
-          id: String(c._id), name: c.name || guest(c._id), phone: c.phone || "", visits: c.visits, stamps: c.stamps,
+          id: String(c._id), name: c.name || guest(c._id), phone: c.phone || "", extra: c.extra || {}, visits: c.visits, stamps: c.stamps,
           totalStamps: c.totalStamps, rewardsRedeemed: c.rewardsRedeemed, firstVisit: c.firstVisit, lastVisit: c.lastVisit,
           status: customerStatus(c),
         },
         taps: Object.entries(taps).map(([id, n]) => ({ id, n, ...linkOf(id) })).sort((a, b) => b.n - a.n),
-        events: ev.map((e) => ({ type: e.type, at: e.at, device: e.device, by: e.by, first: e.firstVisit, check: e.check, distance: e.distance, link: e.linkId ? linkOf(e.linkId) : null })),
+        events: ev.map((e) => ({ type: e.type, at: e.at, device: e.device, by: e.by, first: e.firstVisit, check: e.check, distance: e.distance, prize: e.prize, link: e.linkId ? linkOf(e.linkId) : null })),
       });
     }
 
@@ -53,6 +53,7 @@ export async function GET(req, { params }) {
     const devices = {};
     const perLink = {};
     const scanners = new Set();
+    const giftsWon = {};
     let scans = 0, taps = 0, stamps = 0, rewards = 0, newPeople = 0, unchecked = 0;
 
     for (const e of events) {
@@ -77,6 +78,7 @@ export async function GET(req, { params }) {
         w.count++;
       } else if (e.type === "stamp") { stamps++; if (e.check === "none") unchecked++; }
       else if (e.type === "reward") rewards++;
+      else if (e.type === "spin" && e.prize) giftsWon[e.prize] = (giftsWon[e.prize] || 0) + 1;
     }
 
     const links = (qr.links || [])
@@ -97,9 +99,10 @@ export async function GET(req, { params }) {
       hours,
       weekdays,
       devices,
+      giftsWon: Object.entries(giftsWon).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n),
       links,
       activity: events.slice(0, 300).map((e) => ({
-        type: e.type, at: e.at, device: e.device, by: e.by, first: e.firstVisit, check: e.check, distance: e.distance,
+        type: e.type, at: e.at, device: e.device, by: e.by, first: e.firstVisit, check: e.check, distance: e.distance, prize: e.prize,
         customer: e.customer ? String(e.customer) : null,
         name: nameOf(e.customer ? String(e.customer) : ""),
         link: e.linkId ? linkOf(e.linkId) : null,

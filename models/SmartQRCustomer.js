@@ -7,6 +7,9 @@ const SmartQRCustomerSchema = new mongoose.Schema(
     visitorId: { type: String, required: true },
     name: String,
     phone: String,
+    extra: { type: Map, of: String, default: {} }, // answers to the shop's own questions
+    detailsAt: Date, // when they filled in their details
+    noNewCard: { type: Boolean, default: false }, // shop chose: no new stamp card for this person after their reward
     visits: { type: Number, default: 0 },
     stamps: { type: Number, default: 0 },
     totalStamps: { type: Number, default: 0 },
@@ -16,6 +19,8 @@ const SmartQRCustomerSchema = new mongoose.Schema(
     lastStampAt: Date,
     // Bonus tasks: "approved" (stamp given), "pending" (waiting for staff), "rejected"
     tasksDone: [{ _id: false, taskId: String, status: String, at: Date }],
+    // Gift won on the wheel for the current full card (cleared when the shop gives it)
+    prize: { giftId: String, name: String, at: Date },
   },
   { timestamps: true }
 );

@@ -1,8 +1,8 @@
 import SmartQRCustomer from "@/models/SmartQRCustomer";
 import SmartQRCode from "@/models/SmartQRCode";
-import { loadQR, json, fail, validVisitor, logEvent, deviceOf, distanceMeters, counterCodeOk } from "@/lib/smartqr";
+import { loadQR, json, fail, validVisitor, applyDetails, cardFinished, logEvent, deviceOf, distanceMeters, counterCodeOk } from "@/lib/smartqr";
 
-const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })) });
+const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), noNewCard: !!c.noNewCard, prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null });
 const need = (error, what) => json({ success: false, error, need: what }, 403);
 const far = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 
@@ -18,15 +18,13 @@ export async function POST(req, { params }) {
     const c = await SmartQRCustomer.findOne({ qr: qr._id, visitorId: body.visitorId });
     if (!c) return fail("Please reload the page and try again");
 
-    // 1. Name (first time) — saved even if a later check fails
-    const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
-    const phone = typeof body.phone === "string" ? body.phone.replace(/[^\d+]/g, "").slice(0, 16) : "";
-    if (!c.name && !name) return fail("Please enter your name");
-    if (name) c.name = name;
-    if (phone) c.phone = phone;
+    // 1. Customer details (first time) — saved even if a later check fails
+    const missing = applyDetails(qr.stamp, c, body);
+    if (missing) return json({ success: false, error: missing, need: "details" }, 400);
     await c.save();
 
-    // 2. Card full / wait time
+    // 2. Card finished / full / wait time
+    if (cardFinished(qr.stamp, c)) return fail("You've completed your stamp card. Thank you for being a regular! 💚");
     if (c.stamps >= qr.stamp.total) return fail("Your card is full. Show it at the counter to get your reward!");
     const hoursSince = c.lastStampAt ? (Date.now() - new Date(c.lastStampAt)) / 3600000 : Infinity;
     if (hoursSince < qr.stamp.cooldownHours) {

@@ -4,7 +4,8 @@ import mongoose from "mongoose";
 const SmartQREventSchema = new mongoose.Schema({
   qr: { type: mongoose.Schema.Types.ObjectId, ref: "SmartQR", required: true },
   customer: { type: mongoose.Schema.Types.ObjectId, ref: "SmartQRCustomer" },
-  type: { type: String, enum: ["scan", "click", "stamp", "reward"], required: true },
+  type: { type: String, enum: ["scan", "click", "stamp", "reward", "spin"], required: true },
+  prize: String, // gift name for "spin" and "reward"
   linkId: String,
   device: String,
   firstVisit: Boolean,
