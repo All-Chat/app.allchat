@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import SmartQRCustomer from "@/models/SmartQRCustomer";
 import SmartQREvent from "@/models/SmartQREvent";
-import { loadOwned, json, fail, customerStatus, logEvent } from "@/lib/smartqr";
+import { loadOwned, json, fail, customerStatus, logEvent, cardFinished } from "@/lib/smartqr";
 
 // Owner: customers + summary numbers.
 export async function GET(req, { params }) {
@@ -16,6 +16,8 @@ export async function GET(req, { params }) {
       totalStamps: c.totalStamps || 0, rewardsRedeemed: c.rewardsRedeemed || 0, firstVisit: c.firstVisit, lastVisit: c.lastVisit,
       status: customerStatus(c, now),
       pendingTasks: (c.tasksDone || []).filter((t) => t.status === "pending").map((t) => t.taskId),
+      extra: c.extra || {},
+      prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name, at: c.prize.at } : null,
     }));
     const stats = qr.toObject({ flattenMaps: true }).stats || {};
     const daily = stats.daily || {};
@@ -76,17 +78,21 @@ export async function POST(req, { params }) {
       await logEvent({ qr: qr._id, customer: c._id, type: "stamp", linkId: task?.linkId, by: "owner", check: "task" });
       return json({ success: true });
     }
+    let prizeName;
     if (action === "redeem") {
+      prizeName = c.prize?.name;
       c.stamps = 0;
       c.rewardsRedeemed += 1;
+      c.prize = undefined;
     } else if (action === "stamp") {
+      if (cardFinished(qr.stamp, c)) return fail("This customer already finished their card (one card per customer)");
       if (c.stamps >= (qr.stamp?.total || 5)) return fail("Card is already full");
       c.stamps += 1;
       c.totalStamps += 1;
       c.lastStampAt = new Date();
     } else return fail("Unknown action");
     await c.save();
-    await logEvent({ qr: qr._id, customer: c._id, type: action === "redeem" ? "reward" : "stamp", by: "owner", check: "owner" });
+    await logEvent({ qr: qr._id, customer: c._id, type: action === "redeem" ? "reward" : "stamp", by: "owner", check: "owner", prize: prizeName });
     return json({ success: true });
   } catch (err) {
     console.error("SMARTQR CUSTOMER ACTION:", err);

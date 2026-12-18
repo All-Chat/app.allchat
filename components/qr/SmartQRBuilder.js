@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Store, Link2, Gift, QrCode, Plus, Trash2, ArrowUp, ArrowDown, Upload, Loader2, Check, Copy, ExternalLink, Printer, Download, Eye, EyeOff, BarChart3, MapPin, MonitorSmartphone, ShieldCheck, LocateFixed } from "lucide-react";
+import { Store, Link2, Gift, QrCode, Plus, Trash2, ArrowUp, ArrowDown, Upload, Loader2, Check, Copy, ExternalLink, Printer, Download, Eye, EyeOff, BarChart3, MapPin, MonitorSmartphone, ShieldCheck, LocateFixed, Sparkles, Users } from "lucide-react";
 import { BRAND_ICONS } from "@/lib/qr/brandIcons";
 import { DEFAULT_DESIGN, qrDataURL } from "@/lib/qr/engine";
 import { Card, Field, Input, Button, Toggle, Slider, Segmented, BrandIcon, cx, shrinkImage, loadImage, downloadDataURL, downloadText } from "./ui";
@@ -11,6 +11,7 @@ import DesignPanel from "./DesignPanel";
 import QRPreview from "./QRPreview";
 import SmartPage, { PAGE_THEMES } from "./SmartPage";
 import { POSTERS, posterPNG, printPoster } from "./posters";
+import { SpinModal } from "./GiftWheel";
 
 const LINK_TYPES = {
   instagram: { label: "Follow on Instagram", ph: "@yourhandle or Instagram link", make: (v) => (/^https?:/.test(v) ? v : `https://instagram.com/${v.replace(/^@/, "")}`), sub: (v) => (/^https?:/.test(v) ? "" : "@" + v.replace(/^@/, "")) },
@@ -50,9 +51,10 @@ const STEPS = [
 
 const blank = () => ({
   name: "", tagline: "", greeting: "", logo: "",
+  sections: { header: true, stamp: true, bonus: true, links: true },
   theme: { color: "#0f5e46", page: "clean" },
   links: [],
-  stamp: { enabled: true, total: 5, reward: "A coffee on us", cooldownHours: 20, geo: { enabled: false, lat: null, lng: null, radius: 150 }, counter: { enabled: false, mode: "onetime", digits: 4 }, tasks: [], taskVerify: "auto" },
+  stamp: { enabled: true, total: 5, reward: "A coffee on us", cooldownHours: 20, geo: { enabled: false, lat: null, lng: null, radius: 150 }, counter: { enabled: false, mode: "onetime", digits: 4 }, tasks: [], taskVerify: "auto", gifts: [], restart: true, winMessage: "Show this screen at the counter to collect your gift.", form: { name: "required", phone: "optional", custom: [] } },
 });
 const uid = () => Math.random().toString(36).slice(2, 9);
 const normUrl = (u) => (!u ? "" : /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : "https://" + u);
@@ -78,7 +80,7 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
       .then((r) => {
         if (!r.owner) { setMissing(true); return; }
         const d = r.data;
-        setForm({ name: d.name, tagline: d.tagline, greeting: d.greeting, logo: d.logo, theme: { color: "#0f5e46", page: "clean", ...d.theme }, links: d.links, stamp: { ...blank().stamp, ...d.stamp, geo: { ...blank().stamp.geo, ...(d.stamp.geo || {}) }, counter: { enabled: !!d.stamp.counter?.enabled, mode: d.stamp.counter?.mode || "rotating", digits: d.stamp.counter?.digits || 4 }, tasks: d.stamp.tasks || [], taskVerify: d.stamp.taskVerify || "auto" } });
+        setForm({ name: d.name, tagline: d.tagline, greeting: d.greeting, logo: d.logo, sections: { ...blank().sections, ...(d.sections || {}) }, theme: { color: "#0f5e46", page: "clean", ...d.theme }, links: d.links, stamp: { ...blank().stamp, ...d.stamp, geo: { ...blank().stamp.geo, ...(d.stamp.geo || {}) }, counter: { enabled: !!d.stamp.counter?.enabled, mode: d.stamp.counter?.mode || "rotating", digits: d.stamp.counter?.digits || 4 }, tasks: d.stamp.tasks || [], taskVerify: d.stamp.taskVerify || "auto", gifts: d.stamp.gifts || [], winMessage: d.stamp.winMessage || blank().stamp.winMessage, restart: d.stamp.restart !== false, form: { ...blank().stamp.form, ...(d.stamp.form || {}) } } });
         if (d.design && Object.keys(d.design).length) {
           setDesign((x) => ({ ...x, ...d.design, gradient: { ...DEFAULT_DESIGN.gradient, ...(d.design.gradient || {}) } }));
           if (typeof d.design.useLogo === "boolean") setQrLogoOn(d.design.useLogo);
@@ -102,7 +104,7 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
     const has = tasks.find((t) => t.linkId === l.id);
     const next = has
       ? tasks.map((t) => (t.linkId === l.id ? { ...t, enabled: on } : t))
-      : [...tasks, { id: uid(), linkId: l.id, label: TASK_LABELS[l.type] || `Visit: ${l.label}`, enabled: on }];
+      : [...tasks, { id: uid(), linkId: l.id, label: TASK_LABELS[l.type] || l.label || "Visit our page", enabled: on }];
     return { ...f, stamp: { ...f.stamp, tasks: next } };
   });
   const setTaskLabel = (linkId, label) => setForm((f) => ({ ...f, stamp: { ...f.stamp, tasks: f.stamp.tasks.map((t) => (t.linkId === linkId ? { ...t, label } : t)) } }));
@@ -229,6 +231,7 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
             <Field label="Welcome line (optional)" hint="Leave empty for an automatic “Good morning, welcome to”" className="mt-5">
               <Input value={form.greeting} maxLength={80} onChange={(e) => set({ greeting: e.target.value })} placeholder="Good to see you at" />
             </Field>
+            <SectionSwitches sections={form.sections} setSections={(p) => set({ sections: { ...form.sections, ...p } })} />
             <div className="flex justify-end mt-5"><Button onClick={() => setStep("links")}>Next: add links →</Button></div>
           </Card>
         )}
@@ -287,6 +290,30 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
                     <button key={r} type="button" onClick={() => setStamp({ reward: r })} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600">{r}</button>
                   ))}
                 </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-600 mb-2">After the reward is given</span>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    {[
+                      [true, "Start a new stamp card", "The customer can collect stamps again and win again. Best for regulars."],
+                      [false, "Finish: one card per customer", "After the reward, the card is complete. No more stamps or bonuses for that person."],
+                    ].map(([v, t, d]) => (
+                      <button key={String(v)} type="button" onClick={() => setStamp({ restart: v })} className={cx("text-left rounded-xl border-2 p-3 transition", form.stamp.restart === v ? "border-emerald-600 bg-emerald-50/60" : "border-slate-200 hover:border-slate-300")}>
+                        <div className="text-sm font-bold text-slate-900">{t}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{d}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <Field label="Message when the card is full / a gift is won" hint="Customers see this on their phone. Tell them what to do next.">
+                  <Input value={form.stamp.winMessage} maxLength={160} onChange={(e) => setStamp({ winMessage: e.target.value })} placeholder="Show this screen at the counter to collect your gift." />
+                </Field>
+                <div className="flex flex-wrap gap-1.5 -mt-3">
+                  {["Show this screen at the counter to collect your gift.", "Show this to our staff on your next visit 🎁", "Valid for 30 days. Show this screen at the counter."].map((m) => (
+                    <button key={m} type="button" onClick={() => setStamp({ winMessage: m })} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 text-left">{m}</button>
+                  ))}
+                </div>
+                <DetailsEditor form={form.stamp.form} setForm={(f) => setStamp({ form: { ...form.stamp.form, ...f } })} />
+                <GiftEditor winMessage={form.stamp.winMessage} gifts={form.stamp.gifts || []} setGifts={(gifts) => setStamp({ gifts })} color={form.theme.color} name={form.name} toast={toast} />
                 <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
                   <div>
                     <h4 className="flex items-center gap-2 font-bold text-slate-900"><ShieldCheck size={16} className="text-emerald-600" /> Make sure they are really at your shop</h4>
@@ -434,6 +461,176 @@ export default function SmartQRBuilder({ slug: editSlug, toast }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+const FIELD_TYPE_LABELS = { text: "Text", number: "Number", email: "Email", date: "Date", select: "Choose from list" };
+const MODE_OPTS = [{ value: "required", label: "Must fill" }, { value: "optional", label: "Optional" }, { value: "hidden", label: "Don't ask" }];
+
+/** Which details customers fill in the first time: name, phone and your own questions. */
+function DetailsEditor({ form, setForm }) {
+  const custom = form.custom || [];
+  const setQ = (id, patch) => setForm({ custom: custom.map((q) => (q.id === id ? { ...q, ...patch } : q)) });
+  const add = (label = "", type = "text", options = []) => custom.length < 8 && setForm({ custom: [...custom, { id: uid(), label, type, options, required: false }] });
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+      <div>
+        <h4 className="flex items-center gap-2 font-bold text-slate-900"><Users size={16} className="text-emerald-600" /> Customer details to ask</h4>
+        <p className="text-xs text-slate-500 mt-1">Asked once, the first time a customer collects a stamp. Answers show in the customer&apos;s details and in the Excel (CSV) download.</p>
+      </div>
+      {[["name", "Name"], ["phone", "Phone / WhatsApp number"]].map(([k, l]) => (
+        <div key={k} className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white rounded-xl border border-slate-200 p-3">
+          <span className="text-sm font-semibold text-slate-700 sm:w-56">{l}</span>
+          <div className="flex-1"><Segmented size="sm" value={form[k]} onChange={(v) => setForm({ [k]: v })} options={MODE_OPTS} /></div>
+        </div>
+      ))}
+      {form.name === "hidden" && <p className="text-[11px] text-amber-700 -mt-2">Without names, customers show as “Guest #1234” in your dashboard.</p>}
+
+      {custom.map((q) => (
+        <div key={q.id} className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input value={q.label} maxLength={60} onChange={(e) => setQ(q.id, { label: e.target.value })} placeholder="Question e.g. Date of birth" className="py-2 flex-1" />
+            <select value={q.type} onChange={(e) => setQ(q.id, { type: e.target.value })} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm sm:w-44">
+              {Object.entries(FIELD_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <button type="button" onClick={() => setForm({ custom: custom.filter((x) => x.id !== q.id) })} className="p-2 rounded-lg hover:bg-red-50 text-red-500 self-start" title="Delete question"><Trash2 size={15} /></button>
+          </div>
+          {q.type === "select" && (
+            <Input value={(q.options || []).join(", ")} onChange={(e) => setQ(q.id, { options: e.target.value.split(",").map((x) => x.trimStart()) })} onBlur={(e) => setQ(q.id, { options: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} placeholder="Choices, separated by commas: Male, Female, Other" className="py-2" />
+          )}
+          <Segmented size="sm" value={q.required ? "required" : "optional"} onChange={(v) => setQ(q.id, { required: v === "required" })} options={MODE_OPTS.slice(0, 2)} />
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="soft" onClick={() => add()} disabled={custom.length >= 8} className="py-2"><Plus size={15} /> Add a question</Button>
+        {[["Email", "email"], ["Date of birth", "date"], ["Area / city", "text"], ["How did you hear about us?", "select", ["Instagram", "Google", "A friend", "Walking by", "Other"]]]
+          .filter(([l]) => !custom.some((q) => q.label === l))
+          .map(([l, t, o]) => (
+            <button key={l} type="button" onClick={() => add(l, t, o || [])} disabled={custom.length >= 8} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-emerald-400 text-slate-600 disabled:opacity-40">+ {l}</button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+const GIFT_IDEAS = ["Free coffee", "Free dessert", "10% off", "₹50 off", "Free drink", "Mystery gift", "Free cookie", "Try again 😅"];
+
+/** Gift wheel editor: name, picture, can-be-won switch and chance for each gift. */
+function GiftEditor({ gifts, setGifts, color, name, toast, winMessage }) {
+  const [tryOpen, setTryOpen] = useState(false);
+  const update = (id, patch) => setGifts(gifts.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  const add = (label) => {
+    if (gifts.length >= 8) return toast("Up to 8 gifts", "error");
+    setGifts([...gifts, { id: uid(), name: label || `Gift ${gifts.length + 1}`, image: "", canWin: true, weight: 10 }]);
+  };
+  const onImage = async (id, e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try { update(id, { image: await shrinkImage(f, 220) }); } catch { toast("Could not read that image", "error"); }
+    e.target.value = "";
+  };
+  const pool = gifts.filter((g) => g.canWin !== false);
+  const total = pool.reduce((a, g) => a + (g.weight || 10), 0);
+  const pct = (g) => (g.canWin === false || !total ? 0 : Math.round(((g.weight || 10) / total) * 100));
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-amber-50/60 to-white p-4 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 className="flex items-center gap-2 font-bold text-slate-900"><Gift size={16} className="text-amber-600" /> Gift wheel (optional)</h4>
+          <p className="text-xs text-slate-500 mt-1 max-w-xl">Add gifts with a picture. When a customer fills the card they spin a wheel and win one, with confetti 🎉. <b>Customers only see the names and pictures.</b> Whether a gift can really be won, and its chance, stay secret.</p>
+        </div>
+        {gifts.length > 0 && <Button variant="dark" onClick={() => setTryOpen(true)} className="py-2">🎡 Try the wheel</Button>}
+      </div>
+
+      <div className="space-y-2.5">
+        {gifts.map((g) => (
+          <div key={g.id} className={cx("rounded-xl border bg-white p-3", g.canWin === false ? "border-slate-200" : "border-amber-300")}>
+            <div className="flex items-center gap-3">
+              <label className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden shrink-0 hover:bg-slate-50" title="Upload picture">
+                {g.image ? <img src={g.image} alt="" className="w-full h-full object-cover" /> : <span className="text-center text-[10px] font-semibold text-slate-400 leading-tight"><Upload size={14} className="mx-auto mb-0.5" />Picture</span>}
+                <input type="file" accept="image/*" onChange={(e) => onImage(g.id, e)} className="hidden" />
+              </label>
+              <div className="flex-1 min-w-0 space-y-2">
+                <Input value={g.name} maxLength={40} onChange={(e) => update(g.id, { name: e.target.value })} placeholder="Gift name e.g. Free coffee" className="py-2" />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Toggle checked={g.canWin !== false} onChange={(v) => update(g.id, { canWin: v })} label={<span className="text-xs">{g.canWin !== false ? "Can be won" : "Only for show (never won)"}</span>} />
+                  {g.image && <button type="button" onClick={() => update(g.id, { image: "" })} className="text-[11px] font-semibold text-slate-500 hover:text-red-600">Remove picture</button>}
+                </div>
+              </div>
+              <button type="button" onClick={() => setGifts(gifts.filter((x) => x.id !== g.id))} className="p-2 rounded-lg hover:bg-red-50 text-red-500 shrink-0" title="Delete gift"><Trash2 size={15} /></button>
+            </div>
+            {g.canWin !== false && (
+              <div className="mt-3 flex items-center gap-3">
+                <span className="text-[11px] font-semibold text-slate-500 w-12">Chance</span>
+                <input type="range" min={1} max={100} value={g.weight || 10} onChange={(e) => update(g.id, { weight: Number(e.target.value) })} className="qr-range flex-1" />
+                <span className="text-xs font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md w-14 text-center tabular-nums">{pct(g)}%</span>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="soft" onClick={() => add()} disabled={gifts.length >= 8} className="py-2"><Plus size={15} /> Add gift</Button>
+        {GIFT_IDEAS.filter((x) => !gifts.some((g) => g.name === x)).slice(0, 5).map((x) => (
+          <button key={x} type="button" onClick={() => add(x)} disabled={gifts.length >= 8} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-amber-400 text-slate-600 disabled:opacity-40">+ {x}</button>
+        ))}
+      </div>
+      {gifts.length > 0 && pool.length === 0 && <p className="text-[11px] font-semibold text-red-600">No gift can be won right now. Turn on “Can be won” for at least one, or customers will be asked to show the card at the counter.</p>}
+      {gifts.length === 1 && <p className="text-[11px] text-slate-400">Tip: add 3–6 gifts. The wheel looks more exciting with more choices.</p>}
+      {gifts.length === 0 && <p className="text-[11px] text-slate-400">No gifts: customers get the reward above when the card is full.</p>}
+
+      {tryOpen && (
+        <SpinModal
+          gifts={gifts.map((g) => ({ id: g.id, name: g.name, image: g.image }))}
+          color={color}
+          name={name || "Your shop"}
+          customerName="Preview"
+          winMessage={winMessage}
+          spin={async () => {
+            if (!pool.length) return { error: "No gift can be won. Turn on “Can be won” for at least one gift." };
+            let r = Math.random() * total;
+            return pool.find((g) => (r -= g.weight || 10) < 0) || pool[0];
+          }}
+          onClose={() => setTryOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const SECTION_LIST = [
+  { id: "header", label: "Brand box", hint: "Logo, name and welcome", icon: Store },
+  { id: "stamp", label: "Stamp card", hint: "The coloured card with stamps", icon: Gift },
+  { id: "bonus", label: "Bonus stamps", hint: "Follow / subscribe for a stamp", icon: Sparkles },
+  { id: "links", label: "Link buttons", hint: "Instagram, reviews, directions…", icon: Link2 },
+];
+
+/** Show/hide each part of the customer page. */
+function SectionSwitches({ sections, setSections }) {
+  const shown = SECTION_LIST.filter((x) => sections[x.id] !== false).length;
+  return (
+    <div className="mt-5">
+      <span className="block text-xs font-semibold text-slate-600 mb-1">Show on the customer page</span>
+      <p className="text-[11px] text-slate-400 mb-2">Turn off any part you don&apos;t want customers to see. You can change this any time.</p>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {SECTION_LIST.map((x) => {
+          const on = sections[x.id] !== false;
+          return (
+            <button key={x.id} type="button" onClick={() => setSections({ [x.id]: !on })} className={cx("text-left rounded-xl border-2 p-3 transition", on ? "border-emerald-600 bg-emerald-50/60" : "border-slate-200 bg-slate-50 opacity-70 hover:opacity-100")}>
+              <div className="flex items-center justify-between">
+                <x.icon size={16} className={on ? "text-emerald-700" : "text-slate-400"} />
+                {on ? <Eye size={14} className="text-emerald-700" /> : <EyeOff size={14} className="text-slate-400" />}
+              </div>
+              <div className={cx("text-sm font-bold mt-1.5", on ? "text-slate-900" : "text-slate-500 line-through")}>{x.label}</div>
+              <div className="text-[11px] text-slate-500">{on ? x.hint : "Hidden"}</div>
+            </button>
+          );
+        })}
+      </div>
+      {shown === 0 && <p className="text-[11px] text-amber-700 mt-2">Everything is hidden, so the page will look empty. Turn on at least one part.</p>}
     </div>
   );
 }

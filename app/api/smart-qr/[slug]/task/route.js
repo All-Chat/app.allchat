@@ -1,10 +1,10 @@
 import SmartQRCustomer from "@/models/SmartQRCustomer";
 import SmartQREvent from "@/models/SmartQREvent";
-import { loadQR, json, fail, validVisitor, logEvent, deviceOf } from "@/lib/smartqr";
+import { loadQR, json, fail, validVisitor, logEvent, deviceOf, applyDetails, cardFinished } from "@/lib/smartqr";
 
 const MIN_SECONDS = 8; // they must have opened the link at least this long ago
 
-const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })) });
+const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null });
 
 // Public. Claim a bonus stamp for a task like "Follow us on Instagram": { visitorId, taskId, name?, phone? }
 // Instagram/YouTube/Google don't tell websites who followed, so we check the person really opened
@@ -21,11 +21,9 @@ export async function POST(req, { params }) {
     const c = await SmartQRCustomer.findOne({ qr: qr._id, visitorId: body.visitorId });
     if (!c) return fail("Please reload the page and try again");
 
-    const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
-    const phone = typeof body.phone === "string" ? body.phone.replace(/[^\d+]/g, "").slice(0, 16) : "";
-    if (!c.name && !name) return json({ success: false, error: "Please enter your name first", need: "name" }, 400);
-    if (name) c.name = name;
-    if (phone) c.phone = phone;
+    if (cardFinished(qr.stamp, c)) return fail("You've completed your stamp card. Thank you for being a regular! 💚");
+    const missing = applyDetails(qr.stamp, c, body);
+    if (missing) return json({ success: false, error: missing, need: "details" }, 400);
 
     const done = (c.tasksDone || []).find((t) => t.taskId === task.id);
     if (done?.status === "approved") { await c.save(); return fail("You already got this bonus stamp. Thank you! 💚"); }

@@ -2,7 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { X, Loader2, ScanLine, Users, UserPlus, Repeat, MousePointerClick, Percent, Stamp, Gift, Download, Smartphone, Clock, CalendarDays, Info, Phone, MessageCircle } from "lucide-react";
+import { X, Loader2, ScanLine, Users, UserPlus, Repeat, MousePointerClick, Percent, Stamp, Gift, Download, Smartphone, Clock, CalendarDays, Info, Phone, MessageCircle, PartyPopper } from "lucide-react";
 import { BRAND_ICONS } from "@/lib/qr/brandIcons";
 import { Card, BrandIcon, cx, downloadText } from "./ui";
 
@@ -38,13 +38,14 @@ function eventText(e) {
     if (parts.length) return `collected a stamp ✓ checked by ${parts.join(" + ")}${where}`;
     return e.check === "none" ? "collected a stamp ⚠ not checked (could be from anywhere)" : "collected a stamp";
   }
-  if (e.type === "reward") return "got the reward";
+  if (e.type === "spin") return `spun the wheel and won “${e.prize || "a gift"}” 🎉`;
+  if (e.type === "reward") return e.prize ? `was given “${e.prize}”` : "got the reward";
   return e.type;
 }
 
 function EventIcon({ e }) {
   if (e.type === "click") return <span className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center shrink-0"><BrandIcon type={e.link?.type} size={15} /></span>;
-  const m = { scan: [ScanLine, "bg-emerald-50 text-emerald-700"], stamp: [Stamp, "bg-indigo-50 text-indigo-700"], reward: [Gift, "bg-amber-50 text-amber-700"] }[e.type] || [ScanLine, "bg-slate-100"];
+  const m = { scan: [ScanLine, "bg-emerald-50 text-emerald-700"], stamp: [Stamp, "bg-indigo-50 text-indigo-700"], reward: [Gift, "bg-amber-50 text-amber-700"], spin: [PartyPopper, "bg-fuchsia-50 text-fuchsia-700"] }[e.type] || [ScanLine, "bg-slate-100"];
   const I = m[0];
   return <span className={cx("w-8 h-8 rounded-full flex items-center justify-center shrink-0", m[1])}><I size={15} /></span>;
 }
@@ -200,6 +201,25 @@ export function ReportsView({ slug, onOpenCustomer }) {
             </Card>
           </div>
 
+          {data.giftsWon?.length > 0 && (
+            <Card title="Gifts won on the wheel" icon={PartyPopper}>
+              {(() => {
+                const sum = data.giftsWon.reduce((a, g) => a + g.n, 0) || 1;
+                return (
+                  <div className="space-y-2">
+                    {data.giftsWon.map((g) => (
+                      <div key={g.name} className="flex items-center gap-3 text-sm">
+                        <span className="w-40 font-semibold text-slate-700 truncate">{g.name}</span>
+                        <div className="flex-1 h-2.5 rounded-full bg-slate-100"><div className="h-full rounded-full bg-fuchsia-500" style={{ width: `${(g.n / sum) * 100}%` }} /></div>
+                        <span className="w-16 text-right text-xs text-slate-500 tabular-nums">{g.n} · {Math.round((g.n / sum) * 100)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </Card>
+          )}
+
           <Card title="Phones people use" icon={Smartphone}>
             {(() => {
               const entries = Object.entries(data.devices).sort((a, b) => b[1] - a[1]);
@@ -235,7 +255,7 @@ export function ActivityView({ slug, onOpenCustomer }) {
     <Card title="Live activity" icon={Clock} right={<button type="button" onClick={reload} className="text-xs font-bold text-emerald-700">Refresh</button>}>
       <div className="flex flex-wrap gap-2 mb-4">
         <div className="flex gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold">
-          {[["all", "Everything"], ["scan", "Scans"], ["click", "Taps"], ["stamp", "Stamps"], ["reward", "Rewards"]].map(([k, l]) => (
+          {[["all", "Everything"], ["scan", "Scans"], ["click", "Taps"], ["stamp", "Stamps"], ["spin", "Spins"], ["reward", "Rewards"]].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setType(k)} className={cx("px-3 py-1.5 rounded-lg", type === k ? "bg-white shadow-sm text-slate-900" : "text-slate-500")}>{l}</button>
           ))}
         </div>
@@ -270,7 +290,7 @@ export function ActivityView({ slug, onOpenCustomer }) {
 
 /* ---------------- One customer ---------------- */
 
-export function CustomerDrawer({ slug, id, total, onClose }) {
+export function CustomerDrawer({ slug, id, total, onClose, questions = [] }) {
   const [data, err] = useReport(slug, `customer=${id}`);
   const c = data?.customer;
   return (
@@ -303,6 +323,19 @@ export function CustomerDrawer({ slug, id, total, onClose }) {
                 ))}
               </div>
             </div>
+            {questions.length > 0 && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5">
+                <h4 className="text-sm font-bold text-slate-900 mb-3">Their answers</h4>
+                <dl className="space-y-2">
+                  {questions.map((q) => (
+                    <div key={q.id} className="flex justify-between gap-3 text-sm">
+                      <dt className="text-slate-500">{q.label}</dt>
+                      <dd className="font-semibold text-slate-800 text-right break-words">{c.extra?.[q.id] || <span className="text-slate-300 font-normal">—</span>}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h4 className="text-sm font-bold text-slate-900 mb-3">Buttons they tapped</h4>
               {data.taps.length ? data.taps.map((t) => (

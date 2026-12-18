@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Gift, Star, ArrowUpRight, Share2, Link2, Check, Loader2, Store, MapPin, Clock, Sparkles } from "lucide-react";
 import { BrandIcon, cx } from "./ui";
+import { SpinModal } from "./GiftWheel";
 
 export const PAGE_THEMES = {
   clean: { label: "Clean", bg: "#f6f7f6", card: "#ffffff", text: "#111827", muted: "#6b7280", line: "#e5e7eb" },
@@ -49,14 +50,51 @@ const api = (slug, path, body) =>
 
 const inp = "w-full rounded-xl px-3 py-2.5 bg-white text-gray-900 text-sm placeholder:text-gray-400 outline-none";
 
-function StampCard({ qr, customer, color, busy, onStamp, msg, needForm, form, setForm }) {
+/** The details the shop asks for the first time: name, phone and their own questions. */
+function DetailsForm({ qr, form, setForm, className, style }) {
+  const f = { name: "required", phone: "optional", custom: [], ...(qr.stamp?.form || {}) };
+  const extra = form.extra || {};
+  const setX = (id, v) => setForm({ ...form, extra: { ...extra, [id]: v } });
+  const opt = (req) => (req ? "" : " (optional)");
+  return (
+    <div className="space-y-2">
+      {f.name !== "hidden" && <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={`Your name${opt(f.name === "required")}`} className={className} style={style} />}
+      {f.phone !== "hidden" && <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} inputMode="tel" placeholder={`WhatsApp number${f.phone === "required" ? "" : " (optional, for offers)"}`} className={className} style={style} />}
+      {(f.custom || []).map((q) => {
+        const ph = `${q.label}${opt(q.required)}`;
+        if (q.type === "select") {
+          return (
+            <select key={q.id} value={extra[q.id] || ""} onChange={(e) => setX(q.id, e.target.value)} className={className} style={style}>
+              <option value="">{ph}</option>
+              {(q.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          );
+        }
+        if (q.type === "date") {
+          return (
+            <label key={q.id} className="block">
+              <span className="block text-[11px] font-semibold opacity-80 mb-1 text-left">{ph}</span>
+              <input type="date" value={extra[q.id] || ""} onChange={(e) => setX(q.id, e.target.value)} className={className} style={style} />
+            </label>
+          );
+        }
+        return <input key={q.id} type={q.type === "email" ? "email" : "text"} inputMode={q.type === "number" ? "decimal" : undefined} value={extra[q.id] || ""} onChange={(e) => setX(q.id, e.target.value)} placeholder={ph} className={className} style={style} />;
+      })}
+    </div>
+  );
+}
+
+function StampCard({ qr, customer, color, busy, onStamp, msg, needForm, form, setForm, onSpin }) {
+  const gifts = qr.stamp.gifts || [];
+  const prizeGift = customer?.prize ? gifts.find((g) => g.id === customer.prize.giftId) || { name: customer.prize.name } : null;
   const total = qr.stamp.total;
   const stamps = Math.min(customer?.stamps || 0, total);
   const full = stamps >= total;
+  const finished = qr.stamp.restart === false && (customer?.rewardsRedeemed || 0) > 0 && !full;
   const checkInputs = (
     <>
       {qr.stamp.needsCode && (
-        <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.replace(/\D/g, "").slice(0, qr.stamp.codeDigits || 4) })} inputMode="numeric" placeholder={qr.stamp.codeMode === "onetime" ? `${qr.stamp.codeDigits || 4}-digit code from the staff` : `${qr.stamp.codeDigits || 4}-digit code shown at the counter`} className={cx(inp, "mt-2 text-center tracking-[0.3em] font-bold")} />
+        <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.replace(/\D/g, "").slice(0, qr.stamp.codeDigits || 4) })} inputMode="numeric" placeholder={qr.stamp.codeMode === "onetime" ? `${qr.stamp.codeDigits || 4}-digit code from the staff` : `${qr.stamp.codeDigits || 4}-digit code shown at the counter`} className={cx(inp, "mt-2 text-center font-bold tracking-[0.3em] placeholder:tracking-normal placeholder:font-medium")} />
       )}
       {qr.stamp.needsLocation && (
         <p className="mt-2 flex items-center justify-center gap-1 text-[11px] opacity-90"><MapPin size={12} /> Your phone will check you are at the shop</p>
@@ -88,23 +126,42 @@ function StampCard({ qr, customer, color, busy, onStamp, msg, needForm, form, se
         <Gift size={20} style={{ color }} />
         <div className="flex-1 min-w-0">
           <div className="text-[10px] uppercase tracking-wide text-gray-500 font-semibold">{full ? "Card full. Reward ready!" : "Reward"}</div>
-          <div className="text-sm font-bold truncate">{qr.stamp.reward}</div>
+          <div className="text-sm font-bold truncate">{gifts.length ? `Spin the wheel: ${gifts.length} gifts to win` : qr.stamp.reward}</div>
         </div>
         <div className="text-sm font-bold" style={{ color }}>{stamps}/{total}</div>
       </div>
 
-      {full ? (
+      {finished ? (
         <div className="mt-3 text-center text-sm font-semibold bg-white/15 rounded-2xl p-3">
-          🎉 Show this screen at the counter to get your reward.
+          ✅ Card completed. Thank you for being a regular! 💚
         </div>
+      ) : full ? (
+        gifts.length ? (
+          prizeGift ? (
+            <button type="button" onClick={onSpin} className="mt-3 w-full flex items-center gap-3 bg-white text-gray-900 rounded-2xl p-3 text-left">
+              <span className="w-14 h-14 rounded-xl overflow-hidden flex items-center justify-center shrink-0" style={{ background: color + "18" }}>
+                {prizeGift.image ? <img src={prizeGift.image} alt="" className="w-full h-full object-cover" /> : <Gift size={26} style={{ color }} />}
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500">🎉 You won</span>
+                <span className="block text-base font-extrabold truncate">{prizeGift.name}</span>
+                <span className="block text-[11px] text-gray-500">{qr.stamp.winMessage || "Show this at the counter to collect it"}</span>
+              </span>
+            </button>
+          ) : (
+            <button type="button" onClick={onSpin} className="mt-3 w-full py-4 rounded-2xl bg-white text-gray-900 text-lg font-extrabold flex items-center justify-center gap-2 shadow-lg" style={{ animation: "gwPulse 1.6s ease-in-out infinite" }}>
+              🎡 Spin the wheel &amp; win a gift!
+              <style>{`@keyframes gwPulse { 0%,100% { transform: scale(1) } 50% { transform: scale(1.04) } }`}</style>
+            </button>
+          )
+        ) : (
+          <div className="mt-3 text-center text-sm font-semibold bg-white/15 rounded-2xl p-3">
+            🎉 {qr.stamp.winMessage || "Show this screen at the counter to get your reward."}
+          </div>
+        )
       ) : (
         <div className="mt-3">
-          {needForm && (
-            <div className="space-y-2">
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" className={inp} />
-              <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} inputMode="tel" placeholder="WhatsApp number (optional, for offers)" className={inp} />
-            </div>
-          )}
+          {needForm && <DetailsForm qr={qr} form={form} setForm={setForm} className={inp} />}
           {checkInputs}
           <button type="button" onClick={onStamp} disabled={busy} className="mt-2 w-full py-3 rounded-xl bg-white text-gray-900 text-sm font-bold flex items-center justify-center gap-2">
             {busy && <Loader2 size={16} className="animate-spin" />} {needForm ? "Collect my stamp" : "Collect today's stamp"}
@@ -121,11 +178,13 @@ function BonusTasks({ qr, customer, color, theme, form, setForm, known, onOpen, 
   if (!tasks.length) return null;
   const status = (id) => (customer?.tasksDone || []).find((t) => t.taskId === id)?.status;
   return (
-    <div className="mt-4 rounded-3xl p-5" style={{ background: theme.card, border: `1px solid ${theme.line}` }}>
+    <div className="rounded-3xl p-5" style={{ background: theme.card, border: `1px solid ${theme.line}` }}>
       <div className="flex items-center gap-2 font-bold" style={{ color: theme.text }}><Sparkles size={16} style={{ color }} /> Bonus stamps</div>
       <p className="text-xs mt-0.5" style={{ color: theme.muted }}>Get an extra stamp for each one. Tap, do it, then come back here.</p>
       {!known && (
-        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" className="mt-3 w-full rounded-xl px-3 py-2.5 text-sm outline-none border" style={{ background: theme.bg || "#fff", color: theme.text, borderColor: theme.line }} />
+        <div className="mt-3">
+          <DetailsForm qr={qr} form={form} setForm={setForm} className="w-full rounded-xl px-3 py-2.5 text-sm outline-none border" style={{ background: theme.bg || "#fff", color: theme.text, borderColor: theme.line }} />
+        </div>
       )}
       <div className="mt-3 space-y-2.5">
         {tasks.map((t) => {
@@ -175,12 +234,13 @@ export default function SmartPage({ qr, preview = false }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [copied, setCopied] = useState(false);
-  const [form, setForm] = useState({ name: "", phone: "", code: "" });
+  const [form, setForm] = useState({ name: "", phone: "", code: "", extra: {} });
   const [hello, setHello] = useState("Welcome to");
   const vid = useRef(null);
   const [opened, setOpened] = useState({});
   const [busyTask, setBusyTask] = useState(null);
   const [taskMsg, setTaskMsg] = useState({});
+  const [spinOpen, setSpinOpen] = useState(false);
 
   useEffect(() => {
     setHello(`${greeting()}, welcome to`);
@@ -219,6 +279,20 @@ export default function SmartPage({ qr, preview = false }) {
     } else setMsg(r.error || "Could not add stamp");
   };
 
+  // The real draw happens on the server. In the builder preview we fake it with the same rules.
+  const spin = async () => {
+    if (preview) {
+      const pool = (qr.stamp.gifts || []).filter((g) => g.canWin !== false);
+      if (!pool.length) return { error: "No gift can be won. Turn on “Can be won” for at least one gift." };
+      const total = pool.reduce((a, g) => a + (g.weight || 10), 0);
+      let r = Math.random() * total;
+      return pool.find((g) => (r -= g.weight || 10) < 0) || pool[0];
+    }
+    const r = await api(qr.slug, "spin", { visitorId: vid.current });
+    return r.success ? r.gift : { error: r.error };
+  };
+  const wonGift = (g) => setCustomer((c) => ({ ...(c || {}), prize: { giftId: g.id, name: g.name } }));
+
   const openTask = (t, link) => {
     click(link);
     setOpened((o) => {
@@ -230,9 +304,8 @@ export default function SmartPage({ qr, preview = false }) {
   };
   const claimTask = async (t) => {
     if (preview) return setTaskMsg((m) => ({ ...m, [t.id]: "This is a preview. Customers get their bonus here." }));
-    if (!customer?.name && !form.name.trim()) return setTaskMsg((m) => ({ ...m, [t.id]: "Please type your name above first." }));
     setBusyTask(t.id);
-    const r = await api(qr.slug, "task", { visitorId: vid.current, taskId: t.id, name: form.name, phone: form.phone }).catch(() => ({ error: "Network error" }));
+    const r = await api(qr.slug, "task", { visitorId: vid.current, taskId: t.id, name: form.name, phone: form.phone, extra: form.extra }).catch(() => ({ error: "Network error" }));
     setBusyTask(null);
     if (r.success) {
       setCustomer(r.customer);
@@ -257,34 +330,42 @@ export default function SmartPage({ qr, preview = false }) {
   }
 
   const links = qr.links || [];
-  const known = customer?.name;
+  const show = { header: true, stamp: true, bonus: true, links: true, ...(qr.sections || {}) };
+  // "known" = already gave their details; the greeting still needs a name
+  const known = !!(customer?.hasDetails || customer?.name);
   const soft = bold ? "#ffffffcc" : theme.muted;
+
+  const giftsAll = qr.stamp?.gifts || [];
+  const already = customer?.prize ? giftsAll.find((g) => g.id === customer.prize.giftId) || { id: customer.prize.giftId, name: customer.prize.name } : null;
 
   return (
     <div className="min-h-full w-full flex justify-center" style={{ background: bold ? color : theme.bg, color: theme.text }}>
-      <div className="w-full max-w-md px-4 pt-8 pb-10">
-        <div className="rounded-[28px] px-5 pt-7 pb-6 text-center shadow-sm" style={{ background: theme.card, border: `1px solid ${theme.line}` }}>
+      {spinOpen && giftsAll.length > 0 && (
+        <SpinModal gifts={giftsAll} color={color} name={qr.name} winMessage={qr.stamp?.winMessage} customerName={customer?.name} already={already} spin={spin} onWon={wonGift} onClose={() => setSpinOpen(false)} />
+      )}
+      <div className="w-full max-w-md px-4 pt-8 pb-10 space-y-4">
+        {show.header && <div className="rounded-[28px] px-5 pt-7 pb-6 text-center shadow-sm" style={{ background: theme.card, border: `1px solid ${theme.line}` }}>
           <div className="w-20 h-20 mx-auto rounded-full flex items-center justify-center overflow-hidden mb-3 border-4" style={{ borderColor: theme.card, background: qr.logo ? "#fff" : color, boxShadow: "0 4px 14px rgba(0,0,0,.08)" }}>
             {qr.logo ? <img src={qr.logo} alt={qr.name} className="w-full h-full object-contain" /> : <Store size={34} className="text-white" />}
           </div>
           <p className="text-xs" style={{ color: theme.muted }}>{qr.greeting || hello}</p>
           <h1 className="text-2xl font-extrabold tracking-tight mt-0.5" style={{ color: theme.text }}>{qr.name || "Your brand"}</h1>
           {qr.tagline && <p className="text-sm mt-1" style={{ color: theme.muted }}>{qr.tagline}</p>}
-          {loaded && known && (
+          {loaded && customer?.name && (
             <span className="inline-block mt-3 text-xs font-semibold px-3 py-1 rounded-full" style={{ background: color + "1a", color }}>
               Hi {customer.name.split(" ")[0]}, good to see you again 👋
             </span>
           )}
-        </div>
+        </div>}
 
-        {qr.stamp?.enabled && (
-          <div className="mt-4">
-            <StampCard qr={qr} customer={customer} color={color} busy={busy} msg={msg} onStamp={stamp} needForm={!known && loaded} form={form} setForm={setForm} />
-            <BonusTasks qr={qr} customer={customer} color={color} theme={theme} form={form} setForm={setForm} known={!!known} onOpen={openTask} onClaim={claimTask} busyTask={busyTask} taskMsg={taskMsg} opened={opened} />
-          </div>
+        {qr.stamp?.enabled && show.stamp && (
+          <StampCard qr={qr} customer={customer} color={color} busy={busy} msg={msg} onStamp={stamp} needForm={!known && loaded} form={form} setForm={setForm} onSpin={() => setSpinOpen(true)} />
+        )}
+        {qr.stamp?.enabled && show.bonus && (
+          <BonusTasks qr={qr} customer={customer} color={color} theme={theme} form={form} setForm={setForm} known={!!known} onOpen={openTask} onClaim={claimTask} busyTask={busyTask} taskMsg={taskMsg} opened={opened} />
         )}
 
-        <div className="mt-4 space-y-2.5">
+        {show.links && <div className="space-y-2.5">
           {links.map((l) => (
             <a
               key={l.id}
@@ -308,7 +389,10 @@ export default function SmartPage({ qr, preview = false }) {
             </a>
           ))}
           {!links.length && <p className="text-center text-sm py-6" style={{ color: soft }}>Links you add will show here.</p>}
-        </div>
+        </div>}
+        {!show.header && !show.stamp && !show.bonus && !show.links && (
+          <p className="text-center text-sm py-16" style={{ color: soft }}>{qr.name}</p>
+        )}
 
         <div className="flex justify-center gap-6 mt-6 text-xs font-semibold" style={{ color: soft }}>
           <button type="button" onClick={share} className="flex items-center gap-1.5"><Share2 size={14} /> Share</button>

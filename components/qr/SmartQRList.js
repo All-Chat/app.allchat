@@ -3,14 +3,119 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, ScanLine, Users, Gift, UserX, BarChart3, Pencil, ExternalLink, Copy, Sparkles, Loader2, Search, MonitorSmartphone } from "lucide-react";
-import { Button, Input, cx } from "./ui";
+import { Plus, ScanLine, Users, Gift, UserX, BarChart3, Pencil, ExternalLink, Copy, Sparkles, Loader2, Search, MonitorSmartphone, Download, Eye, Maximize2, X } from "lucide-react";
+import { DEFAULT_DESIGN, qrDataURL } from "@/lib/qr/engine";
+import { Button, Input, cx, loadImage } from "./ui";
+import { exportQR } from "./QRPreview";
+
+const SIZES = [
+  { id: "m", label: "Medium · about 1000 px", cell: 27, hint: "Phone, WhatsApp, website" },
+  { id: "l", label: "Large · about 2000 px", cell: 54, hint: "Printing up to A4" },
+  { id: "xl", label: "Extra large · about 4000 px", cell: 108, hint: "Big posters & banners" },
+];
+
+/** Saved design + logo for one Smart QR. */
+function useQRDesign(it) {
+  const [logo, setLogo] = useState(null);
+  const design = { ...DEFAULT_DESIGN, ...(it.design || {}), gradient: { ...DEFAULT_DESIGN.gradient, ...(it.design?.gradient || {}) } };
+  const useLogo = it.logo && design.useLogo !== false;
+  useEffect(() => {
+    if (!useLogo) { setLogo(null); return; }
+    loadImage(it.logo).then((img) => setLogo({ src: it.logo, img })).catch(() => setLogo(null));
+  }, [useLogo, it.logo]);
+  return { design, logo };
+}
+
+const fileName = (it) => `smart-qr-${(it.name || it.slug).toLowerCase().replace(/[^\w]+/g, "-")}`;
+
+/** Big in-page preview of the QR with size choice and downloads. */
+function PreviewModal({ it, url, onClose }) {
+  const { design, logo } = useQRDesign(it);
+  const [size, setSize] = useState("l");
+  const cell = SIZES.find((x) => x.id === size).cell;
+  const src = qrDataURL(url, { ...design, logoImg: logo?.img, cell: 16 });
+  const file = fileName(it);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[130] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-900/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto qr-pop">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+          <div className="min-w-0">
+            <h3 className="font-bold text-slate-900 truncate">{it.name}</h3>
+            <p className="text-xs text-slate-500 font-mono truncate">{url.replace(/^https?:\/\//, "")}</p>
+          </div>
+          <button type="button" onClick={onClose} className="p-2 rounded-xl hover:bg-slate-100 text-slate-500" aria-label="Close"><X size={20} /></button>
+        </div>
+        <div className="grid md:grid-cols-[1fr_260px] gap-6 p-6">
+          <div className={cx("rounded-2xl flex items-center justify-center p-6", design.transparent ? "qr-checker" : "bg-slate-50")}>
+            {src ? <img src={src} alt={`QR code for ${it.name}`} className="w-full max-w-[420px] h-auto" /> : <p className="text-sm text-slate-400">Could not draw this QR</p>}
+          </div>
+          <div className="space-y-4">
+            <div>
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Download size</p>
+              <div className="space-y-1.5">
+                {SIZES.map((x) => (
+                  <button key={x.id} type="button" onClick={() => setSize(x.id)} className={cx("w-full text-left rounded-xl border-2 px-3 py-2 transition", size === x.id ? "border-emerald-600 bg-emerald-50/60" : "border-slate-200 hover:border-slate-300")}>
+                    <div className="text-sm font-bold text-slate-900">{x.label}</div>
+                    <div className="text-[11px] text-slate-500">{x.hint}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button type="button" onClick={() => exportQR(url, design, logo, "png", cell, file)} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold"><Download size={16} /> Download PNG</button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => exportQR(url, design, logo, "jpeg", cell, file)} className="py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700">JPG</button>
+              <button type="button" onClick={() => exportQR(url, design, logo, "svg", 24, file)} className="py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700">SVG</button>
+            </div>
+            <p className="text-[11px] text-slate-400">SVG is a vector file: it stays sharp at any size. Best for print shops.</p>
+            <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-700"><ExternalLink size={13} /> Open the customer page</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The Smart QR's own code on its card, with preview and quick downloads. */
+function CardQR({ it, url, onPreview }) {
+  const { design, logo } = useQRDesign(it);
+  if (!url) return null;
+  // Drawn at high resolution so it stays crisp on sharp (retina) screens.
+  const src = qrDataURL(url, { ...design, logoImg: logo?.img, cell: 12 });
+  const file = fileName(it);
+  const dl = (format) => exportQR(url, design, logo, format, 54, file);
+
+  return (
+    <div className="flex items-center gap-4 mt-4 p-3 rounded-2xl bg-slate-50 border border-slate-100">
+      <button type="button" onClick={onPreview} title="Preview" className="group relative shrink-0 rounded-xl bg-white p-1.5 border border-slate-200 hover:border-emerald-400 transition">
+        {src ? <img src={src} alt={`QR code for ${it.name}`} className="w-28 h-28 object-contain" /> : <div className="w-28 h-28 flex items-center justify-center text-[10px] text-slate-400">No preview</div>}
+        <span className="absolute inset-0 rounded-xl bg-slate-900/60 text-white opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-1 text-xs font-bold"><Maximize2 size={14} /> Preview</span>
+      </button>
+      <div className="flex-1 min-w-0 space-y-1.5">
+        <button type="button" onClick={onPreview} className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700"><Eye size={13} /> Preview</button>
+        <button type="button" onClick={() => dl("png")} className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><Download size={13} /> PNG · high quality</button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" onClick={() => exportQR(url, design, logo, "svg", 24, file)} className="py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700">SVG</button>
+          <button type="button" onClick={() => dl("jpeg")} className="py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700">JPG</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function SmartQRList({ toast }) {
   const [items, setItems] = useState(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
   const [origin, setOrigin] = useState("");
+  const [preview, setPreview] = useState(null);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -39,6 +144,7 @@ export default function SmartQRList({ toast }) {
 
   return (
     <div className="space-y-4">
+      {preview && origin && <PreviewModal it={preview} url={`${origin}/s/${preview.slug}`} onClose={() => setPreview(null)} />}
       <div className="relative max-w-sm">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Smart QRs" className="pl-9 py-2" />
@@ -61,6 +167,7 @@ export default function SmartQRList({ toast }) {
                   <button type="button" onClick={() => copy(url)} className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 font-mono truncate max-w-full"><span className="truncate">/s/{it.slug}</span><Copy size={11} /></button>
                 </div>
               </div>
+              <CardQR it={it} url={origin ? url : ""} onPreview={() => setPreview(it)} />
               <div className="grid grid-cols-4 gap-2 my-4 text-center">
                 {[
                   [ScanLine, s.today, "Today"],

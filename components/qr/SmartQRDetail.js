@@ -43,7 +43,7 @@ export default function SmartQRDetail({ slug, toast }) {
     const r = await fetch(`/api/smart-qr/${slug}/customers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action, taskId }) }).then((x) => x.json()).catch(() => ({}));
     setBusyId(null);
     if (!r.success) return toast(r.error || "Failed", "error");
-    toast({ redeem: "Reward marked as given. New card started.", stamp: "Stamp added", approveTask: "Bonus approved. Stamp added.", rejectTask: "Bonus rejected" }[action] || "Customer removed");
+    toast({ redeem: qr?.stamp?.restart === false ? "Given! Their card is now finished." : "Given! A new stamp card has started.", stamp: "Stamp added", approveTask: "Bonus approved. Stamp added.", rejectTask: "Bonus rejected" }[action] || "Customer removed");
     load();
   };
   const togglePause = async () => {
@@ -57,8 +57,9 @@ export default function SmartQRDetail({ slug, toast }) {
     window.location.href = "/smart-qr";
   };
   const exportCSV = () => {
-    const rows = [["Name", "Phone", "Status", "Visits", "Stamps", "Rewards redeemed", "First visit", "Last visit"]];
-    dash.customers.forEach((c) => rows.push([c.name, c.phone, STATUS[c.status].label, c.visits, c.stamps, c.rewardsRedeemed, c.firstVisit?.slice(0, 10), c.lastVisit?.slice(0, 10)]));
+    const qs = qr.stamp.form?.custom || [];
+    const rows = [["Name", "Phone", ...qs.map((q) => q.label), "Status", "Visits", "Stamps", "Rewards redeemed", "Gift won (not given yet)", "First visit", "Last visit"]];
+    dash.customers.forEach((c) => rows.push([c.name, c.phone, ...qs.map((q) => c.extra?.[q.id] || ""), STATUS[c.status].label, c.visits, c.stamps, c.rewardsRedeemed, c.prize?.name || "", c.firstVisit?.slice(0, 10), c.lastVisit?.slice(0, 10)]));
     downloadText(rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n"), `smart-qr-${slug}-customers.csv`, "text/csv");
   };
 
@@ -116,7 +117,7 @@ export default function SmartQRDetail({ slug, toast }) {
         ))}
       </div>
 
-      {person && <CustomerDrawer slug={slug} id={person} total={total} onClose={() => setPerson(null)} />}
+      {person && <CustomerDrawer slug={slug} id={person} total={total} questions={qr.stamp.form?.custom || []} onClose={() => setPerson(null)} />}
       {tab === "reports" && <ReportsView slug={slug} onOpenCustomer={setPerson} />}
       {tab === "activity" && <ActivityView slug={slug} onOpenCustomer={setPerson} />}
 
@@ -198,6 +199,7 @@ export default function SmartQRDetail({ slug, toast }) {
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
               {list.map((c) => {
                 const full = qr.stamp.enabled && c.stamps >= total;
+                const finished = qr.stamp.restart === false && c.rewardsRedeemed > 0 && !full;
                 const wa = c.phone && waLink(c.phone, `Hi ${c.name || ""}! We miss you at ${qr.name}. Come by this week, your stamp card is waiting 🙂`);
                 return (
                   <div key={c.id} className={cx("flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 bg-white", c.status === "notback" && "bg-amber-50/40")}>
@@ -207,7 +209,9 @@ export default function SmartQRDetail({ slug, toast }) {
                         <div className="flex items-center gap-2 flex-wrap">
                           <button type="button" onClick={() => setPerson(c.id)} className="font-bold text-slate-900 truncate hover:text-emerald-700 hover:underline">{c.name || "Guest"}</button>
                           <span className={cx("text-[10px] font-bold px-2 py-0.5 rounded-full", STATUS[c.status].cls)}>{STATUS[c.status].label}</span>
-                          {full && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">🎁 Reward ready</span>}
+                          {full && !c.prize && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">🎁 {qr.stamp.gifts?.length ? "Can spin the wheel" : "Reward ready"}</span>}
+                          {finished && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">✅ Card finished</span>}
+                          {c.prize && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-100 text-fuchsia-800">🎡 Won: {c.prize.name}</span>}
                         </div>
                         <div className="text-xs text-slate-500">{c.visits} visit{c.visits === 1 ? "" : "s"} · {ago(c.lastVisit)}{c.phone ? ` · ${c.phone}` : ""}</div>
                       </div>
@@ -232,8 +236,8 @@ export default function SmartQRDetail({ slug, toast }) {
                       </div>
                     )}
                     <div className="flex gap-1.5 shrink-0">
-                      {qr.stamp.enabled && !full && <IconBtn title="Add a stamp" onClick={() => act(c.id, "stamp")} busy={busyId === c.id + "stamp"}><Stamp size={15} /></IconBtn>}
-                      {full && <Button onClick={() => act(c.id, "redeem")} className="py-1.5 px-3 text-xs">{busyId === c.id + "redeem" ? <Loader2 size={13} className="animate-spin" /> : <Gift size={13} />} Give reward</Button>}
+                      {qr.stamp.enabled && !full && !finished && <IconBtn title="Add a stamp" onClick={() => act(c.id, "stamp")} busy={busyId === c.id + "stamp"}><Stamp size={15} /></IconBtn>}
+                      {full && <Button onClick={() => act(c.id, "redeem")} className="py-1.5 px-3 text-xs">{busyId === c.id + "redeem" ? <Loader2 size={13} className="animate-spin" /> : <Gift size={13} />} {c.prize ? `Give ${c.prize.name.length > 14 ? "gift" : `“${c.prize.name}”`}` : "Give reward"}</Button>}
                       {wa && <a href={wa} target="_blank" rel="noopener noreferrer" title="Message on WhatsApp"><IconBtn><MessageCircle size={15} className="text-green-600" /></IconBtn></a>}
                       <IconBtn title="Remove customer" onClick={() => confirm(`Remove ${c.name || "this customer"} and their history?`) && act(c.id, "delete")}><Trash2 size={15} className="text-red-500" /></IconBtn>
                     </div>
