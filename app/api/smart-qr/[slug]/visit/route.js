@@ -2,7 +2,7 @@ import SmartQR from "@/models/SmartQR";
 import SmartQRCustomer from "@/models/SmartQRCustomer";
 import { loadQR, json, fail, today, validVisitor, VISIT_GAP_HOURS, logEvent, deviceOf } from "@/lib/smartqr";
 
-const view = (c) => (c ? { name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null } : null);
+const view = (c) => (c ? { name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), noNewCard: !!c.noNewCard, prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null } : null);
 
 // Public. { visitorId, event: "scan" } or { visitorId, event: "click", linkId }
 export async function POST(req, { params }) {

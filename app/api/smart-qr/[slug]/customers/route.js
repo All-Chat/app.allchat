@@ -17,6 +17,7 @@ export async function GET(req, { params }) {
       status: customerStatus(c, now),
       pendingTasks: (c.tasksDone || []).filter((t) => t.status === "pending").map((t) => t.taskId),
       extra: c.extra || {},
+      noNewCard: !!c.noNewCard,
       prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name, at: c.prize.at } : null,
     }));
     const stats = qr.toObject({ flattenMaps: true }).stats || {};
@@ -46,19 +47,25 @@ export async function GET(req, { params }) {
   }
 }
 
-// Owner actions on one customer: { id, action: "redeem" | "stamp" | "delete" | "approveTask" | "rejectTask", taskId? }
+// Owner actions on one customer:
+// { id, action: "redeem" | "stamp" | "delete" | "approveTask" | "rejectTask" | "stopNewCard" | "allowNewCard", taskId?, newCard? }
 export async function POST(req, { params }) {
   const { slug } = await params;
   try {
     const { qr, error } = await loadOwned(slug);
     if (error) return error;
-    const { id, action, taskId } = await req.json().catch(() => ({}));
+    const { id, action, taskId, newCard } = await req.json().catch(() => ({}));
     if (!mongoose.isValidObjectId(id)) return fail("Bad customer id");
     const c = await SmartQRCustomer.findOne({ _id: id, qr: qr._id });
     if (!c) return fail("Customer not found", 404);
     if (action === "delete") {
       await c.deleteOne();
       await SmartQREvent.deleteMany({ qr: qr._id, customer: c._id });
+      return json({ success: true });
+    }
+    if (action === "stopNewCard" || action === "allowNewCard") {
+      c.noNewCard = action === "stopNewCard";
+      await c.save();
       return json({ success: true });
     }
     if (action === "approveTask" || action === "rejectTask") {
@@ -84,6 +91,7 @@ export async function POST(req, { params }) {
       c.stamps = 0;
       c.rewardsRedeemed += 1;
       c.prize = undefined;
+      if (newCard === false) c.noNewCard = true; // "Give & finish" for this customer
     } else if (action === "stamp") {
       if (cardFinished(qr.stamp, c)) return fail("This customer already finished their card (one card per customer)");
       if (c.stamps >= (qr.stamp?.total || 5)) return fail("Card is already full");

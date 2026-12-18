@@ -90,7 +90,7 @@ function StampCard({ qr, customer, color, busy, onStamp, msg, needForm, form, se
   const total = qr.stamp.total;
   const stamps = Math.min(customer?.stamps || 0, total);
   const full = stamps >= total;
-  const finished = qr.stamp.restart === false && (customer?.rewardsRedeemed || 0) > 0 && !full;
+  const finished = (qr.stamp.restart === false || customer?.noNewCard) && (customer?.rewardsRedeemed || 0) > 0 && !full;
   const checkInputs = (
     <>
       {qr.stamp.needsCode && (

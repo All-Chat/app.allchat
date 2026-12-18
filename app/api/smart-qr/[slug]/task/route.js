@@ -4,7 +4,7 @@ import { loadQR, json, fail, validVisitor, logEvent, deviceOf, applyDetails, car
 
 const MIN_SECONDS = 8; // they must have opened the link at least this long ago
 
-const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null });
+const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), noNewCard: !!c.noNewCard, prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null });
 
 // Public. Claim a bonus stamp for a task like "Follow us on Instagram": { visitorId, taskId, name?, phone? }
 // Instagram/YouTube/Google don't tell websites who followed, so we check the person really opened

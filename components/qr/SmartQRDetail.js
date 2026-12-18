@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Pencil, Trash2, Pause, Play, Copy, Users, ScanLine, Gift, UserPlus, UserCheck, UserX, Search, Loader2, Stamp, MessageCircle, Download, RotateCcw, Sparkles, MonitorSmartphone, ShieldAlert } from "lucide-react";
+import { ExternalLink, Pencil, Trash2, Pause, Play, Copy, Users, ScanLine, Gift, UserPlus, UserCheck, UserX, Search, Loader2, Stamp, MessageCircle, Download, RotateCcw, Sparkles, MonitorSmartphone, ShieldAlert, Ban } from "lucide-react";
 import { BRAND_ICONS } from "@/lib/qr/brandIcons";
 import { Card, Button, Input, BrandIcon, cx, downloadText } from "./ui";
 import { ReportsView, ActivityView, CustomerDrawer, ago, STATUS, waLink } from "./SmartQRReports";
@@ -18,6 +18,7 @@ export default function SmartQRDetail({ slug, toast }) {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [busyId, setBusyId] = useState(null);
+  const [giveMenu, setGiveMenu] = useState(null); // customer id whose "Give" choices are open
   const [person, setPerson] = useState(null);
   const [url, setUrl] = useState("");
 
@@ -38,12 +39,21 @@ export default function SmartQRDetail({ slug, toast }) {
 
   useEffect(() => { setUrl(`${window.location.origin}/s/${slug}`); load(); }, [load, slug]);
 
-  const act = async (id, action, taskId) => {
+  const act = async (id, action, taskId, more = {}) => {
+    setGiveMenu(null);
     setBusyId(id + action + (taskId || ""));
-    const r = await fetch(`/api/smart-qr/${slug}/customers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action, taskId }) }).then((x) => x.json()).catch(() => ({}));
+    const r = await fetch(`/api/smart-qr/${slug}/customers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action, taskId, ...more }) }).then((x) => x.json()).catch(() => ({}));
     setBusyId(null);
     if (!r.success) return toast(r.error || "Failed", "error");
-    toast({ redeem: qr?.stamp?.restart === false ? "Given! Their card is now finished." : "Given! A new stamp card has started.", stamp: "Stamp added", approveTask: "Bonus approved. Stamp added.", rejectTask: "Bonus rejected" }[action] || "Customer removed");
+    const finishedMsg = qr?.stamp?.restart === false || more.newCard === false;
+    toast({
+      redeem: finishedMsg ? "Given! Their card is now finished. No new card for them." : "Given! A new stamp card has started.",
+      stamp: "Stamp added",
+      approveTask: "Bonus approved. Stamp added.",
+      rejectTask: "Bonus rejected",
+      stopNewCard: "Done. They won't get a new card after their reward.",
+      allowNewCard: "Done. They can collect stamps on a new card.",
+    }[action] || "Customer removed");
     load();
   };
   const togglePause = async () => {
@@ -199,7 +209,8 @@ export default function SmartQRDetail({ slug, toast }) {
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
               {list.map((c) => {
                 const full = qr.stamp.enabled && c.stamps >= total;
-                const finished = qr.stamp.restart === false && c.rewardsRedeemed > 0 && !full;
+                const finished = (qr.stamp.restart === false || c.noNewCard) && c.rewardsRedeemed > 0 && !full;
+                const canRestart = qr.stamp.restart !== false;
                 const wa = c.phone && waLink(c.phone, `Hi ${c.name || ""}! We miss you at ${qr.name}. Come by this week, your stamp card is waiting 🙂`);
                 return (
                   <div key={c.id} className={cx("flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 bg-white", c.status === "notback" && "bg-amber-50/40")}>
@@ -210,7 +221,8 @@ export default function SmartQRDetail({ slug, toast }) {
                           <button type="button" onClick={() => setPerson(c.id)} className="font-bold text-slate-900 truncate hover:text-emerald-700 hover:underline">{c.name || "Guest"}</button>
                           <span className={cx("text-[10px] font-bold px-2 py-0.5 rounded-full", STATUS[c.status].cls)}>{STATUS[c.status].label}</span>
                           {full && !c.prize && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900">🎁 {qr.stamp.gifts?.length ? "Can spin the wheel" : "Reward ready"}</span>}
-                          {finished && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">✅ Card finished</span>}
+                          {finished && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">✅ Card finished{c.noNewCard && canRestart ? " (no new card)" : ""}</span>}
+                          {!finished && c.noNewCard && canRestart && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700">🚫 No new card after this one</span>}
                           {c.prize && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-100 text-fuchsia-800">🎡 Won: {c.prize.name}</span>}
                         </div>
                         <div className="text-xs text-slate-500">{c.visits} visit{c.visits === 1 ? "" : "s"} · {ago(c.lastVisit)}{c.phone ? ` · ${c.phone}` : ""}</div>
@@ -237,7 +249,28 @@ export default function SmartQRDetail({ slug, toast }) {
                     )}
                     <div className="flex gap-1.5 shrink-0">
                       {qr.stamp.enabled && !full && !finished && <IconBtn title="Add a stamp" onClick={() => act(c.id, "stamp")} busy={busyId === c.id + "stamp"}><Stamp size={15} /></IconBtn>}
-                      {full && <Button onClick={() => act(c.id, "redeem")} className="py-1.5 px-3 text-xs">{busyId === c.id + "redeem" ? <Loader2 size={13} className="animate-spin" /> : <Gift size={13} />} {c.prize ? `Give ${c.prize.name.length > 14 ? "gift" : `“${c.prize.name}”`}` : "Give reward"}</Button>}
+                      {full && (
+                        <div className="relative">
+                          <Button onClick={() => (canRestart && !c.noNewCard ? setGiveMenu(giveMenu === c.id ? null : c.id) : act(c.id, "redeem"))} className="py-1.5 px-3 text-xs">
+                            {busyId === c.id + "redeem" ? <Loader2 size={13} className="animate-spin" /> : <Gift size={13} />} {c.prize ? `Give ${c.prize.name.length > 14 ? "gift" : `“${c.prize.name}”`}` : "Give reward"}
+                          </Button>
+                          {giveMenu === c.id && (
+                            <div className="absolute right-0 top-full mt-1.5 z-30 w-64 rounded-2xl border border-slate-200 bg-white shadow-xl p-1.5">
+                              <button type="button" onClick={() => act(c.id, "redeem", undefined, { newCard: true })} className="w-full text-left rounded-xl px-3 py-2 hover:bg-emerald-50">
+                                <div className="text-sm font-bold text-slate-900">🔄 Give &amp; start a new card</div>
+                                <div className="text-[11px] text-slate-500">They can collect stamps again</div>
+                              </button>
+                              <button type="button" onClick={() => act(c.id, "redeem", undefined, { newCard: false })} className="w-full text-left rounded-xl px-3 py-2 hover:bg-red-50">
+                                <div className="text-sm font-bold text-slate-900">✅ Give &amp; finish (no new card)</div>
+                                <div className="text-[11px] text-slate-500">Only for this customer. No more stamps for them</div>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {canRestart && !full && (c.noNewCard
+                        ? <IconBtn title="Allow a new stamp card for this customer" onClick={() => act(c.id, "allowNewCard")} busy={busyId === c.id + "allowNewCard"}><RotateCcw size={15} className="text-emerald-600" /></IconBtn>
+                        : <IconBtn title="No new stamp card for this customer after their reward" onClick={() => confirm(`Stop new stamp cards for ${c.name || "this customer"}? ${c.rewardsRedeemed > 0 ? "They won't be able to collect more stamps." : "Their current card still counts; no new card after the reward."}`) && act(c.id, "stopNewCard")} busy={busyId === c.id + "stopNewCard"}><Ban size={15} className="text-slate-500" /></IconBtn>)}
                       {wa && <a href={wa} target="_blank" rel="noopener noreferrer" title="Message on WhatsApp"><IconBtn><MessageCircle size={15} className="text-green-600" /></IconBtn></a>}
                       <IconBtn title="Remove customer" onClick={() => confirm(`Remove ${c.name || "this customer"} and their history?`) && act(c.id, "delete")}><Trash2 size={15} className="text-red-500" /></IconBtn>
                     </div>

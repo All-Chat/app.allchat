@@ -2,7 +2,7 @@ import SmartQRCustomer from "@/models/SmartQRCustomer";
 import SmartQRCode from "@/models/SmartQRCode";
 import { loadQR, json, fail, validVisitor, applyDetails, cardFinished, logEvent, deviceOf, distanceMeters, counterCodeOk } from "@/lib/smartqr";
 
-const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null });
+const view = (c) => ({ name: c.name || "", visits: c.visits, stamps: c.stamps, lastStampAt: c.lastStampAt, rewardsRedeemed: c.rewardsRedeemed, tasksDone: (c.tasksDone || []).map((t) => ({ taskId: t.taskId, status: t.status })), hasDetails: !!(c.detailsAt || c.name), noNewCard: !!c.noNewCard, prize: c.prize?.giftId ? { giftId: c.prize.giftId, name: c.prize.name } : null });
 const need = (error, what) => json({ success: false, error, need: what }, 403);
 const far = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 

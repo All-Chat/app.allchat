@@ -9,6 +9,7 @@ const SmartQRCustomerSchema = new mongoose.Schema(
     phone: String,
     extra: { type: Map, of: String, default: {} }, // answers to the shop's own questions
     detailsAt: Date, // when they filled in their details
+    noNewCard: { type: Boolean, default: false }, // shop chose: no new stamp card for this person after their reward
     visits: { type: Number, default: 0 },
     stamps: { type: Number, default: 0 },
     totalStamps: { type: Number, default: 0 },
