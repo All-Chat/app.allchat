@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, ScanLine, Users, Gift, UserX, BarChart3, Pencil, ExternalLink, Copy, Sparkles, Loader2, Search, MonitorSmartphone, Download, Eye, Maximize2, X } from "lucide-react";
+import { Plus, ScanLine, Users, Gift, UserX, BarChart3, Pencil, ExternalLink, Copy, Sparkles, Loader2, Search, MonitorSmartphone, Download, Eye, Maximize2, X, Trash2 } from "lucide-react";
 import { DEFAULT_DESIGN, qrDataURL } from "@/lib/qr/engine";
 import { Button, Input, cx, loadImage } from "./ui";
 import { exportQR } from "./QRPreview";
@@ -116,6 +116,7 @@ export default function SmartQRList({ toast }) {
   const [q, setQ] = useState("");
   const [origin, setOrigin] = useState("");
   const [preview, setPreview] = useState(null);
+  const [deleting, setDeleting] = useState("");
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -140,6 +141,15 @@ export default function SmartQRList({ toast }) {
   }
 
   const shown = items.filter((i) => i.name.toLowerCase().includes(q.toLowerCase()));
+  const remove = async (it) => {
+    if (!confirm(`Delete "${it.name}" forever? The printed QR will stop working and all customer data and reports are deleted. This cannot be undone.`)) return;
+    setDeleting(it.slug);
+    const r = await fetch(`/api/smart-qr/${it.slug}`, { method: "DELETE" }).then((x) => x.json()).catch(() => ({ error: "Network error" }));
+    setDeleting("");
+    if (!r.success) return toast(r.error || "Delete failed", "error");
+    setItems((list) => list.filter((x) => x.slug !== it.slug));
+    toast(`"${it.name}" deleted`);
+  };
   const copy = async (url) => { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast("Copy failed", "error"); } };
 
   return (
@@ -196,6 +206,9 @@ export default function SmartQRList({ toast }) {
                 <Link href={`/smart-qr/${it.slug}`} className="flex-1"><Button className="w-full py-2"><BarChart3 size={15} /> Reports</Button></Link>
                 <Link href={`/smart-qr/${it.slug}/edit`}><Button variant="ghost" className="py-2"><Pencil size={15} /></Button></Link>
                 <a href={url} target="_blank" rel="noopener noreferrer"><Button variant="ghost" className="py-2"><ExternalLink size={15} /></Button></a>
+                <Button variant="ghost" className="py-2" onClick={() => remove(it)} disabled={deleting === it.slug} title="Delete this Smart QR" aria-label={`Delete ${it.name}`}>
+                  {deleting === it.slug ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} className="text-red-500" />}
+                </Button>
               </div>
             </div>
           );
