@@ -176,7 +176,7 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
       const d = await post({ whiteLabel: form });
       if (!d.success) throw new Error(d.message);
       apply(d);
-      setDnsCheck(null);
+      if (d.dnsCheck) setDnsCheck(d.dnsCheck);
       toast.success(d.message || "Saved");
     } catch (e: any) {
       toast.error(e?.message || "Couldn't save");
@@ -185,18 +185,42 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
     }
   };
 
-  const checkDns = async () => {
+  const checkDns = async (domain: string, quiet = false) => {
+    if (!looksLikeDomain(domain)) return;
     setChecking(true);
     try {
-      const d = await post({ action: "checkDns" });
+      const d = await post({ action: "checkDns", domain });
       if (!d.success) throw new Error(d.message);
       setDnsCheck(d.dnsCheck);
+      if (d.sslStarted) {
+        apply(d);
+        toast.success("DNS is ready. SSL setup started automatically.");
+      }
     } catch (e: any) {
-      toast.error(e?.message || "DNS check failed");
+      if (!quiet) toast.error(e?.message || "DNS check failed");
     } finally {
       setChecking(false);
     }
   };
+
+  // Check DNS automatically when the tab opens and shortly after the domain is typed
+  const typedDomain = form.brandUrl;
+  useEffect(() => {
+    if (!looksLikeDomain(typedDomain)) return;
+    const t = setTimeout(() => checkDns(typedDomain, true), 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the domain changes
+  }, [typedDomain]);
+
+  // While the saved domain isn't pointing here yet, re-check every 30 seconds (SSL then starts by itself)
+  const waitingForDns =
+    !!saved.enabled && !!saved.brandUrl && dnsCheck?.domain === saved.brandUrl && !dnsCheck?.ok && ssl.status !== "active";
+  useEffect(() => {
+    if (!waitingForDns) return;
+    const t = setInterval(() => checkDns(saved.brandUrl, true), 30_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- interval only depends on the waiting state
+  }, [waitingForDns, saved.brandUrl]);
 
   const retrySsl = async () => {
     setRetrying(true);
@@ -222,7 +246,20 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
 
   const color = form.primaryColor;
   const name = form.appName || "Your Brand";
-  const domainSaved = !!saved.brandUrl;
+  const domain = form.brandUrl;
+  const showDomain = looksLikeDomain(domain);
+  const domainUnsaved = domain !== saved.brandUrl;
+  // Only show a check result that belongs to the domain in the box
+  const check = dnsCheck?.domain === domain ? dnsCheck : null;
+  const dnsState: "ok" | "bad" | "wait" | "idle" = checking && !check
+    ? "wait"
+    : !check
+      ? "idle"
+      : check.state === "ok"
+        ? "ok"
+        : check.state === "propagating"
+          ? "wait"
+          : "bad";
 
   return (
     <div className="space-y-5">
@@ -371,36 +408,78 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
               </div>
             </Field>
 
-            {domainSaved && (
+            {showDomain && (
               <div className="mt-4 space-y-4">
                 {/* Status row */}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <StatusBox
-                    title="DNS"
-                    state={!dnsCheck ? "idle" : dnsCheck.ok ? "ok" : "bad"}
-                    text={!dnsCheck ? "Not checked yet" : dnsCheck.message}
+                    title={check?.state === "propagating" ? "DNS (almost ready)" : "DNS"}
+                    state={dnsState}
+                    text={check ? check.message : checking ? "Checking with Google, Cloudflare and Quad9…" : "Not checked yet"}
                     action={
-                      <button onClick={checkDns} disabled={checking} className={smallBtn}>
+                      <button onClick={() => checkDns(domain)} disabled={checking} className={smallBtn}>
                         {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Check
                       </button>
+                    }
+                    footer={
+                      check ? (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="flex flex-wrap gap-1">
+                            {check.resolvers.map((r: any) => {
+                              const good = !!check.expectedIp && r.ips.includes(check.expectedIp);
+                              return (
+                                <span
+                                  key={r.name}
+                                  title={r.ips.join(", ") || "no record"}
+                                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    good ? "border-emerald-200 bg-white text-emerald-700" : "border-slate-200 bg-white text-slate-500"
+                                  }`}
+                                >
+                                  {good ? <Check className="h-2.5 w-2.5" /> : <CircleDashed className="h-2.5 w-2.5" />}
+                                  {r.name}: {r.ips[0] || "none"}
+                                </span>
+                              );
+                            })}
+                          </div>
+                          {check.warning && <p className="text-[11px] font-semibold text-amber-700">⚠ {check.warning}</p>}
+                          <p className="text-[10px] text-slate-400">
+                            Checked {new Date(check.checkedAt).toLocaleTimeString()}
+                            {waitingForDns ? " · re-checking every 30s" : ""}
+                          </p>
+                        </div>
+                      ) : null
                     }
                   />
                   <StatusBox
                     title="SSL certificate"
-                    state={ssl.status === "active" ? "ok" : ssl.status === "failed" ? "bad" : ssl.status === "pending" ? "wait" : "idle"}
-                    text={
-                      ssl.status === "active"
-                        ? "Secure. https is working."
-                        : ssl.status === "pending"
-                          ? "Setting up… checks again every 10s."
+                    state={
+                      domainUnsaved
+                        ? "idle"
+                        : ssl.status === "active"
+                          ? "ok"
                           : ssl.status === "failed"
-                            ? ssl.message || "Setup failed."
-                            : form.enabled
-                              ? "Starts when you save."
-                              : "Turn on white label and save to start."
+                            ? "bad"
+                            : ssl.status === "pending" || ssl.status === "waiting"
+                              ? "wait"
+                              : "idle"
+                    }
+                    text={
+                      domainUnsaved
+                        ? "Save to set up SSL for this domain."
+                        : ssl.status === "active"
+                          ? "Secure. https is working."
+                          : ssl.status === "pending"
+                            ? "Setting up… checks again every 10s."
+                            : ssl.status === "waiting"
+                              ? "Waiting for DNS. Starts by itself when DNS is ready."
+                              : ssl.status === "failed"
+                                ? ssl.message || "Setup failed."
+                                : form.enabled
+                                  ? "Starts after you save, once DNS works."
+                                  : "Turn on white label and save to start."
                     }
                     action={
-                      saved.enabled && ssl.status !== "pending" ? (
+                      !domainUnsaved && saved.enabled && ssl.status !== "pending" && ssl.status !== "waiting" ? (
                         <button onClick={retrySsl} disabled={retrying} className={smallBtn}>
                           {retrying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
                           {ssl.status === "active" ? "Renew" : "Retry"}
@@ -414,7 +493,7 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
                 <div className="rounded-xl border border-slate-200 bg-white">
                   <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                     <p className="text-xs font-bold text-slate-700">Ask the client to add this DNS record</p>
-                    {ssl.status === "active" && (
+                    {ssl.status === "active" && !domainUnsaved && (
                       <a href={`https://${saved.brandUrl}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900">
                         Open site <ExternalLink className="h-3 w-3" />
                       </a>
@@ -430,16 +509,16 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
                         </tr>
                       </thead>
                       <tbody className="font-mono text-slate-700">
-                        {dnsTargets.cname && isSubdomain(saved.brandUrl) && (
+                        {dnsTargets.cname && isSubdomain(domain) && (
                           <tr className="border-t border-slate-100">
                             <td className="px-4 py-2.5 font-bold">CNAME</td>
-                            <td className="px-4 py-2.5"><CopyText value={hostLabel(saved.brandUrl)} /></td>
+                            <td className="px-4 py-2.5"><CopyText value={hostLabel(domain)} /></td>
                             <td className="px-4 py-2.5"><CopyText value={dnsTargets.cname} /></td>
                           </tr>
                         )}
                         <tr className="border-t border-slate-100">
                           <td className="px-4 py-2.5 font-bold">A</td>
-                          <td className="px-4 py-2.5"><CopyText value={hostLabel(saved.brandUrl)} /></td>
+                          <td className="px-4 py-2.5"><CopyText value={hostLabel(domain)} /></td>
                           <td className="px-4 py-2.5">
                             {dnsTargets.ip ? <CopyText value={dnsTargets.ip} /> : <span className="font-sans text-amber-600">Set WHITELABEL_SERVER_IP in .env</span>}
                           </td>
@@ -448,8 +527,8 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
                     </table>
                   </div>
                   <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-400">
-                    {dnsTargets.cname && isSubdomain(saved.brandUrl) ? "Use either the CNAME or the A record, not both. " : ""}
-                    DNS changes can take from a few minutes to a few hours. After DNS works, click <b>Retry</b> under SSL if it failed.
+                    {dnsTargets.cname && isSubdomain(domain) ? "Use either the CNAME or the A record, not both. " : ""}
+                    Add it at the company where the domain&apos;s DNS is managed. New records usually work in 5–30 minutes. Once DNS works, SSL is set up automatically.
                   </p>
                 </div>
               </div>
@@ -507,6 +586,9 @@ const labelCls = "mb-1.5 block text-[11px] font-bold uppercase tracking-widest t
 const smallBtn =
   "flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50";
 
+function looksLikeDomain(d: string) {
+  return /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d || "");
+}
 function isSubdomain(d: string) {
   return d.split(".").length > 2;
 }
@@ -734,7 +816,19 @@ function Pill({ tone, children }: { tone: "green" | "slate" | "indigo" | "amber"
   return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${map[tone]}`}>{children}</span>;
 }
 
-function StatusBox({ title, state, text, action }: { title: string; state: "ok" | "bad" | "wait" | "idle"; text: string; action?: React.ReactNode }) {
+function StatusBox({
+  title,
+  state,
+  text,
+  action,
+  footer,
+}: {
+  title: string;
+  state: "ok" | "bad" | "wait" | "idle";
+  text: string;
+  action?: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
   const look = {
     ok: { box: "border-emerald-200 bg-emerald-50/60", icon: <ShieldCheck className="h-4 w-4 text-emerald-600" />, label: "text-emerald-700" },
     bad: { box: "border-red-200 bg-red-50/60", icon: <ShieldAlert className="h-4 w-4 text-red-500" />, label: "text-red-700" },
@@ -748,6 +842,7 @@ function StatusBox({ title, state, text, action }: { title: string; state: "ok" 
         <div className="min-w-0">
           <p className={`text-xs font-bold ${look.label}`}>{title}</p>
           <p className="mt-0.5 break-words text-[11px] text-slate-500">{text}</p>
+          {footer}
         </div>
       </div>
       {action}
