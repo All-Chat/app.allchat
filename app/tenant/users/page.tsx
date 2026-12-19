@@ -3,9 +3,9 @@
 "use client";
 
 /**
- * Users (tenant): create and manage YOUR OWN sub-users: account, usage limits and
- * sidebar access. Limits can't go above your own, and pages the admin turned off
- * for you stay off for your users.
+ * Admin Panel (tenant / white label client): create and manage ONLY your own sub-users:
+ * account, plan, usage limits, sidebar and feature access. Nothing can go above what the
+ * AllChat admin gave your own account, and other accounts are never listed.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
@@ -14,6 +14,7 @@ import "react-toastify/dist/ReactToastify.css";
 import {
   Users, UserPlus, Loader2, X, Search, Eye, EyeOff, KeyRound, Gauge, LayoutGrid, User as UserIcon,
   Trash2, Ban, Play, ArrowLeftRight, Wand2, Copy, RotateCcw, Phone, Infinity as InfinityIcon, Check,
+  ShieldCheck, CalendarDays, SlidersHorizontal, UserCheck, UserX, Clock,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
@@ -34,8 +35,24 @@ type SubUser = {
   sidebar: SidebarLists;
   adminSidebar: SidebarLists;
   createdAt?: string | null;
+  planExpiry?: string | null;
+  hideIntegrations?: boolean;
+  hiddenReportActions?: string[];
 };
-type Tab = "account" | "limits" | "sidebar";
+type Tab = "account" | "plan" | "limits" | "sidebar" | "access";
+/** What the AllChat admin gave the owner account: sub-users can never get more. */
+type Owner = { planExpiry: string | null; hideIntegrations: boolean; hiddenReportActions: string[] };
+
+const REPORT_ACTIONS = [
+  { key: "brief", label: "Brief Report button" },
+  { key: "loadSheet", label: "Load Shared Sheet button" },
+  { key: "generateReport", label: "Generate Standalone Report button" },
+  { key: "downloadExcel", label: "Download Excel button" },
+];
+const DAY = 86_400_000;
+const isExpired = (u: SubUser) => !!u.planExpiry && new Date(u.planExpiry).getTime() < Date.now();
+const expiresSoon = (u: SubUser) => !!u.planExpiry && !isExpired(u) && new Date(u.planExpiry).getTime() - Date.now() < 7 * DAY;
+const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "No expiry");
 
 const PERIODS = [
   { value: "day", label: "per day" },
@@ -76,6 +93,8 @@ export default function TenantUsersPage() {
   const [creating, setCreating] = useState(false);
   const [managing, setManaging] = useState<SubUser | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
+  const [owner, setOwner] = useState<Owner>({ planExpiry: null, hideIntegrations: false, hiddenReportActions: [] });
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "suspended" | "expired">("all");
 
   const load = useCallback(async () => {
     try {
@@ -85,6 +104,11 @@ export default function TenantUsersPage() {
       setMaxUsers(d.maxSubUsers || 0);
       setMyLimits(d.tenantLimits || {});
       setMySidebar(d.tenantSidebar || { disabled: [], removed: [] });
+      setOwner({
+        planExpiry: d.tenantPlanExpiry || null,
+        hideIntegrations: !!d.tenantHideIntegrations,
+        hiddenReportActions: d.tenantHiddenReportActions || [],
+      });
       return d.users as SubUser[];
     } catch (e: any) {
       toast.error(e.message);
@@ -99,7 +123,27 @@ export default function TenantUsersPage() {
     else if (status !== "loading") setLoading(false);
   }, [status, isTenant, load]);
 
-  const filtered = useMemo(() => users.filter((u) => !q.trim() || u.name.toLowerCase().includes(q.trim().toLowerCase())), [users, q]);
+  const filtered = useMemo(
+    () =>
+      users.filter((u) => {
+        if (q.trim() && !u.name.toLowerCase().includes(q.trim().toLowerCase())) return false;
+        const suspended = u.accountStatus === "suspended";
+        if (statusFilter === "active") return !suspended && !isExpired(u);
+        if (statusFilter === "suspended") return suspended;
+        if (statusFilter === "expired") return isExpired(u);
+        return true;
+      }),
+    [users, q, statusFilter]
+  );
+  const stats = useMemo(
+    () => ({
+      active: users.filter((u) => u.accountStatus !== "suspended" && !isExpired(u)).length,
+      suspended: users.filter((u) => u.accountStatus === "suspended").length,
+      expired: users.filter(isExpired).length,
+      soon: users.filter(expiresSoon).length,
+    }),
+    [users]
+  );
 
   const openDashboard = async (u: SubUser) => {
     setSwitching(u._id);
@@ -139,9 +183,9 @@ export default function TenantUsersPage() {
       <main className="md:ml-64 min-h-screen">
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:p-10">
           <PageHeader
-            icon={Users}
-            title="Users"
-            description="Create users for your team and choose what each one can open and how much they can use."
+            icon={ShieldCheck}
+            title="Admin Panel"
+            description="Your users only. Create logins, set plans and limits, and choose what each user can open."
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`rounded-xl border px-3 py-2 text-xs font-bold ${atMax ? "border-red-200 bg-red-50 text-red-700" : "border-slate-200 bg-white text-slate-600"}`}>
@@ -154,10 +198,36 @@ export default function TenantUsersPage() {
             }
           />
 
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard icon={Users} label="Users" value={`${users.length}/${maxUsers}`} hint={atMax ? "All slots used" : `${Math.max(0, maxUsers - users.length)} slots left`} tone="sky" />
+            <StatCard icon={UserCheck} label="Active" value={stats.active} hint="Can log in" tone="emerald" />
+            <StatCard icon={UserX} label="Suspended / expired" value={stats.suspended + stats.expired} hint="Can't log in" tone="red" />
+            <StatCard
+              icon={Clock}
+              label="Your plan"
+              value={owner.planExpiry ? fmtDate(owner.planExpiry) : "No expiry"}
+              hint={stats.soon ? `${stats.soon} user plan${stats.soon === 1 ? "" : "s"} end within 7 days` : "Users' plans can't go past this"}
+              tone="amber"
+            />
+          </div>
+
           {users.length > 0 && (
-            <div className="relative max-w-sm">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search users…" className={`${inputCls} pl-9`} />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full max-w-sm">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search users…" className={`${inputCls} pl-9`} />
+              </div>
+              <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
+                {(["all", "active", "suspended", "expired"] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setStatusFilter(f)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${statusFilter === f ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-50"}`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -174,12 +244,14 @@ export default function TenantUsersPage() {
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
+              {filtered.length === 0 && <p className="col-span-full py-8 text-center text-sm text-slate-400">No users match.</p>}
               {filtered.map((u) => {
                 const limited = Object.values(u.limits || {}).filter((l) => !isUnlimited(l)).length;
                 const restricted = u.sidebar.disabled.length + u.sidebar.removed.length;
                 const suspended = u.accountStatus === "suspended";
+                const expired = isExpired(u);
                 return (
-                  <div key={u._id} className={`rounded-2xl border bg-white p-4 shadow-sm ${suspended ? "border-red-200" : "border-slate-200"}`}>
+                  <div key={u._id} className={`rounded-2xl border bg-white p-4 shadow-sm ${suspended || expired ? "border-red-200" : "border-slate-200"}`}>
                     <div className="flex items-start gap-3">
                       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold ${suspended ? "bg-red-100 text-red-600" : "bg-sky-100 text-sky-700"}`}>
                         {u.name.slice(0, 2).toUpperCase()}
@@ -187,12 +259,15 @@ export default function TenantUsersPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <p className="truncate font-bold text-slate-900">{u.name}</p>
-                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${suspended ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>{suspended ? "Suspended" : "Active"}</span>
+                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${suspended || expired ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>{suspended ? "Suspended" : expired ? "Expired" : "Active"}</span>
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
                           <span className="flex items-center gap-1"><Phone size={11} /> {u.numbers} number{u.numbers === 1 ? "" : "s"}</span>
                           <span className="flex items-center gap-1"><Gauge size={11} /> {limited ? `${limited} limits set` : "No limits"}</span>
                           <span className="flex items-center gap-1"><LayoutGrid size={11} /> {restricted ? `${restricted} links off` : "Full sidebar"}</span>
+                          <span className={`flex items-center gap-1 ${expired ? "text-red-600" : expiresSoon(u) ? "text-amber-600" : ""}`}>
+                            <CalendarDays size={11} /> {u.planExpiry ? `${expired ? "Expired" : "Until"} ${fmtDate(u.planExpiry)}` : "No expiry"}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -220,6 +295,7 @@ export default function TenantUsersPage() {
           mode="create"
           myLimits={myLimits}
           mySidebar={mySidebar}
+          owner={owner}
           onClose={() => setCreating(false)}
           onDone={async () => {
             setCreating(false);
@@ -233,6 +309,7 @@ export default function TenantUsersPage() {
           user={managing}
           myLimits={myLimits}
           mySidebar={mySidebar}
+          owner={owner}
           onClose={() => setManaging(null)}
           onDone={async (close) => {
             const list = await load();
@@ -252,6 +329,7 @@ function UserDialog({
   user,
   myLimits,
   mySidebar,
+  owner,
   onClose,
   onDone,
 }: {
@@ -259,6 +337,7 @@ function UserDialog({
   user?: SubUser;
   myLimits: Record<string, Limit>;
   mySidebar: SidebarLists;
+  owner: Owner;
   onClose: () => void;
   onDone: (close?: boolean) => void | Promise<void>;
 }) {
@@ -273,6 +352,10 @@ function UserDialog({
   );
   const [sidebar, setSidebar] = useState<SidebarLists>(user?.sidebar || { disabled: [], removed: [] });
   const [saving, setSaving] = useState<string | null>(null);
+  const [planDate, setPlanDate] = useState(user?.planExpiry ? String(user.planExpiry).slice(0, 10) : "");
+  const [hideIntegrations, setHideIntegrations] = useState(!!user?.hideIntegrations || owner.hideIntegrations);
+  const [hiddenReports, setHiddenReports] = useState<string[]>(Array.from(new Set([...(user?.hiddenReportActions || []), ...owner.hiddenReportActions])));
+  const ownerCap = owner.planExpiry ? String(owner.planExpiry).slice(0, 10) : "";
 
   // Locked for this user: what the admin turned off for you, plus what the admin set on this user
   const locked: SidebarLists = {
@@ -327,8 +410,10 @@ function UserDialog({
 
   const tabs: { id: Tab; label: string; icon: any }[] = [
     { id: "account", label: "Account", icon: UserIcon },
+    ...(isNew ? [] : [{ id: "plan" as Tab, label: "Plan", icon: CalendarDays }]),
     { id: "limits", label: "Limits", icon: Gauge },
     { id: "sidebar", label: "Sidebar", icon: LayoutGrid },
+    ...(isNew ? [] : [{ id: "access" as Tab, label: "Access", icon: SlidersHorizontal }]),
   ];
 
   return (
@@ -342,12 +427,12 @@ function UserDialog({
           <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Close"><X size={18} /></button>
         </div>
 
-        <div className="flex gap-1 border-b border-slate-100 px-5 pt-2">
+        <div className="flex gap-1 overflow-x-auto border-b border-slate-100 px-5 pt-2">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${tab === t.id ? "border-emerald-500 text-emerald-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+              className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${tab === t.id ? "border-emerald-500 text-emerald-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
             >
               <t.icon size={14} /> {t.label}
             </button>
@@ -426,6 +511,102 @@ function UserDialog({
             </div>
           )}
 
+          {tab === "plan" && user && (
+            <div className="space-y-4">
+              <div className={`rounded-xl border p-4 ${isExpired(user) ? "border-red-200 bg-red-50" : "border-slate-200 bg-slate-50"}`}>
+                <p className="text-xs font-semibold text-slate-500">Current plan</p>
+                <p className={`mt-0.5 text-lg font-bold ${isExpired(user) ? "text-red-700" : "text-slate-900"}`}>
+                  {user.planExpiry ? `${isExpired(user) ? "Expired on" : "Active until"} ${fmtDate(user.planExpiry)}` : "No expiry"}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {ownerCap ? `Your own plan ends ${fmtDate(owner.planExpiry)}, so a user's plan can't go past that date.` : "Your plan has no expiry, so you can give users any length."}{" "}
+                  When a plan ends, the user can&apos;t log in until you extend it.
+                </p>
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-600">Quick extend from today</p>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { d: "1mo", l: "1 month" },
+                    { d: "3mo", l: "3 months" },
+                    { d: "6mo", l: "6 months" },
+                    { d: "1y", l: "1 year" },
+                  ].map((o) => (
+                    <button key={o.d} onClick={() => put("plan", { duration: o.d }, `Plan set to ${o.l}`)} disabled={!!saving} className={`${btn} !py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50`}>
+                      <CalendarDays size={13} /> {o.l}
+                    </button>
+                  ))}
+                  {!ownerCap && (
+                    <button onClick={() => put("plan", { duration: "unlimited" }, "Plan set to no expiry")} disabled={!!saving} className={`${btn} !py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50`}>
+                      <InfinityIcon size={13} /> No expiry
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-600">Or pick an exact end date</p>
+                <div className="flex flex-wrap gap-2">
+                  <input type="date" value={planDate} max={ownerCap || undefined} onChange={(e) => setPlanDate(e.target.value)} className={`${inputCls} w-auto`} />
+                  <button
+                    onClick={() => put("plan", { expiry: `${planDate}T23:59:59` }, "Plan date saved")}
+                    disabled={!!saving || !planDate}
+                    className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}
+                  >
+                    {saving === "plan" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save date
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "access" && user && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Integrations page</p>
+                  <p className="text-xs text-slate-500">
+                    {owner.hideIntegrations ? "Turned off for your account by the admin, so it stays off for your users." : "Let this user connect apps like Google Sheets and webhooks."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!hideIntegrations}
+                  aria-label="Integrations page"
+                  disabled={owner.hideIntegrations}
+                  onClick={() => setHideIntegrations((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${!hideIntegrations ? "bg-emerald-500" : "bg-slate-200"}`}
+                >
+                  <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${!hideIntegrations ? "translate-x-6" : "translate-x-1"}`} />
+                </button>
+              </div>
+              <div className="rounded-xl border border-slate-200">
+                <p className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">Report buttons</p>
+                <div className="divide-y divide-slate-100">
+                  {REPORT_ACTIONS.map((a) => {
+                    const lockedOff = owner.hiddenReportActions.includes(a.key);
+                    const shown = !hiddenReports.includes(a.key);
+                    return (
+                      <label key={a.key} className={`flex items-center justify-between gap-3 px-4 py-2.5 ${lockedOff ? "opacity-60" : "cursor-pointer"}`}>
+                        <span className="text-sm text-slate-800">
+                          {a.label}
+                          {lockedOff && <span className="ml-2 text-[10px] font-semibold text-slate-400">Set by admin</span>}
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={shown}
+                          disabled={lockedOff}
+                          onChange={() => setHiddenReports((h) => (shown ? [...h, a.key] : h.filter((k) => k !== a.key)))}
+                          className="h-4 w-4 accent-emerald-500"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {tab === "limits" && (
             <LimitsEditor
               limits={limits}
@@ -456,6 +637,17 @@ function UserDialog({
           ) : tab === "limits" ? (
             <button onClick={() => put("limits", { limits }, "Limits saved")} disabled={!!saving} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
               {saving === "limits" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save limits
+            </button>
+          ) : tab === "access" ? (
+            <button
+              onClick={async () => {
+                await put("integrations", { hideIntegrations }, "Integrations access saved");
+                await put("reports", { hiddenReportActions: hiddenReports }, "Report buttons saved");
+              }}
+              disabled={!!saving}
+              className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}
+            >
+              {saving === "integrations" || saving === "reports" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save access
             </button>
           ) : tab === "sidebar" ? (
             <button onClick={() => put("sidebar", { sidebar }, "Sidebar saved")} disabled={!!saving} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
@@ -558,6 +750,27 @@ function LimitsEditor({
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function StatCard({ icon: Icon, label, value, hint, tone }: { icon: any; label: string; value: string | number; hint: string; tone: "sky" | "emerald" | "red" | "amber" }) {
+  const tones = {
+    sky: "bg-sky-50 text-sky-600",
+    emerald: "bg-emerald-50 text-emerald-600",
+    red: "bg-red-50 text-red-600",
+    amber: "bg-amber-50 text-amber-600",
+  };
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex items-center gap-2">
+        <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${tones[tone]}`}>
+          <Icon size={16} />
+        </span>
+        <p className="text-xs font-semibold text-slate-500">{label}</p>
+      </div>
+      <p className="mt-2 truncate text-xl font-bold text-slate-900">{value}</p>
+      <p className="truncate text-[11px] text-slate-400">{hint}</p>
     </div>
   );
 }

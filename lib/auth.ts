@@ -5,6 +5,7 @@ import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
 import { resolveSwitchTarget, sessionFieldsFor } from "@/lib/account-switch";
 import { findBrandOwnerByHost, hostFromHeaders, userBelongsToOwner } from "@/lib/whitelabel";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -32,9 +33,9 @@ export const authOptions: NextAuthOptions = {
           if (!isNaN(expiry.getTime()) && expiry < new Date()) throw new Error("PLAN_EXPIRED");
         }
 
-        // On a client's white label domain, only that client and its sub-users may sign in.
+        // On a client's white label domain, only that client, its sub-users and the AllChat admin may sign in.
         const brandOwner = await findBrandOwnerByHost(hostFromHeaders(req?.headers as any));
-        if (brandOwner && user.name !== "TRL" && !userBelongsToOwner(user, brandOwner)) {
+        if (brandOwner && !isPlatformAdmin(user.name) && !userBelongsToOwner(user, brandOwner)) {
           throw new Error("WRONG_DOMAIN");
         }
 

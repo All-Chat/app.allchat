@@ -15,6 +15,23 @@ import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
 
 type Limit = { max: number; period: string };
 
+/** Report buttons a sub-user can be allowed or denied (same keys as the AllChat admin panel). */
+const REPORT_ACTIONS = ["brief", "loadSheet", "generateReport", "downloadExcel"];
+
+/** "1mo", "2w", "30d", "1y" -> future date; null for unknown input. */
+function parseDuration(duration: string): Date | null {
+  const m = String(duration || "").match(/^(\d{1,4})\s*(d|w|mo|y)$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  const d = new Date();
+  const unit = m[2].toLowerCase();
+  if (unit === "d") d.setDate(d.getDate() + n);
+  else if (unit === "w") d.setDate(d.getDate() + n * 7);
+  else if (unit === "mo") d.setMonth(d.getMonth() + n);
+  else d.setFullYear(d.getFullYear() + n);
+  return d;
+}
+
 async function tenantContext() {
   const session: any = await getServerSession(authOptions);
   const u = session?.user;
@@ -53,7 +70,7 @@ export async function GET() {
     const { tenant, tenantKey } = ctx;
 
     const subUsers: any[] = await User.find({ parentTenantId: tenantKey })
-      .select("name password accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks createdAt")
+      .select("name password accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -71,11 +88,18 @@ export async function GET() {
         // What this tenant set; the admin's own lists for the user are shown as locked
         sidebar: { disabled: s.tenantHiddenSidebarLinks || [], removed: s.tenantRemovedSidebarLinks || [] },
         adminSidebar: { disabled: s.hiddenSidebarLinks || [], removed: s.removedSidebarLinks || [] },
+        planExpiry: s.planExpiry || null,
+        hideIntegrations: !!s.hideIntegrations,
+        hiddenReportActions: Array.isArray(s.hiddenReportActions) ? s.hiddenReportActions : [],
         createdAt: s.createdAt || null,
       })),
       maxSubUsers: tenant.maxSubUsers || 0,
       currentSubUsersCount: subUsers.length,
       tenantLimits: { ...defaultLimits(), ...(tenant.limits || {}) },
+      // The tenant's own plan and permissions: sub-users can never get more than these
+      tenantPlanExpiry: tenant.planExpiry || null,
+      tenantHideIntegrations: !!tenant.hideIntegrations,
+      tenantHiddenReportActions: Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [],
       // Pages the admin turned off for the tenant itself (locked for every sub-user)
       tenantSidebar: (() => {
         const e = effectiveSidebar(tenant);
@@ -119,6 +143,10 @@ export async function POST(req: Request) {
       limits: checked.limits,
       tenantHiddenSidebarLinks: sidebar.disabled,
       tenantRemovedSidebarLinks: sidebar.removed,
+      // Start with the owner's plan and permissions; the owner can narrow them later
+      planExpiry: tenant.planExpiry || null,
+      hideIntegrations: !!tenant.hideIntegrations,
+      hiddenReportActions: Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [],
     });
 
     return NextResponse.json({ success: true, user: { _id: String(created._id), name: created.name } });
@@ -166,6 +194,27 @@ export async function PUT(req: Request) {
         subUser.accountStatus = "active";
         subUser.suspendedReason = null;
       }
+    } else if (action === "plan") {
+      // A sub-user's plan can't outlast the account owner's own plan
+      const cap: Date | null = tenant.planExpiry ? new Date(tenant.planExpiry) : null;
+      let expiry: Date | null;
+      if (body.duration === "unlimited") expiry = null;
+      else if (body.expiry) expiry = new Date(body.expiry);
+      else expiry = parseDuration(body.duration);
+      if (body.duration !== "unlimited" && (!expiry || isNaN(expiry.getTime()))) {
+        return NextResponse.json({ error: "Choose a valid plan length or date" }, { status: 400 });
+      }
+      if (cap && (!expiry || expiry > cap)) expiry = cap;
+      subUser.planExpiry = expiry;
+      if (subUser.accountStatus === "expired" && (!expiry || expiry > new Date())) subUser.accountStatus = "active";
+    } else if (action === "integrations") {
+      // Can't show Integrations to a sub-user if the admin hid them for the owner
+      subUser.hideIntegrations = tenant.hideIntegrations ? true : !!body.hideIntegrations;
+    } else if (action === "reports") {
+      const own: string[] = Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [];
+      const wanted: string[] = Array.isArray(body.hiddenReportActions) ? body.hiddenReportActions : [];
+      subUser.hiddenReportActions = Array.from(new Set([...wanted.filter((k) => REPORT_ACTIONS.includes(k)), ...own]));
+      subUser.markModified("hiddenReportActions");
     } else if (action === "credentials") {
       const name = String(body.name || "").trim();
       const password = String(body.password || "");
