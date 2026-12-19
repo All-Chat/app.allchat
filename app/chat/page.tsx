@@ -9,6 +9,7 @@
 
 "use client";
 
+import { useBrand } from "@/components/BrandProvider";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
@@ -140,6 +141,7 @@ const handleUnauthorized = (res: Response) => {
  * ========================================================= */
 
 export default function ChatPage() {
+  const brand = useBrand();
   const { data: session, status } = useSession();
 
   /* -------------------- STATE -------------------- */
@@ -1220,7 +1222,7 @@ export default function ChatPage() {
                     <div className="w-48 h-48 sm:w-[300px] sm:h-[300px] bg-emerald-100 rounded-full flex items-center justify-center mb-6 opacity-10 shadow-inner">
                       <MessageSquare className="w-20 h-20 sm:w-32 sm:h-32 text-emerald-800" />
                     </div>
-                    <h2 className="text-2xl sm:text-4xl font-light mb-2 text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-500 text-center">All Chat Web</h2>
+                    <h2 className="text-2xl sm:text-4xl font-light mb-2 text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-500 text-center">{brand.name} Web</h2>
                     <p className="text-sm text-gray-400 flex items-center gap-1.5 mt-1"><Lock size={12} /> End-to-end encrypted</p>
                   </div>
                 ) : messages.length === 0 ? (

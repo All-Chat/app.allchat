@@ -145,7 +145,7 @@ main {
 }
 
 .ac-gradient-text {
-  background: linear-gradient(90deg, #047857, #10b981 45%, #0ea5e9);
+  background: linear-gradient(90deg, var(--ac-primary), var(--ac-primary-2) 45%, #0ea5e9);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -162,17 +162,17 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background: linear-gradient(135deg, #059669, #10b981);
+  background: linear-gradient(135deg, var(--ac-primary), var(--ac-primary-2));
   color: #fff;
   font-weight: 600;
   border-radius: 0.75rem;
   padding: 0.6rem 1rem;
-  box-shadow: 0 6px 16px -6px rgba(5, 150, 105, 0.55);
+  box-shadow: 0 6px 16px -6px color-mix(in oklab, var(--ac-primary) 55%, transparent);
   transition: transform 0.2s var(--ac-ease), box-shadow 0.2s, filter 0.2s;
 }
 .ac-btn-primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px -8px rgba(5, 150, 105, 0.6);
+  box-shadow: 0 10px 22px -8px color-mix(in oklab, var(--ac-primary) 60%, transparent);
   filter: brightness(1.04);
 }
 .ac-btn-primary:active { transform: translateY(0) scale(0.98); }
@@ -311,14 +311,14 @@ button.bg-emerald-500.text-white:not(:disabled),
 button.bg-emerald-600.text-white:not(:disabled),
 a.bg-emerald-500.text-white,
 a.bg-emerald-600.text-white {
-  box-shadow: 0 6px 14px -6px rgba(5, 150, 105, 0.55);
+  box-shadow: 0 6px 14px -6px color-mix(in oklab, var(--ac-primary) 55%, transparent);
 }
 button.bg-emerald-500.text-white:not(:disabled):hover,
 button.bg-emerald-600.text-white:not(:disabled):hover,
 a.bg-emerald-500.text-white:hover,
 a.bg-emerald-600.text-white:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 20px -8px rgba(5, 150, 105, 0.6);
+  box-shadow: 0 10px 20px -8px color-mix(in oklab, var(--ac-primary) 60%, transparent);
 }
 
 /* 6. Empty states: softer, centred, gently tinted */

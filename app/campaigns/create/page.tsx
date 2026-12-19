@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { useBrand } from "@/components/BrandProvider";
 import { useEffect, useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
@@ -18,6 +19,7 @@ import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
 export default function CreateCampaign() {
+  const brand = useBrand();
   const { data: session, status } = useSession();
   const [templates, setTemplates] = useState<any[]>([]);
   const [tags, setTags] = useState<any[]>([]);
@@ -1221,12 +1223,12 @@ export default function CreateCampaign() {
                   {responsibilityChecked && <CheckCircle2 className="w-4 h-4 text-white" />}
                 </div>
                 <input type="checkbox" checked={responsibilityChecked} onChange={(e) => setResponsibilityChecked(e.target.checked)} className="hidden" />
-                <span className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">I understand that I am solely responsible for the contacts, message content, legal compliance, and any policy violations resulting from my use of AllChat. Violations may lead to message restrictions or suspension of my WhatsApp Business Account and/or AllChat account.</span>
+                <span className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">I understand that I am solely responsible for the contacts, message content, legal compliance, and any policy violations resulting from my use of {brand.name}. Violations may lead to message restrictions or suspension of my WhatsApp Business Account and/or {brand.name} account.</span>
               </label>
 
               <div className="bg-amber-50/80 border border-amber-200 text-amber-800 p-3 rounded-xl text-[11px] sm:text-xs font-medium flex items-start gap-2.5">
                 <div className="p-1 bg-amber-100 rounded-md shrink-0"><AlertCircle size={14} className="text-amber-600" /></div>
-                <span className="leading-relaxed">Please ensure you have recipient consent before sending this campaign. By continuing, you agree to the AllChat Terms of Service and WhatsApp Business Messaging Policies.</span>
+                <span className="leading-relaxed">Please ensure you have recipient consent before sending this campaign. By continuing, you agree to the {brand.name} Terms of Service and WhatsApp Business Messaging Policies.</span>
               </div>
             </div>
 

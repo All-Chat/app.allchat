@@ -7,6 +7,7 @@ import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
+import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
 import {
   Loader2, Shield, Wallet, IndianRupee, Save, RefreshCw,
   Users, AlertCircle, Eye, EyeOff, LogIn,
@@ -18,7 +19,7 @@ import {
   Tag, GitBranch, FileText, Send, UserPlus, ClipboardList,
   RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
   History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  CheckCircle2, XCircle, MessageSquare, Gift,
+  CheckCircle2, XCircle, MessageSquare, Gift, Sparkles,
   Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
@@ -68,7 +69,7 @@ const LIMIT_PRESETS = [
 
 
 type LimitValue = { max: number; period: string };
-type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling";
+type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel";
 
 function getLimitColor(color: string) {
   const map: Record<string, any> = {
@@ -492,9 +493,6 @@ export default function AdminBillingPage() {
             <button onClick={() => setShowCreateModal(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:from-indigo-600 hover:to-blue-600 transition-all w-full sm:w-auto">
               <UserPlus size={16} /> Create User
             </button>
-            <Link href="/admin/whitelabel" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-violet-500 to-purple-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:from-violet-600 hover:to-purple-600 transition-all w-full sm:w-auto">
-              <Building2 size={16} /> White Label
-            </Link>
             <button onClick={() => { fetchUsers(); fetchRequests(); }} disabled={loading} className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 shadow-sm transition-all w-full sm:w-auto justify-center">
               <RefreshCw size={16} className={loading ? "animate-spin text-amber-500" : ""} /> Refresh
             </button>
@@ -585,6 +583,7 @@ export default function AdminBillingPage() {
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${sc.bg} ${sc.text} ${sc.border} flex items-center gap-1 shrink-0`}><span className={`w-1.5 h-1.5 rounded-full ${sc.dot}`} />{user.accountStatus?.toUpperCase()}</span>
                             {user.planDuration && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0"><Clock size={9} /> {planLabel}</span>}
                             {user.isTenant && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shrink-0"><Building2 size={9} /> Tenant</span>}
+                            {user.whiteLabel?.enabled && <span title={user.whiteLabel?.brandUrl || ""} className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0"><Sparkles size={9} /> {user.whiteLabel?.appName || "White Label"}</span>}
                             {activeLimits > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 shrink-0"><Gauge size={9} /> {activeLimits} limit{activeLimits > 1 ? "s" : ""}</span>}
                             {user.hideIntegrations && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><EyeOff size={9} /> Integrations Hidden</span>}
                             {user.hiddenSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><Lock size={9} /> {user.hiddenSidebarLinks.length} Disabled</span>}
@@ -662,7 +661,7 @@ export default function AdminBillingPage() {
 
                   {isEditing && (
                     <div className="border-t border-slate-100 bg-slate-50/50">
-                      <div className="flex flex-nowrap items-center overflow-hidden border-b border-slate-200 px-4 sm:px-6">
+                      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-slate-200 px-4 sm:px-6">
                         {[
                           { id: "billing", label: "Billing", icon: Wallet },
                           { id: "plan", label: "Plan", icon: CalendarDays },
@@ -674,7 +673,8 @@ export default function AdminBillingPage() {
                           { id: "sidebar", label: "Sidebar", icon: LayoutGrid },
                           { id: "reports", label: "Reports", icon: BarChart3 },
                           { id: "logs", label: "Logs", icon: History },
-                          { id: "msgBilling", label: "Msg Billing", icon: MessageSquare }
+                          { id: "msgBilling", label: "Msg Billing", icon: MessageSquare },
+                          { id: "whitelabel", label: "White Label", icon: Sparkles }
                         ].map(tab => (
                           <button
                             key={tab.id}
@@ -1097,6 +1097,10 @@ export default function AdminBillingPage() {
                               </button>
                             </div>
                           </div>
+                        )}
+                        {/* ==================== WHITE LABEL TAB ==================== */}
+                        {editTab === "whitelabel" && (
+                          <WhiteLabelTab userId={user._id} adminKey={adminKey} onClose={cancelEdit} />
                         )}
                         {/* ==================== LOGS TAB ==================== */}
                         {editTab === "logs" && (

@@ -240,7 +240,15 @@ const UserSchema = new mongoose.Schema(
       logoUrl: { type: String, default: "" },
       primaryColor: { type: String, default: "#10b981" },
       supportEmail: { type: String, default: "" },
-      brandUrl: { type: String, default: "" },
+      /** Custom domain without protocol, e.g. app.therealleads.in */
+      brandUrl: { type: String, default: "", index: true },
+      faviconUrl: { type: String, default: "" },
+      loginTagline: { type: String, default: "" },
+      hideChatbot: { type: Boolean, default: false },
+      /** SSL setup for brandUrl: none | pending | active | failed */
+      sslStatus: { type: String, default: "none" },
+      sslMessage: { type: String, default: "" },
+      sslUpdatedAt: { type: Date, default: null },
     },
 
     /* Google Sheets Integration */

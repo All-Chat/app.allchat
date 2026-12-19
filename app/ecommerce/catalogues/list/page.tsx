@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 'use client'
 
+import { useBrand } from "@/components/BrandProvider";
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import MetaSyncButton from '@/components/ecommerce/MetaSyncButton'
 import { useRouter } from 'next/navigation'
@@ -166,6 +167,7 @@ function getMetaStatus(status?: string) {
 }
 
 export default function CatalogueListPage() {
+  const brand = useBrand();
   const router = useRouter()
 
   const [catalogues, setCatalogues] = useState<Catalogue[]>([])
@@ -1321,7 +1323,7 @@ export default function CatalogueListPage() {
               <span className="font-semibold text-gray-900">
                 {selected.name}
               </span>
-              ? It is deleted on Meta first, then from AllChat. Your products will
+              ? It is deleted on Meta first, then from {brand.name}. Your products will
               not be deleted.
             </p>
 

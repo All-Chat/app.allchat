@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { useBrand } from "@/components/BrandProvider";
 import { useState, useEffect, useRef, Suspense } from "react";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
@@ -19,6 +20,7 @@ import "react-toastify/dist/ReactToastify.css";
 import { useSearchParams } from "next/navigation";
 
 function EditCampaignContent() {
+  const brand = useBrand();
   const searchParams = useSearchParams();
   const campaignId = searchParams.get("id");
 
@@ -1135,7 +1137,7 @@ function EditCampaignContent() {
                   {responsibilityChecked && <CheckCircle2 className="w-4 h-4 text-white" />}
                 </div>
                 <input type="checkbox" checked={responsibilityChecked} onChange={(e) => setResponsibilityChecked(e.target.checked)} className="hidden" />
-                <span className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">I understand that I am solely responsible for all contacts, messages, campaigns, complaints, legal claims, and any policy violations resulting from my use of AllChat, and that violations may result in account suspension or termination.</span>
+                <span className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">I understand that I am solely responsible for all contacts, messages, campaigns, complaints, legal claims, and any policy violations resulting from my use of {brand.name}, and that violations may result in account suspension or termination.</span>
               </label>
 
               <div className="bg-amber-50/80 border border-amber-200 text-amber-800 p-3 rounded-xl text-[11px] sm:text-xs font-medium flex items-start gap-2.5">

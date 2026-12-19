@@ -191,6 +191,9 @@ export async function GET(req: Request) {
         parentTenantId: (u as any).parentTenantId || null,
         maxSubUsers: (u as any).maxSubUsers || 0,
         subUsersList,
+        whiteLabel: (u as any).whiteLabel?.enabled
+          ? { enabled: true, appName: (u as any).whiteLabel.appName || "", brandUrl: (u as any).whiteLabel.brandUrl || "" }
+          : null,
         googleSheetId: (u as any).googleSheetId || null,
         hideIntegrations: (u as any).hideIntegrations || false,
         maxEnabledCountries: (u as any).maxEnabledCountries || 0,

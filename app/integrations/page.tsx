@@ -8,14 +8,19 @@ import { Blocks, Search, CheckCircle2, ArrowRight, BellRing, Check, Sparkles, Pl
 import Sidebar from "@/components/Sidebar";
 import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
-import { CATEGORIES, INTEGRATIONS, type CategoryId, type Integration, type StatusKey } from "@/components/integrations/catalog";
+import { CATEGORIES, INTEGRATIONS as ALL_INTEGRATIONS, type CategoryId, type Integration, type StatusKey } from "@/components/integrations/catalog";
 import SetupPanel from "@/components/integrations/SetupPanel";
+import { useBrand } from "@/components/BrandProvider";
+import { rebrandDeep } from "@/lib/brand";
 
 type Filter = "all" | "connected" | "native" | "soon";
 
 const REQUESTS_KEY = "allchat:integration-requests";
 
 export default function IntegrationsPage() {
+  const brand = useBrand();
+  // Catalogue text with "AllChat" swapped for the white label name
+  const INTEGRATIONS = useMemo(() => rebrandDeep(ALL_INTEGRATIONS, brand), [brand]);
   const { status } = useSession();
   const router = useRouter();
 
@@ -118,7 +123,7 @@ export default function IntegrationsPage() {
         i.powers.some((p) => p.toLowerCase().includes(q))
       );
     });
-  }, [query, category, filter, isConnected]);
+  }, [INTEGRATIONS, query, category, filter, isConnected]);
 
   const counts = useMemo(
     () => ({
@@ -127,10 +132,10 @@ export default function IntegrationsPage() {
       native: INTEGRATIONS.filter((i) => i.kind === "native").length,
       soon: INTEGRATIONS.filter((i) => i.kind === "soon").length,
     }),
-    [isConnected]
+    [INTEGRATIONS, isConnected]
   );
 
-  const popular = useMemo(() => INTEGRATIONS.filter((i) => i.popular), []);
+  const popular = useMemo(() => INTEGRATIONS.filter((i) => i.popular), [INTEGRATIONS]);
 
   const toggleRequest = (i: Integration) => {
     const already = requested.includes(i.id);
@@ -165,7 +170,7 @@ export default function IntegrationsPage() {
           <PageHeader
             icon={Blocks}
             title="Integrations"
-            description="Connect AllChat with the apps you already use for chat, sales, payments and automation."
+            description={`Connect ${brand.name} with the apps you already use for chat, sales, payments and automation.`}
             actions={
               <Link href="/settings" className={headerBtn.secondary}>
                 <PlugZap size={16} /> Connection settings
@@ -215,7 +220,7 @@ export default function IntegrationsPage() {
             <section className="space-y-3">
               <div className="flex items-center gap-2">
                 <Sparkles size={16} className="text-emerald-600" />
-                <h2 className="text-base font-bold text-slate-900">Popular with AllChat businesses</h2>
+                <h2 className="text-base font-bold text-slate-900">Popular with {brand.name} businesses</h2>
               </div>
               <Grid>
                 {popular.map((i) => (

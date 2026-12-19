@@ -61,6 +61,5 @@ export async function sessionFieldsFor(user: any) {
     tenantId: user.tenantId,
     parentTenantId: user.parentTenantId,
     parentTenantName,
-    whiteLabel: user.whiteLabel,
   };
 }
