@@ -63,13 +63,16 @@ export const authOptions: NextAuthOptions = {
     },
   ],
   callbacks: {
-    // Keep redirects on the domain the user is on (white label domains differ from NEXTAUTH_URL).
+    // next-auth's client parses this with new URL(), so it must always be a full URL.
+    // Allows your own domain and white label client domains (so users stay on the domain they're on).
     async redirect({ url, baseUrl }) {
-      if (url.startsWith("/")) return url;
+      if (url.startsWith("/")) return `${baseUrl}${url}`;
       try {
-        if (new URL(url).origin === baseUrl) return url;
+        const u = new URL(url);
+        if (u.origin === baseUrl) return url;
+        if (u.protocol === "https:" && (await findBrandOwnerByHost(hostFromHeaders({ host: u.host })))) return url;
       } catch {}
-      return "/";
+      return baseUrl;
     },
     async jwt({ token, user, trigger, session }) {
       const t = token as any;
