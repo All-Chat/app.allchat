@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import Segment from "@/models/Segment";
 import { evaluateSegment, getScopeUserIds, sanitizeDefinition } from "@/lib/segments";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 
 export const maxDuration = 120;
 
@@ -37,6 +38,9 @@ export async function POST(req: Request) {
     const exists = await Segment.findOne({ userId: { $in: userIds }, name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") }).select("_id").lean();
     if (exists) return NextResponse.json({ error: "A segment with this name already exists" }, { status: 400 });
 
+    const blocked = await limitGuard(session.user.id, "segments");
+    if (blocked) return blocked;
+
     const def = sanitizeDefinition(body);
     const members = await evaluateSegment(userIds, def);
     const user: any = session.user;
@@ -52,6 +56,7 @@ export async function POST(req: Request) {
       lastCount: members.length,
       lastComputedAt: new Date(),
     });
+    await incrementUsage(session.user.id, "segments");
     return NextResponse.json({ success: true, segment });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

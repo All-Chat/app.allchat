@@ -254,7 +254,10 @@ const UserSchema = new mongoose.Schema(
     },
 
     hideIntegrations: { type: Boolean, default: false },
+    // Sidebar links the admin turned off. "Disabled" stays visible but greyed out and locked;
+    // "removed" (Hide in the admin panel) disappears from the sidebar completely. Both block the page.
     hiddenSidebarLinks: { type: [String], default: [] },
+    removedSidebarLinks: { type: [String], default: [] },
 
     /* =====================================================
        HIDDEN REPORT ACTIONS

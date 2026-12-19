@@ -33,7 +33,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { hiddenLinks } = useHiddenLinks(open ? "open" : "closed");
+  const { hiddenLinks, removedLinks } = useHiddenLinks(open ? "open" : "closed");
 
   useEffect(() => {
     if (open) {
@@ -51,7 +51,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       router.push(href);
       onClose();
     };
-    const pages: Item[] = allNavLinks.map((l) => {
+    const pages: Item[] = allNavLinks.filter((l) => !isLinkDisabled(removedLinks, l.href, l.category)).map((l) => {
       const disabled = isLinkDisabled(hiddenLinks, l.href, l.category);
       return {
         id: l.href,
@@ -86,7 +86,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     return [...pages, ...actions].filter(
       (i) => i.name.toLowerCase().includes(term) || i.group.toLowerCase().includes(term)
     );
-  }, [q, recent, router, onClose, hiddenLinks]);
+  }, [q, recent, router, onClose, hiddenLinks, removedLinks]);
 
   useEffect(() => {
     if (active >= items.length) setActive(0);

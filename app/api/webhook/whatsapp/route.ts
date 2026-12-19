@@ -27,6 +27,7 @@ import mongoose from "mongoose";
 import { Job, Cache } from "@/lib/queue";
 import { describeOrder, saveWhatsAppOrder, onOrderReceived, handleCheckoutReply } from "@/lib/orders";
 import { emitEvent } from "@/lib/integrations/server";
+import { isActionStep, runActionStep, exitTargets } from "@/lib/workflow-actions";
 
 export const runtime = "nodejs";
 
@@ -1587,6 +1588,20 @@ async function processWorkflowStep(
 ) {
   const step = steps[stepId];
   if (!step) return;
+
+  // Logic & action steps (If/Else, Business Hours, A/B, Go To, Template, Drip, Tags, Pipeline, Sheet, Webhook)
+  if (isActionStep(step.stepType)) {
+    const result = await runActionStep(step, { userId, tenantId, accessToken, phoneNumberId, phone: customerNumber, workflow: matchedWorkflow });
+    if (!result) return;
+    if ("jump" in result) {
+      const wf = result.jump.workflow;
+      return await processWorkflowStep(result.jump.stepId, wf.steps, wf, accessToken, phoneNumberId, customerNumber, userId, tenantId, baseUrl);
+    }
+    for (const target of exitTargets(step, steps, result.handle)) {
+      await processWorkflowStep(target, steps, matchedWorkflow, accessToken, phoneNumberId, customerNumber, userId, tenantId, baseUrl);
+    }
+    return;
+  }
 
   if (step.stepType === "delay_node") {
     if (step.delaySeconds > 0) {

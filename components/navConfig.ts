@@ -50,6 +50,7 @@ import {
   QrCode,
   Sparkles,
   ScanLine,
+  Contact,
 } from "lucide-react";
 
 export type IconType = React.ComponentType<{ className?: string }>;
@@ -134,6 +135,7 @@ export const categories: NavCategory[] = [
     title: "Contacts",
     icon: BookUser,
     items: [
+      { name: "All Contacts", icon: Contact, href: "/contacts" },
       { name: "Opted-Out Numbers", icon: Ban, href: "/opt-numbers" },
       { name: "Create Form", icon: FormInput, href: "/forms" },
       { name: "Form Responses", icon: ClipboardCheck, href: "/forms/responses" },

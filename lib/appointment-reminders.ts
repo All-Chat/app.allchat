@@ -15,6 +15,8 @@ import Message from "../models/Message";
 import User from "../models/User";
 import Template from "../models/Template";
 import Transaction from "../models/Transaction";
+import LeadType from "../models/LeadType";
+import StaffReminder from "../models/Reminder";
 import { getPriceForCategory } from "./billing";
 import {
   formatDateLabel,
@@ -45,6 +47,10 @@ export type ReminderRule = {
   direction: "before" | "after";
   message: string;
   template: TemplateRef;
+  // Follow-up options ("after" reminders)
+  sendMessage?: boolean;
+  onlyCompleted?: boolean;
+  staffTask?: { enabled: boolean; leadTypeId: string; note: string } | null;
 };
 
 const UNIT_MS = { minutes: 60000, hours: 3600000, days: 86400000 } as const;
@@ -100,6 +106,7 @@ export function reminderState(rule: ReminderRule, appt: any, now = Date.now()) {
   if (!["booked", "completed"].includes(appt.status)) return "expired";
   if (now < due) return "wait";
   if (now > due + AFTER_GRACE_MS) return "expired";
+  if (rule.onlyCompleted && appt.status !== "completed") return "wait"; // until staff marks it Completed
   return "due";
 }
 
@@ -301,6 +308,43 @@ export async function notifyCustomer(opts: {
 }
 
 // ---------------------------------------------------------------------------
+// Staff follow-up: put the customer in a lead pipeline and add a reminder for
+// the team (shown in the bell / Reminder Center), due now.
+// ---------------------------------------------------------------------------
+async function createStaffFollowUp(appt: any, rule: ReminderRule) {
+  const lt: any = await LeadType.findOne({ _id: rule.staffTask!.leadTypeId });
+  if (!lt) return;
+  const last10 = String(appt.phone || "").replace(/\D/g, "").slice(-10);
+  let contact = (lt.contacts || []).find((c: any) => String(c.phone || "").replace(/\D/g, "").slice(-10) === last10);
+  if (!contact) {
+    lt.contacts.push({ name: appt.customerName || appt.phone, phone: appt.phone, notes: `${appt.serviceName} on ${appt.date}`, source: "WhatsApp" });
+    await lt.save();
+    contact = lt.contacts[lt.contacts.length - 1];
+  }
+  const fill = (s: string) =>
+    String(s || "")
+      .replace(/\{name\}/g, appt.customerName || "")
+      .replace(/\{service\}/g, appt.serviceName || "")
+      .replace(/\{date\}/g, formatDateLabel(appt.date, true))
+      .replace(/\{time\}/g, formatTimeLabel(appt.time))
+      .replace(/\{phone\}/g, appt.phone || "");
+  const now = new Date();
+  await StaffReminder.create({
+    userId: appt.userId,
+    tenantId: appt.tenantId || lt.tenantId || null,
+    createdBy: appt.userId,
+    leadTypeId: lt._id,
+    contactId: contact._id,
+    contactName: appt.customerName || appt.phone,
+    phone: appt.phone,
+    message: fill(rule.staffTask!.note) || `Follow up with ${appt.customerName || appt.phone} about their ${appt.serviceName} (${formatDateLabel(appt.date, true)})`,
+    followUpAt: now,
+    notifications: [{ label: "Appointment follow-up", offsetMinutes: 0, notifyAt: now, status: "pending" }],
+    status: "active",
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Jobs
 // ---------------------------------------------------------------------------
 async function runReminders() {
@@ -328,7 +372,8 @@ async function runReminders() {
         const state = reminderState(rule, appt, now);
         if (state !== "due" && state !== "skip") continue;
 
-        if (state === "due") {
+        const sendsMessage = rule.direction !== "after" || rule.sendMessage !== false;
+        if (state === "due" && sendsMessage) {
           const cost = await templateCost(appt.userId, rule.template);
           if (!cost.affordable) {
             // Not claimed, so it is tried again every minute until recharged (or too late).
@@ -357,7 +402,11 @@ async function runReminders() {
         );
         if (!claimed || state === "skip") continue;
 
-        const res = await notifyCustomer({
+        if (rule.direction === "after" && rule.staffTask?.enabled) {
+          await createStaffFollowUp(appt, rule).catch((e) => console.error("[appointments] staff follow-up failed:", e?.message));
+        }
+
+        const res = !sendsMessage ? { ok: true as const, error: null } : await notifyCustomer({
           userId: appt.userId,
           phone: appt.phone,
           template: rule.template,

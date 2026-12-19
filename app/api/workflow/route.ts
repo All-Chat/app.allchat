@@ -8,6 +8,15 @@ import { authOptions } from "@/lib/auth";
 import { checkLimit, incrementUsage } from "@/lib/limits";
 
 // GET ALL WORKFLOWS
+/** Workflow name from the request; falls back to the first trigger keyword. */
+function workflowName(raw: any, triggers: any[] = []): string {
+  const name = typeof raw === "string" ? raw.trim().slice(0, 80) : "";
+  if (name) return name;
+  const kw = (triggers || []).map((t: any) => String(t?.keyword || "").trim()).find(Boolean);
+  if (!kw) return "Untitled Workflow";
+  return kw === "*" ? "Any message" : `Reply to "${kw.slice(0, 40)}"`;
+}
+
 export async function GET() {
   await connectDB();
 
@@ -66,7 +75,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { triggers, steps, rootStepId, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
+    const { name, triggers, steps, rootStepId, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
 
     if (!triggers || triggers.length === 0) {
       return NextResponse.json(
@@ -154,6 +163,7 @@ export async function POST(req: Request) {
       createdBy: userId,
       wabaPhoneNumberId,
       wabaPhoneNumber,
+      name: workflowName(name, triggers),
       triggers,
       steps,
       rootStepId,
@@ -186,7 +196,7 @@ export async function PUT(req: Request) {
       );
     }
 
-    const { id, triggers, steps, rootStepId, active, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
+    const { id, name, triggers, steps, rootStepId, active, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
 
     if (!id) {
       return NextResponse.json(
@@ -200,6 +210,7 @@ export async function PUT(req: Request) {
     if (steps !== undefined) updateData.steps = steps;
     if (rootStepId !== undefined) updateData.rootStepId = rootStepId;
     if (active !== undefined) updateData.active = active;
+    if (name !== undefined) updateData.name = workflowName(name, triggers);
 
     // ✅ Allow updating the linked WABA number
     if (bodyWabaPhoneNumberId !== undefined) {

@@ -63,9 +63,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  CalendarClock, GitBranch } from "lucide-react";
+  CalendarClock, GitBranch, Pencil } from "lucide-react";
 
 import { useSession } from "next-auth/react";
+import { ACTION_NODE_DEFS, ACTION_TYPES, actionDef, actionHandleColor, actionNodeTypes } from "@/components/workflow/ActionNodes";
 
 /* ============================================================================
    1. TYPES & INTERFACES
@@ -95,7 +96,8 @@ type Step = {
     | "form_node"
     | "delay_node"
     | "appointment_node"
-    | "inactivity_node";
+    | "inactivity_node"
+    | (typeof ACTION_TYPES)[number];
   message: string;
   buttons: Button[];
   position?: { x: number; y: number };
@@ -111,10 +113,13 @@ type Step = {
   nextStepId?: string | null;
   repeatCount?: number;
   triggerActions?: any[];
+  config?: any;
+  outputs?: Record<string, string[]>;
 };
 
 type Workflow = {
   _id: string;
+  name?: string;
   triggers: Trigger[];
   steps: Record<string, Step>;
   rootStepId: string;
@@ -1185,6 +1190,7 @@ const nodeTypes = {
   delay_node: DelayNode,
   appointment_node: AppointmentNode,
   inactivity_node: InactivityNode,
+  ...actionNodeTypes,
 };
 
 /* ============================================================================
@@ -1208,6 +1214,7 @@ function FlowCanvas({
   onWabaNumberChange: (id: string | null) => void;
 }) {
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const [wfName, setWfName] = useState(initialData.name && initialData.name !== "Untitled Workflow" ? initialData.name : "");
 
   // Full-screen editor: Esc exits, and the page behind it stops scrolling.
   useEffect(() => {
@@ -1289,6 +1296,7 @@ function FlowCanvas({
           serviceName: step.serviceName,
           askDob: step.askDob,
           confirmationMessage: step.confirmationMessage || "",
+          ...(actionDef(step.stepType) ? { config: step.config || actionDef(step.stepType)!.defaultConfig() } : {}),
         },
         draggable: true,
       });
@@ -1424,6 +1432,26 @@ function FlowCanvas({
           style: { stroke: "#f43f5e", strokeWidth: 2 },
         });
       }
+      // Logic & action steps: one edge per target of each exit
+      if (actionDef(step.stepType) && step.outputs) {
+        Object.entries(step.outputs as Record<string, string[]>).forEach(([handle, targets]) => {
+          (Array.isArray(targets) ? targets : [targets]).forEach((target) => {
+            if (!target || !initialData.steps[target]) return;
+            const isTag = initialData.steps[target].stepType === "tag_node";
+            const color = isTag ? "#6366f1" : actionHandleColor(step.stepType, handle) || "#3b82f6";
+            initEdges.push({
+              id: uid(),
+              source: step.id,
+              sourceHandle: handle,
+              target,
+              animated: true,
+              type: "default",
+              markerEnd: { type: MarkerType.ArrowClosed, color },
+              style: { stroke: color, strokeWidth: 2 },
+            });
+          });
+        });
+      }
       // ✅ Removed tag_node and opt_in_node nextStepId initialization since they have no output handles
     });
     setNodes(initNodes);
@@ -1497,6 +1525,10 @@ function FlowCanvas({
           if (sourceHandle === "call-out") strokeColor = "#f43f5e";
           if (sourceHandle === "tag-out") strokeColor = "#6366f1";
           if (sourceHandle === "optin-out") strokeColor = "#f97316";
+          if (targetCategory === "flow") {
+            const actionColor = actionHandleColor(nodes.find((n) => n.id === source)?.type, sourceHandle);
+            if (actionColor) strokeColor = actionColor;
+          }
 
           return [createEdge(strokeColor), ...filtered];
         });
@@ -1531,6 +1563,7 @@ function FlowCanvas({
       if (type === "delay_node") newData = { delaySeconds: 10 };
       if (type === "appointment_node") newData = { serviceName: APPT_DEFAULT_SERVICE, message: APPT_DEFAULT_MESSAGE, bookingMode: "ai", askDob: true, confirmationMessage: "" };
       if (type === "inactivity_node") newData = { message: "Hey! We noticed you haven't responded. Are you still there? 🙂", delaySeconds: 30, repeatCount: 1 };
+      if (actionDef(type)) newData = { config: actionDef(type)!.defaultConfig() };
       setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
     },
     [screenToFlowPosition, setNodes]
@@ -1551,6 +1584,7 @@ function FlowCanvas({
     if (type === "delay_node") newData = { delaySeconds: 10 };
     if (type === "appointment_node") newData = { serviceName: APPT_DEFAULT_SERVICE, message: APPT_DEFAULT_MESSAGE, bookingMode: "ai", askDob: true, confirmationMessage: "" };
     if (type === "inactivity_node") newData = { message: "Hey! We noticed you haven't responded. Are you still there? 🙂", delaySeconds: 30, repeatCount: 1 };
+    if (actionDef(type)) newData = { config: actionDef(type)!.defaultConfig() };
     setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
   };
 
@@ -1586,7 +1620,7 @@ function FlowCanvas({
     // ✅ Find the MAIN flow root step (Message, URL, Call, Form, Delay)
     const mainFlowEdge = triggerEdges.find((e) => {
       const t = nodes.find((n) => n.id === e.target);
-      return t && ["message", "url_action", "call_action", "form_node", "delay_node", "appointment_node"].includes(t.type || "");
+      return t && ["message", "url_action", "call_action", "form_node", "delay_node", "appointment_node", ...ACTION_TYPES].includes(t.type || "");
     });
     const rootStepId = mainFlowEdge ? mainFlowEdge.target : null;
 
@@ -1596,7 +1630,7 @@ function FlowCanvas({
       .map((e) => ({ stepId: e.target, type: nodes.find((n) => n.id === e.target)?.type }));
 
     nodes
-      .filter((n) => ["message", "url_action", "call_action", "tag_node", "opt_in_node", "form_node", "delay_node", "appointment_node", "inactivity_node"].includes(n.type || ""))
+      .filter((n) => ["message", "url_action", "call_action", "tag_node", "opt_in_node", "form_node", "delay_node", "appointment_node", "inactivity_node", ...ACTION_TYPES].includes(n.type || ""))
       .forEach((n) => {
         const buttonsWithLinks = n.data.buttons
           ? n.data.buttons.map((btn: Button) => {
@@ -1684,6 +1718,13 @@ function FlowCanvas({
           const callTargetEdge = edges.find((e) => e.source === n.id && e.sourceHandle === "call-out");
           stepData.nextStepId = callTargetEdge?.target || null;
         }
+        const def = actionDef(stepType);
+        if (def) {
+          stepData.config = n.data.config || def.defaultConfig();
+          stepData.outputs = Object.fromEntries(
+            def.outputs.map((o) => [o.handle, edges.filter((e) => e.source === n.id && e.sourceHandle === o.handle).map((e) => e.target)])
+          );
+        }
         // ✅ Removed logic for tag_node and opt_in_node nextStepId since they have no output handles
         if (stepType === "inactivity_node") {
           stepData.message = n.data.message || "Are you still there?";
@@ -1694,11 +1735,11 @@ function FlowCanvas({
       });
 
     if (!cleanTriggers.length || !rootStepId) {
-      alert("Need at least one trigger and a valid main flow step (Message, URL, Call, Form, Delay, Book Appointment).");
+      alert("Need at least one trigger and a valid main flow step (Message, URL, Call, Form, Delay, Book Appointment or a Logic/Action step).");
       return;
     }
 
-    onSave({ _id: editId || "", triggers: cleanTriggers, steps, rootStepId, wabaPhoneNumberId: selectedWabaNumberId });
+    onSave({ _id: editId || "", name: wfName.trim(), triggers: cleanTriggers, steps, rootStepId, wabaPhoneNumberId: selectedWabaNumberId });
   };
 
   return (
@@ -1712,7 +1753,14 @@ function FlowCanvas({
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${editId ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"}`}>
             <WorkflowIcon size={16} />
           </div>
-          <h2 className="text-sm font-bold text-gray-900">{editId ? "Edit Workflow" : "New Workflow"}</h2>
+          <input
+            value={wfName}
+            onChange={(e) => setWfName(e.target.value)}
+            maxLength={80}
+            placeholder={editId ? "Workflow name" : "Name this workflow…"}
+            aria-label="Workflow name"
+            className="w-40 sm:w-56 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-sm font-bold text-gray-900 placeholder:font-medium placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+          />
 
           <div className="flex items-center gap-2 ml-2" ref={numberDropdownRef}>
             {wabaNumbers.length > 0 ? (
@@ -1807,6 +1855,24 @@ function FlowCanvas({
                 </div>
               </div>
             ))}
+            <h3 className="hidden md:block text-xs font-bold text-gray-500 uppercase tracking-wider mt-4 mb-2">Logic &amp; Actions</h3>
+            {ACTION_NODE_DEFS.map(({ type, icon: Icon, label, sub, color }) => (
+              <div
+                key={type}
+                onDragStart={(e) => e.dataTransfer.setData("application/reactflow", type)}
+                onClick={() => handleQuickAdd(type)}
+                draggable
+                className="flex items-center gap-2 p-2.5 bg-white border border-gray-200 rounded-xl cursor-grab hover:shadow-sm transition-all shrink-0 w-40 md:w-full active:scale-95"
+              >
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: color + "1f", color }}>
+                  <Icon size={14} />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-gray-800">{label}</p>
+                  <p className="text-[10px] text-gray-400">{sub}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -1847,6 +1913,8 @@ function FlowCanvas({
                   ? "#d946ef"
                   : n.type === "appointment_node"
                   ? "#06b6d4"
+                  : actionDef(n.type)
+                  ? actionDef(n.type)!.color
                   : "#10b981"
               }
             />
@@ -1908,14 +1976,24 @@ function WorkflowCard({
   onDelete,
   onToggleActive,
   onExport,
+  onRename,
 }: {
   wf: Workflow;
   onEdit: (wf: Workflow) => void;
   onDelete: (id: string) => void;
   onToggleActive: (id: string, currentActive: boolean) => void;
   onExport: (wf: Workflow) => void;
+  onRename: (id: string, name: string) => Promise<boolean>;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const untitled = !wf.name || wf.name === "Untitled Workflow";
+  const commitRename = async () => {
+    const next = draftName.trim();
+    if (!next || next === wf.name) return setRenaming(false);
+    if (await onRename(wf._id, next)) setRenaming(false);
+  };
   const rootStep = wf.steps[wf.rootStepId];
   const hasListMode = Object.values(wf.steps).some((s) => s.buttons && s.buttons.length > 3);
   const isActive = wf.active !== false;
@@ -1930,6 +2008,42 @@ function WorkflowCard({
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
+            <div className="mb-2 flex items-center gap-2" onClick={(e) => renaming && e.stopPropagation()}>
+              {renaming ? (
+                <>
+                  <input
+                    autoFocus
+                    value={draftName}
+                    maxLength={80}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitRename();
+                      if (e.key === "Escape") setRenaming(false);
+                    }}
+                    aria-label="Workflow name"
+                    className="min-w-0 flex-1 rounded-lg border border-emerald-300 px-2.5 py-1 text-base font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                  <button onClick={commitRename} className="rounded-lg bg-emerald-500 p-1.5 text-white hover:bg-emerald-600" aria-label="Save name"><Check size={14} /></button>
+                  <button onClick={() => setRenaming(false)} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100" aria-label="Cancel rename"><X size={14} /></button>
+                </>
+              ) : (
+                <>
+                  <h3 className={`truncate text-base font-bold ${untitled ? "text-gray-400 italic" : "text-gray-900"}`}>{untitled ? "Untitled workflow" : wf.name}</h3>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDraftName(untitled ? "" : wf.name || "");
+                      setRenaming(true);
+                    }}
+                    title="Rename"
+                    aria-label="Rename workflow"
+                    className="rounded-lg p-1 text-gray-300 hover:bg-gray-100 hover:text-gray-700 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                </>
+              )}
+            </div>
             <div className="flex items-center gap-2 mb-3 flex-wrap">
               <span className="text-[11px] text-amber-700 font-bold uppercase tracking-wider mr-1">Triggers:</span>
               {wf.triggers.map((t, i) => (
@@ -2149,7 +2263,7 @@ export default function Home() {
 
   const save = async (wfData: any) => {
     try {
-      const payload = { triggers: wfData.triggers, steps: wfData.steps, rootStepId: wfData.rootStepId, wabaPhoneNumberId: wfData.wabaPhoneNumberId || selectedWabaNumberId };
+      const payload = { name: wfData.name || "", triggers: wfData.triggers, steps: wfData.steps, rootStepId: wfData.rootStepId, wabaPhoneNumberId: wfData.wabaPhoneNumberId || selectedWabaNumberId };
       if (editId && editId !== "new") {
         const res = await fetch("/api/workflow", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: editId, ...payload }) });
         if (res.ok) showToast("Workflow updated!");
@@ -2173,6 +2287,20 @@ export default function Home() {
       load();
     } catch (err: any) {
       showToast(err.message || "Something went wrong", "error");
+    }
+  };
+
+  const rename = async (id: string, name: string) => {
+    try {
+      const res = await fetch("/api/workflow", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, name }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.success === false) throw new Error(d.message || "Rename failed");
+      setWorkflows((list) => list.map((w) => (w._id === id ? { ...w, name: d.wf?.name || name } : w)));
+      showToast("Workflow renamed");
+      return true;
+    } catch (err: any) {
+      showToast(err.message || "Rename failed", "error");
+      return false;
     }
   };
 
@@ -2239,6 +2367,7 @@ export default function Home() {
       type: "allchat-workflow",
       version: 2,
       exportedAt: new Date().toISOString(),
+      name: wf.name || "",
       triggers: wf.triggers,
       rootStepId: wf.rootStepId,
       steps: wf.steps,
@@ -2293,6 +2422,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          name: typeof parsed.name === "string" ? parsed.name : "",
           triggers,
           steps: wf.steps,
           rootStepId: wf.rootStepId,
@@ -2341,6 +2471,7 @@ export default function Home() {
 
   const filteredWorkflows = workflows.filter(
     (wf) =>
+      (wf.name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
       wf.triggers.some((t) => t.keyword?.toLowerCase().includes(searchQuery.toLowerCase())) ||
       Object.values(wf.steps).some((s) => s.message?.toLowerCase().includes(searchQuery.toLowerCase()))
   ).reverse();
@@ -2517,7 +2648,7 @@ export default function Home() {
 
           <div className="grid gap-4">
             {paginatedWorkflows.map((wf) => (
-              <WorkflowCard key={wf._id} wf={wf} onEdit={edit} onDelete={remove} onToggleActive={toggleActive} onExport={exportWorkflow} />
+              <WorkflowCard key={wf._id} wf={wf} onEdit={edit} onDelete={remove} onToggleActive={toggleActive} onExport={exportWorkflow} onRename={rename} />
             ))}
           </div>
 

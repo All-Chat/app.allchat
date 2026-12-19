@@ -24,6 +24,7 @@ export async function GET(req: Request) {
         accountStatus: user.accountStatus || "active",
         hideIntegrations: user.hideIntegrations || false,
         hiddenSidebarLinks: user.hiddenSidebarLinks || [],
+        removedSidebarLinks: (user as any).removedSidebarLinks || [],
         hiddenReportActions: user.hiddenReportActions || [],
       },
     });

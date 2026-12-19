@@ -157,6 +157,8 @@ function CreateDripCampaignInner() {
   // Opened from the Segments page ("Start drip") → preselect that segment.
   const [includeSegments, setIncludeSegments] = useState<string[]>(() => { const seg = search.get("segment"); return seg ? [seg] : []; });
   const [excludeSegments, setExcludeSegments] = useState<string[]>([]);
+  // Keep enrolling people who match the segments later (checked every 10 minutes)
+  const [segmentAutoAdd, setSegmentAutoAdd] = useState(false);
   const [countryCode, setCountryCode] = useState("91");
   const [countries, setCountries] = useState<any[]>([]);
   const [optOut, setOptOut] = useState<Set<string>>(new Set());
@@ -247,6 +249,11 @@ function CreateDripCampaignInner() {
         setName(`${c.name} (copy)`);
       }
       setSenderPhoneId(c.senderPhoneId);
+      if (c.segmentSource?.autoAdd && c.segmentSource.segmentIds?.length) {
+        setIncludeSegments(c.segmentSource.segmentIds);
+        setExcludeSegments(c.segmentSource.excludeSegmentIds || []);
+        setSegmentAutoAdd(true);
+      }
       setIncludeTags(editId ? [] : c.includeTags || []);
       setExcludeTags(c.excludeTags || []);
       setSteps(c.steps.map((s: any) => ({
@@ -506,8 +513,9 @@ function CreateDripCampaignInner() {
     if (!senderPhoneId) return toast.error("Choose the WhatsApp number to send from");
     const usingSheet = listSource === "sheet" && sheetLoaded;
     if (listSource === "sheet" && sheetUrl.trim() && !sheetLoaded) return toast.error("Click “Fetch sheet” to load the Google Sheet first");
-    if (!editing && audience.list.length === 0 && !(usingSheet && autoSync)) return toast.error("Add contacts using tags, typed numbers, a file or a Google Sheet");
-    if (editing && replaceContacts && audience.list.length === 0 && !(usingSheet && autoSync)) return toast.error("Add the contacts that should replace the current list");
+    const segmentAuto = segmentAutoAdd && includeSegments.length > 0;
+    if (!editing && audience.list.length === 0 && !(usingSheet && autoSync) && !segmentAuto) return toast.error("Add contacts using tags, typed numbers, a file or a Google Sheet");
+    if (editing && replaceContacts && audience.list.length === 0 && !(usingSheet && autoSync) && !segmentAuto) return toast.error("Add the contacts that should replace the current list");
 
     const payloadSteps = [];
     for (const [i, s] of steps.entries()) {
@@ -540,6 +548,7 @@ function CreateDripCampaignInner() {
         sheetSource: usingSheet
           ? { url: sheetUrl.trim(), phoneCol, nameCol, countryCode, autoSync, intervalValue, intervalUnit }
           : null,
+        segmentSource: includeSegments.length ? { segmentIds: includeSegments, excludeSegmentIds: excludeSegments, autoAdd: segmentAutoAdd } : { segmentIds: [] },
       };
       if (editing) {
         payload.replaceContacts = replaceContacts;
@@ -683,6 +692,15 @@ function CreateDripCampaignInner() {
                 tags={segments.map((s) => s._id).filter((id) => !includeSegments.includes(id))} labels={segmentLabels}
                 selected={excludeSegments} onChange={setExcludeSegments} color="red" />
             </div>
+            {includeSegments.length > 0 && (
+              <label className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-sm text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={segmentAutoAdd} onChange={(e) => setSegmentAutoAdd(e.target.checked)} className="mt-0.5" />
+                <span>
+                  <span className="font-semibold">Auto-add new people from these segments</span>
+                  <span className="block text-xs text-slate-500">While the campaign runs, anyone who starts matching the segment is added every 10 minutes and starts at step 1. People already in the campaign are never added twice.</span>
+                </span>
+              </label>
+            )}
             {segments.length === 0 && (
               <p className="text-xs text-slate-400 mt-2">No segments yet. <a href="/segments" target="_blank" className="text-emerald-600 font-semibold hover:underline">Create one</a> to load contacts by conditions.</p>
             )}

@@ -10,6 +10,7 @@ import FormResponse from "@/models/FormResponse";
 import Campaign from "@/models/Campaign";
 import fs from "fs";
 import path from "path";
+import { isActionStep, runActionStep, exitTargets } from "@/lib/workflow-actions";
 
 export const runtime = "nodejs";
 
@@ -448,6 +449,7 @@ async function executeWorkflowsForMessage(msg: any, num: any, baseUrl: string) {
               let nextStep = wf.steps[clickedBtn.nextStepId];
               while (nextStep && nextStep.stepType === "delay_node") { if (nextStep.delaySeconds > 0) await new Promise(r => setTimeout(r, nextStep.delaySeconds * 1000)); nextStep = nextStep.nextStepId ? wf.steps[nextStep.nextStepId] : null; }
               if (nextStep) {
+                if (isActionStep(nextStep.stepType)) { await processWorkflowStep(nextStep.id, wf.steps, wf, num.accessToken, num.phoneNumberId, msg.from, num.userId.toString(), num.tenantId, baseUrl); return; }
                 if (nextStep.stepType === "opt_in_node") { await addOptOutNumber(msg.from, num.userId.toString(), num.tenantId); return; } 
                 else if (nextStep.stepType === "tag_node") { if (nextStep.selectedTag) await applyTagToContact(msg.from, nextStep.selectedTag, num.userId.toString()); return; }
                 
@@ -551,6 +553,20 @@ async function processWorkflowStep(
 ) {
   const step = steps[stepId];
   if (!step) return;
+
+  // Logic & action steps (If/Else, Business Hours, A/B, Go To, Template, Drip, Tags, Pipeline, Sheet, Webhook)
+  if (isActionStep(step.stepType)) {
+    const result = await runActionStep(step, { userId, tenantId, accessToken, phoneNumberId, phone: customerNumber, workflow: matchedWorkflow });
+    if (!result) return;
+    if ("jump" in result) {
+      const wf = result.jump.workflow;
+      return await processWorkflowStep(result.jump.stepId, wf.steps, wf, accessToken, phoneNumberId, customerNumber, userId, tenantId, baseUrl);
+    }
+    for (const target of exitTargets(step, steps, result.handle)) {
+      await processWorkflowStep(target, steps, matchedWorkflow, accessToken, phoneNumberId, customerNumber, userId, tenantId, baseUrl);
+    }
+    return;
+  }
 
   if (step.stepType === "delay_node") {
     if (step.delaySeconds > 0) {

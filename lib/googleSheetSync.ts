@@ -266,3 +266,44 @@ export async function syncTestMessageToGoogleSheet(
     });
   }
 }
+
+// ─── Append one row (used by the workflow "Add to Google Sheet" step) ─────────
+/**
+ * Append a row to a tab of the user's spreadsheet. `spreadsheet` may be a sheet ID or a full
+ * Google Sheets URL; when empty the user's connected sheet is used. The tab is created with
+ * `headers` as its first row if it does not exist yet.
+ */
+export async function appendRowToGoogleSheet(
+  userId: string,
+  opts: { spreadsheet?: string; tab?: string; headers: string[]; row: string[] }
+) {
+  await connectDB();
+  const user = await User.findById(userId);
+  if (!user?.googleTokens?.refresh_token) throw new Error("Google account not connected");
+
+  const fromUrl = String(opts.spreadsheet || "").match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/)?.[1];
+  const spreadsheetId = fromUrl || String(opts.spreadsheet || "").trim() || user.googleSheetId;
+  if (!spreadsheetId) throw new Error("No Google Sheet selected");
+
+  const sheets = google.sheets({ version: "v4", auth: buildOAuthClient(user) });
+  const tab = sanitizeSheetName(opts.tab || "Workflow Leads");
+  const meta = await sheets.spreadsheets.get({ spreadsheetId });
+  const exists = meta.data.sheets?.some((s: any) => s.properties?.title === tab);
+  if (!exists) {
+    const sheetId = await ensureSheetTab(sheets, spreadsheetId, tab);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `'${tab}'!A1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [opts.headers] },
+    });
+    await boldHeaderRow(sheets, spreadsheetId, sheetId, opts.headers.length);
+  }
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: `'${tab}'!A1`,
+    valueInputOption: "USER_ENTERED",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: { values: [opts.row] },
+  });
+}

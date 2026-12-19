@@ -20,9 +20,15 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "workflows", label: "Workflows", group: "Automation", description: "Automation workflow creation" },
   { key: "aiAgents", label: "AI Agents", group: "Automation", description: "AI Agent creation" },
   { key: "tags", label: "Tags", group: "Automation", description: "Contact & group tag creation" },
+  // Segments
+  { key: "segments", label: "Segments", group: "Segments", description: "Contact segment creation" },
   // Contacts
+  { key: "contacts", label: "Contacts", group: "Contacts", description: "Contacts added by hand or imported on the Contacts page" },
+  { key: "customFields", label: "Custom Fields", group: "Contacts", description: "Custom contact field creation" },
   { key: "optNumbers", label: "Opted-Out Numbers", group: "Contacts", description: "Opted-out contact numbers" },
   { key: "forms", label: "Forms", group: "Contacts", description: "Form creation" },
+  // QR Codes
+  { key: "smartQrs", label: "Smart QR Codes", group: "QR Codes", description: "Smart QR code creation" },
   // Sheets
   { key: "sheetSyncs", label: "Sheet Configurations", group: "Sheets", description: "Google Sheet sync configs" },
   { key: "sheetCampaigns", label: "Sheet Campaigns", group: "Sheets", description: "Sheet sync campaign creation" },

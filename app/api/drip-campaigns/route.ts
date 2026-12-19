@@ -76,8 +76,10 @@ export async function POST(req: Request) {
     if (sheetParsed && "error" in sheetParsed) return bad(sheetParsed.error);
     const sheetSource = sheetParsed;
 
-    // A sheet that auto-fetches may start empty; anything else needs contacts now
-    if (contacts.length === 0 && !sheetSource?.autoSync) return bad("No contacts left to enroll after removing duplicates, excluded tags and opted-out numbers");
+    const segmentSource = parseSegmentSource(body.segmentSource);
+
+    // A sheet or segment that auto-adds may start empty; anything else needs contacts now
+    if (contacts.length === 0 && !sheetSource?.autoSync && !segmentSource?.autoAdd) return bad("No contacts left to enroll after removing duplicates, excluded tags and opted-out numbers");
 
     // ---------- Create ----------
     const tenantId = (session.user as any)?.parentTenantId || (session.user as any)?.tenantId || null;
@@ -87,6 +89,7 @@ export async function POST(req: Request) {
       uploadedFileName: String(body.uploadedFileName || ""),
       fieldNames,
       ...(sheetSource ? { sheetSource } : {}),
+      ...(segmentSource ? { segmentSource } : {}),
       totalContacts: contacts.length, startAt,
     } as any);
 
@@ -107,6 +110,14 @@ export async function POST(req: Request) {
   } catch (error: any) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
+}
+
+/** Segment audience settings from the request (ids only; members are added by lib/drip-segment). */
+function parseSegmentSource(v: any) {
+  const ids = (x: any) => (Array.isArray(x) ? x.map(String).filter((s: string) => /^[a-f0-9]{24}$/i.test(s)).slice(0, 20) : []);
+  const segmentIds = ids(v?.segmentIds);
+  if (!segmentIds.length) return null;
+  return { segmentIds, excludeSegmentIds: ids(v?.excludeSegmentIds), autoAdd: !!v?.autoAdd, intervalMinutes: 10 };
 }
 
 function bad(message: string) {

@@ -196,6 +196,7 @@ export async function GET(req: Request) {
         maxEnabledCountries: (u as any).maxEnabledCountries || 0,
         enabledCountries: (u as any).enabledCountries || [],
         hiddenSidebarLinks: (u as any).hiddenSidebarLinks || [],
+        removedSidebarLinks: (u as any).removedSidebarLinks || [],
         hiddenReportActions: (u as any).hiddenReportActions || [],
       });
     }
@@ -238,9 +239,14 @@ export async function PUT(req: Request) {
     }
 
     // -------------------- Sidebar visibility --------------------
-    if (action === "sidebar" || body.hiddenSidebarLinks !== undefined) {
-      user.hiddenSidebarLinks = body.hiddenSidebarLinks;
+    if (action === "sidebar" || body.hiddenSidebarLinks !== undefined || body.removedSidebarLinks !== undefined) {
+      const clean = (v: any) => (Array.isArray(v) ? Array.from(new Set(v.filter((x: any) => typeof x === "string" && x))) : []) as string[];
+      const removed = clean(body.removedSidebarLinks);
+      // A link is either hidden or disabled, never both: hidden wins.
+      user.hiddenSidebarLinks = clean(body.hiddenSidebarLinks).filter((l) => !removed.includes(l));
+      (user as any).removedSidebarLinks = removed;
       user.markModified("hiddenSidebarLinks");
+      user.markModified("removedSidebarLinks");
     }
 
     // -------------------- Report actions visibility --------------------

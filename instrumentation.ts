@@ -386,6 +386,9 @@ export async function register() {
           await connectDB();
           const added = await syncDueDripSheets();
           if (added > 0) console.log(`💧 [Drip] ${added} new contact(s) from Google Sheets`);
+          const { syncDueDripSegments } = await import("@/lib/drip-segment");
+          const fromSegments = await syncDueDripSegments();
+          if (fromSegments > 0) console.log(`💧 [Drip] ${fromSegments} new contact(s) from segments`);
           const handled = await processDueDripEnrollments();
           if (handled > 0) console.log(`💧 [Drip] processed ${handled} step(s)`);
         } catch (error: any) {
