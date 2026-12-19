@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, type NavLink, type NavCategory } from "./navConfig";
+import { useBrand } from "./BrandProvider";
 import { useHiddenLinks, isLinkDisabled as linkDisabled, isPathDisabled } from "./useHiddenLinks";
 
 export default function Sidebar() {
@@ -30,9 +31,8 @@ export default function Sidebar() {
   const isSubUser = !isTenant && !!parentTenantRef;
   const hasTeamAccess = isTenant || isSubUser;
 
-  const wl = (session?.user as any)?.whiteLabel;
-  const isWhiteLabel = wl?.enabled;
-  const sidebarAppName = isWhiteLabel && wl?.appName ? `${wl.appName} CRM` : "All Chat CRM";
+  const brand = useBrand();
+  const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
   const { hiddenLinks, removedLinks, blockedLinks } = useHiddenLinks(pathname);
@@ -226,9 +226,13 @@ export default function Sidebar() {
         {/* Header (mobile only shows close) */}
         <div className="flex items-center justify-between px-4 pt-4 pb-3">
           <Link href={homeHref} className="flex items-center gap-2 min-w-0">
-            <span className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/30">
-              <Sparkles className="w-4 h-4" />
-            </span>
+            {brand.isWhiteLabel && brand.faviconUrl ? (
+              <img src={brand.faviconUrl} alt="" className="h-8 w-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
+            ) : (
+              <span className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/30">
+                <Sparkles className="w-4 h-4" />
+              </span>
+            )}
             <span className="text-[15px] font-bold text-slate-900 tracking-tight truncate">{sidebarAppName}</span>
           </Link>
           <button

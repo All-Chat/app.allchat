@@ -24,7 +24,7 @@ function templateEditBlocker(tpl: any): string | null {
   // Commerce templates created in AllChat open in E-commerce → WhatsApp Templates instead.
   if (tpl?.commerce) return null;
   if (comps.some((c) => !["HEADER", "BODY", "FOOTER", "BUTTONS"].includes(c.type)))
-    return "This carousel wasn't created in AllChat, so it can't be edited here.";
+    return "This carousel wasn't created in this app, so it can't be edited here.";
   if (comps.some((c) => c.type === "HEADER" && c.format && !["TEXT", "IMAGE", "VIDEO", "DOCUMENT"].includes(c.format)))
     return "This header type can't be edited here.";
   if (tpl?.parameter_format === "NAMED") return "Templates with named variables can't be edited here.";

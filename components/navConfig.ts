@@ -204,7 +204,6 @@ export const extraTitles: Record<string, { name: string; category?: string }> = 
   "/ecommerce/categories": { name: "Category", category: "E-commerce" },
   "/ecommerce/products": { name: "Product", category: "E-commerce" },
   "/admin/billing": { name: "Admin Panel", category: "Admin" },
-  "/admin/whitelabel": { name: "White Label", category: "Admin" },
   "/sync-campaign": { name: "Sync Campaign", category: "Campaigns" },
 };
 

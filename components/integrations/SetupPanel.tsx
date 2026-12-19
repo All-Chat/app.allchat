@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { X, Copy, Check, RefreshCw, Send, Loader2, KeyRound, Trash2, AlertTriangle, Plus } from "lucide-react";
 import type { Integration } from "@/components/integrations/catalog";
+import { useBrand } from "@/components/BrandProvider";
+import { rebrandDeep } from "@/lib/brand";
 import { EVENTS, setupKindFor, type SetupKind } from "@/lib/integrations/definitions";
 
 interface Connection {
@@ -157,6 +159,7 @@ function ConnectionSetup({
   onChanged: () => void;
   onClose: () => void;
 }) {
+  const brand = useBrand();
   const [conn, setConn] = useState<Connection | null>(null);
   const [draft, setDraft] = useState<Connection["config"] | null>(null);
   const [tagsText, setTagsText] = useState("");
@@ -240,7 +243,7 @@ function ConnectionSetup({
         <div>
           <p className="text-sm font-bold text-slate-900">{conn.enabled ? "Connected" : "Not connected"}</p>
           <p className="text-xs text-slate-500">
-            {conn.enabled ? "AllChat is sending and accepting data for this app." : "Finish the steps below, then turn it on."}
+            {conn.enabled ? `${brand.name} is sending and accepting data for this app.` : "Finish the steps below, then turn it on."}
           </p>
         </div>
         <button onClick={() => save(!conn.enabled)} disabled={!!busy} className={conn.enabled ? btn.secondary : btn.primary}>
@@ -252,8 +255,8 @@ function ConnectionSetup({
       {notice && <Notice {...notice} />}
 
       {hasInbound && (
-        <Section title={kind === "automation" ? `Send leads from ${item.name} to AllChat` : `Receive ${item.name} responses`}>
-          <Steps steps={INBOUND_STEPS[item.id] || []} />
+        <Section title={kind === "automation" ? `Send leads from ${item.name} to ${brand.name}` : `Receive ${item.name} responses`}>
+          <Steps steps={rebrandDeep(INBOUND_STEPS[item.id] || [], brand)} />
           <div>
             <span className={label}>Inbound URL</span>
             <CopyField value={conn.inboundUrl} secret />
@@ -310,8 +313,8 @@ function ConnectionSetup({
       )}
 
       {hasOutbound && (
-        <Section title={kind === "notify" ? `Post alerts to ${item.name}` : kind === "automation" ? `Start ${item.name} from AllChat events` : "Send events to your URL"}>
-          <Steps steps={OUTBOUND_STEPS[item.id] || []} />
+        <Section title={kind === "notify" ? `Post alerts to ${item.name}` : kind === "automation" ? `Start ${item.name} from ${brand.name} events` : "Send events to your URL"}>
+          <Steps steps={rebrandDeep(OUTBOUND_STEPS[item.id] || [], brand)} />
           <div>
             <span className={label}>{kind === "notify" ? "Incoming webhook URL" : "Webhook URL"}</span>
             <input className={input} value={draft.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://…" />
@@ -333,7 +336,7 @@ function ConnectionSetup({
               <span className={label}>Signing secret</span>
               <CopyField value={conn.signingSecret} secret />
               <p className="mt-1.5 text-xs text-slate-500">
-                Each request has <code>X-AllChat-Signature: sha256=&lt;HMAC of the body&gt;</code> so you can check it came from AllChat.
+                Each request has <code>X-AllChat-Signature: sha256=&lt;HMAC of the body&gt;</code> so you can check it came from {brand.name}.
               </p>
             </div>
           )}
@@ -347,8 +350,8 @@ function ConnectionSetup({
       {kind === "automation" && (
         <Section title={`Send WhatsApp messages from ${item.name}`}>
           <p className="text-sm text-slate-600">
-            To send a template or add a contact from {item.name}, call the AllChat REST API with an API key. Create a key under{" "}
-            <strong>AllChat REST API</strong> on the Integrations page.
+            To send a template or add a contact from {item.name}, call the {brand.name} REST API with an API key. Create a key under{" "}
+            <strong>{brand.name} REST API</strong> on the Integrations page.
           </p>
           <CopyField multiline value={apiExample()} />
         </Section>

@@ -4,6 +4,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
 import { resolveSwitchTarget, sessionFieldsFor } from "@/lib/account-switch";
+import { findBrandOwnerByHost, hostFromHeaders, userBelongsToOwner } from "@/lib/whitelabel";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -13,7 +14,7 @@ export const authOptions: NextAuthOptions = {
         name: { label: "Username", type: "text" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.name || !credentials?.password) {
           throw new Error("CredentialsSignin"); 
         }
@@ -31,6 +32,12 @@ export const authOptions: NextAuthOptions = {
           if (!isNaN(expiry.getTime()) && expiry < new Date()) throw new Error("PLAN_EXPIRED");
         }
 
+        // On a client's white label domain, only that client and its sub-users may sign in.
+        const brandOwner = await findBrandOwnerByHost(hostFromHeaders(req?.headers as any));
+        if (brandOwner && user.name !== "TRL" && !userBelongsToOwner(user, brandOwner)) {
+          throw new Error("WRONG_DOMAIN");
+        }
+
         let parentTenantName = null;
         if (user.parentTenantId) {
           const parent = await User.findOne({ tenantId: user.parentTenantId }).select("name").lean();
@@ -44,7 +51,6 @@ export const authOptions: NextAuthOptions = {
           tenantId: user.tenantId,
           parentTenantId: user.parentTenantId,
           parentTenantName: parentTenantName,
-          whiteLabel: user.whiteLabel, // ✅ PASS WHITE LABEL DATA
         } as any;
       },
     }),
@@ -57,6 +63,14 @@ export const authOptions: NextAuthOptions = {
     },
   ],
   callbacks: {
+    // Keep redirects on the domain the user is on (white label domains differ from NEXTAUTH_URL).
+    async redirect({ url, baseUrl }) {
+      if (url.startsWith("/")) return url;
+      try {
+        if (new URL(url).origin === baseUrl) return url;
+      } catch {}
+      return "/";
+    },
     async jwt({ token, user, trigger, session }) {
       const t = token as any;
       if (user) {
@@ -65,7 +79,6 @@ export const authOptions: NextAuthOptions = {
         t.tenantId = (user as any).tenantId;
         t.parentTenantId = (user as any).parentTenantId;
         t.parentTenantName = (user as any).parentTenantName;
-        t.whiteLabel = (user as any).whiteLabel; // ✅ SAVE TO TOKEN
         // The account that really logged in; only this server code sets it.
         t.originalId = user.id;
         t.originalName = user.name;
@@ -87,7 +100,6 @@ export const authOptions: NextAuthOptions = {
           t.tenantId = f.tenantId;
           t.parentTenantId = f.parentTenantId;
           t.parentTenantName = f.parentTenantName;
-          t.whiteLabel = f.whiteLabel;
           token.sub = f.id;
         }
       }
@@ -100,7 +112,6 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).tenantId = (token as any).tenantId;
         (session.user as any).parentTenantId = (token as any).parentTenantId;
         (session.user as any).parentTenantName = (token as any).parentTenantName;
-        (session.user as any).whiteLabel = (token as any).whiteLabel; // ✅ EXPOSE TO SESSION
         (session.user as any).originalId = (token as any).originalId || token.id;
         (session.user as any).originalName = (token as any).originalName || token.name;
       }

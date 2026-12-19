@@ -17,9 +17,11 @@ import {
   Info,
 } from "lucide-react";
 import { signIn } from "next-auth/react";
+import { useBrand } from "@/components/BrandProvider";
 
 const SUSPENDED = "Your account has been suspended. Contact your administrator.";
 const EXPIRED = "Your subscription plan has expired. Contact your administrator to renew.";
+const WRONG_DOMAIN = "This account can't sign in on this website. Use the website your provider gave you.";
 
 const FEATURES = [
   { icon: Megaphone, title: "Campaigns that land", text: "Send approved templates to thousands and track every reply." },
@@ -28,6 +30,7 @@ const FEATURES = [
 ];
 
 export default function SignInPage() {
+  const brand = useBrand();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -47,6 +50,7 @@ export default function SignInPage() {
         let errorMessage = "Invalid name or password";
         if (result.error === "ACCOUNT_SUSPENDED" || result.status === 403) errorMessage = SUSPENDED;
         else if (result.error === "PLAN_EXPIRED") errorMessage = EXPIRED;
+        else if (result.error === "WRONG_DOMAIN") errorMessage = WRONG_DOMAIN;
         else if (result.error !== "CredentialsSignin") errorMessage = result.error;
         setError(errorMessage);
         setLoading(false);
@@ -61,7 +65,7 @@ export default function SignInPage() {
     }
   };
 
-  const errorTitle = error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "Plan expired" : "Sign-in failed";
+  const errorTitle = error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "Plan expired" : error === WRONG_DOMAIN ? "Wrong website" : "Sign-in failed";
   const clearError = () => error && setError("");
 
   return (
@@ -84,9 +88,9 @@ export default function SignInPage() {
       `}</style>
 
       {/* ============ Brand panel (large screens) ============ */}
-      <aside className="relative hidden overflow-hidden bg-[#062a1c] lg:flex lg:flex-col lg:justify-center lg:gap-[clamp(1rem,3.5vh,2.25rem)] px-12 py-8 xl:px-16 text-white">
+      <aside className="relative hidden overflow-hidden bg-[var(--brand-deep,#062a1c)] lg:flex lg:flex-col lg:justify-center lg:gap-[clamp(1rem,3.5vh,2.25rem)] px-12 py-8 xl:px-16 text-white">
         {/* light + texture */}
-        <div className="pointer-events-none absolute -top-32 -left-24 h-[460px] w-[460px] rounded-full bg-[#00CE6D]/25 blur-[110px]" />
+        <div className="pointer-events-none absolute -top-32 -left-24 h-[460px] w-[460px] rounded-full bg-[var(--brand,#00CE6D)]/25 blur-[110px]" />
         <div className="pointer-events-none absolute -bottom-40 right-[-80px] h-[420px] w-[420px] rounded-full bg-teal-400/15 blur-[110px]" />
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.07]"
@@ -101,15 +105,15 @@ export default function SignInPage() {
 
         <div className="relative rise">
           <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#00CE6D] shadow-[0_0_10px_#00CE6D]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand,#00CE6D)] shadow-[0_0_10px_var(--brand,#00CE6D)]" />
             WhatsApp Business CRM
           </span>
           <h2 className="mt-5 max-w-md text-[clamp(1.75rem,4.2vh,2.5rem)] font-bold leading-[1.1] tracking-tight">
             Every customer conversation,{" "}
-            <span className="bg-gradient-to-r from-[#00CE6D] to-teal-300 bg-clip-text text-transparent">in one place.</span>
+            <span className="bg-gradient-to-r from-[var(--brand,#00CE6D)] to-teal-300 bg-clip-text text-transparent">in one place.</span>
           </h2>
           <p className="mt-4 max-w-md text-[15px] leading-relaxed text-emerald-100/70">
-            Run campaigns, chat live with customers and automate replies, all from your All Chat dashboard.
+            Run campaigns, chat live with customers and automate replies, all from your {brand.name} dashboard.
           </p>
         </div>
 
@@ -118,7 +122,7 @@ export default function SignInPage() {
         <div className="relative h-[222px] shrink-0 [@media(max-height:700px)]:hidden">
           <div className="float absolute left-0 top-0 w-[300px] rounded-2xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-md shadow-2xl">
             <div className="flex items-center gap-3 border-b border-white/10 pb-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#00CE6D] to-teal-500 text-xs font-bold">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[var(--brand,#00CE6D)] to-teal-500 text-xs font-bold">
                 RS
               </span>
               <div className="min-w-0">
@@ -128,7 +132,7 @@ export default function SignInPage() {
             </div>
             <div className="mt-3 space-y-2 text-[13px]">
               <p className="w-fit max-w-[85%] rounded-2xl rounded-tl-sm bg-white/10 px-3 py-2">Is the blue kurta back in stock?</p>
-              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-[#00CE6D] px-3 py-2 text-[#032a1a] font-medium">
+              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-[var(--brand,#00CE6D)] px-3 py-2 text-[#032a1a] font-medium">
                 Yes! Sizes M and L are available. Want me to reserve one?
                 <CheckCheck className="ml-1 inline h-3.5 w-3.5 text-[#032a1a]/70" />
               </p>
@@ -147,7 +151,7 @@ export default function SignInPage() {
           {FEATURES.map((f, i) => (
             <li key={f.title} className="rise flex items-start gap-3.5" style={{ animationDelay: `${150 + i * 90}ms` }}>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5">
-                <f.icon className="h-4 w-4 text-[#00CE6D]" />
+                <f.icon className="h-4 w-4 text-[var(--brand,#00CE6D)]" />
               </span>
               <span>
                 <span className="block text-sm font-semibold">{f.title}</span>
@@ -160,14 +164,18 @@ export default function SignInPage() {
 
       {/* ============ Sign-in form ============ */}
       <main className="relative flex h-full items-center justify-center overflow-hidden px-5 py-6 sm:px-8">
-        <div className="pointer-events-none absolute -top-24 right-[-120px] h-[340px] w-[340px] rounded-full bg-[#00CE6D]/10 blur-3xl lg:hidden" />
+        <div className="pointer-events-none absolute -top-24 right-[-120px] h-[340px] w-[340px] rounded-full bg-[var(--brand,#00CE6D)]/10 blur-3xl lg:hidden" />
 
         <div className="rise relative w-full max-w-[400px]">
-          <span className="mb-6 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[#00CE6D] text-white shadow-lg shadow-[#00CE6D]/30">
-            <MessagesSquare className="h-5 w-5" strokeWidth={2.4} />
-          </span>
+          {brand.isWhiteLabel && brand.logoUrl ? (
+            <img src={brand.logoUrl} alt={brand.name} className="mb-6 h-12 w-auto max-w-[220px] object-contain" />
+          ) : (
+            <span className="mb-6 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--brand,#00CE6D)] text-white shadow-lg shadow-[var(--brand,#00CE6D)]/30">
+              <MessagesSquare className="h-5 w-5" strokeWidth={2.4} />
+            </span>
+          )}
           <h1 className="text-[1.9rem] font-bold tracking-tight text-slate-900">Welcome back</h1>
-          <p className="mt-1.5 text-sm text-slate-500">Sign in to your All Chat CRM dashboard.</p>
+          <p className="mt-1.5 text-sm text-slate-500">{brand.loginTagline}</p>
 
           {error && (
             <div role="alert" className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5">
@@ -184,8 +192,8 @@ export default function SignInPage() {
               <label htmlFor="login-name" className="mb-1.5 block text-[13px] font-semibold text-slate-700">
                 Username
               </label>
-              <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-[#00CE6D] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#00CE6D]/10 hover:border-slate-300">
-                <User className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[#00CE6D]" />
+              <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-[var(--brand,#00CE6D)] focus-within:bg-white focus-within:ring-4 focus-within:ring-[var(--brand,#00CE6D)]/10 hover:border-slate-300">
+                <User className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[var(--brand,#00CE6D)]" />
                 <input
                   id="login-name"
                   type="text"
@@ -211,13 +219,13 @@ export default function SignInPage() {
                 <button
                   type="button"
                   onClick={() => setShowForgot((v) => !v)}
-                  className="text-xs font-semibold text-[#00a85a] hover:text-[#008a4a] hover:underline"
+                  className="text-xs font-semibold text-[var(--brand-dark,#00a85a)] hover:text-[var(--brand-dark,#008a4a)] hover:underline"
                 >
                   Forgot password?
                 </button>
               </div>
-              <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-[#00CE6D] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#00CE6D]/10 hover:border-slate-300">
-                <Lock className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[#00CE6D]" />
+              <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-[var(--brand,#00CE6D)] focus-within:bg-white focus-within:ring-4 focus-within:ring-[var(--brand,#00CE6D)]/10 hover:border-slate-300">
+                <Lock className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[var(--brand,#00CE6D)]" />
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
@@ -244,6 +252,9 @@ export default function SignInPage() {
                 <p className="mt-2 flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
                   <Info className="mt-px h-3.5 w-3.5 shrink-0 text-slate-400" />
                   Passwords are managed by your administrator. Ask them to reset yours from the admin panel.
+                  {brand.isWhiteLabel && brand.supportEmail && (
+                    <> Need help? <a className="font-semibold underline" href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a></>
+                  )}
                 </p>
               )}
             </div>
@@ -251,7 +262,7 @@ export default function SignInPage() {
             <button
               type="submit"
               disabled={loading}
-              className="group flex w-full items-center justify-center gap-2 rounded-xl bg-[#00CE6D] py-3.5 text-sm font-bold text-white shadow-lg shadow-[#00CE6D]/25 transition-all duration-200 hover:bg-[#00bb63] hover:shadow-xl hover:shadow-[#00CE6D]/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+              className="group flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand,#00CE6D)] py-3.5 text-sm font-bold text-white shadow-lg shadow-[var(--brand,#00CE6D)]/25 transition-all duration-200 hover:bg-[var(--brand-dark,#00bb63)] hover:shadow-xl hover:shadow-[var(--brand,#00CE6D)]/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? (
                 <>

@@ -5,6 +5,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import type { KeywordIndex } from './chatbot/search';
+import { useBrand } from './BrandProvider';
+import { rebrand } from '@/lib/brand';
 
 // The assistant is built to cost the page nothing on load:
 // - The docs and search code (./chatbot/*) are loaded on demand, not in the page bundle.
@@ -12,7 +14,7 @@ import type { KeywordIndex } from './chatbot/search';
 // - The AI embedding model loads in a Web Worker, only once the page is idle,
 //   and improves answers when it is ready. It never blocks the main thread.
 
-const SUPPORT_EMAIL = "hello@allchat.in";
+const DEFAULT_SUPPORT_EMAIL = "hello@allchat.in";
 
 type Knowledge = { chunks: string[]; index: KeywordIndex; version: string; keywordScores: (i: KeywordIndex, q: string) => number[] };
 
@@ -73,9 +75,12 @@ const formatBeautifully = (text: string) => {
 };
 
 export default function Chatbot() {
+  const brand = useBrand();
+  const BRAND = brand.name;
+  const SUPPORT_EMAIL = brand.supportEmail || DEFAULT_SUPPORT_EMAIL;
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
-    { text: "Hey there! 👋 I'm Alex, your AllChat assistant. I'm here to help you navigate everything. What's on your mind today?", sender: 'bot', time: formatTime() }
+    { text: `Hey there! 👋 I'm Alex, your ${BRAND} assistant. I'm here to help you navigate everything. What's on your mind today?`, sender: 'bot', time: formatTime() }
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -290,8 +295,8 @@ export default function Chatbot() {
 
       if (isGreeting || isHowAreYou) {
         const greetingsResponses = [
-          "Hello! 😊 I'm doing great, thanks for asking! How can I help you with AllChat today?",
-          "Hey there! 👋 Welcome to AllChat. What can I do for you?",
+          `Hello! 😊 I'm doing great, thanks for asking! How can I help you with ${BRAND} today?`,
+          `Hey there! 👋 Welcome to ${BRAND}. What can I do for you?`,
           "Hi! 🌟 I'm ready to assist. Do you have any questions about our platform?"
         ];
         botResponse = greetingsResponses[Math.floor(Math.random() * greetingsResponses.length)];
@@ -320,7 +325,10 @@ export default function Chatbot() {
       }
       const typingDelay = Math.min(1200, Math.max(400, botResponse.length * 10));
       setTimeout(() => {
-        setMessages((prev) => [...prev, { text: botResponse, sender: 'bot', time: formatTime() }]);
+        // Help articles say "AllChat"; show the white label name and support email instead
+        let shown = rebrand(botResponse, brand);
+        if (brand.isWhiteLabel) shown = shown.replace(/hello@allchat\.in/g, SUPPORT_EMAIL);
+        setMessages((prev) => [...prev, { text: shown, sender: 'bot', time: formatTime() }]);
         setIsLoading(false);
       }, typingDelay);
     } catch (error: any) {
@@ -372,7 +380,7 @@ export default function Chatbot() {
             onMouseDown={(e) => handleStartDrag(e, 'window')}
             onTouchStart={(e) => handleStartDrag(e, 'window')}
             style={{
-              background: 'linear-gradient(135deg, #10b981 0%, #0d9488 100%)',
+              background: 'linear-gradient(135deg, var(--color-emerald-500, #10b981) 0%, var(--color-teal-600, #0d9488) 100%)',
               padding: '18px 22px',
               display: 'flex',
               alignItems: 'center',
@@ -392,9 +400,9 @@ export default function Chatbot() {
                 boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
               }}>🧑‍💻</div>
               <div>
-                <div style={{ fontWeight: '600', fontSize: '16px', letterSpacing: '0.2px' }}>Alex from AllChat</div>
+                <div style={{ fontWeight: '600', fontSize: '16px', letterSpacing: '0.2px' }}>Alex from {BRAND}</div>
                 <div style={{ fontSize: '12px', opacity: '0.9', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                   <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: aiStatus === 'Ready to chat' ? '#34d399' : '#fbbf24', display: 'inline-block', boxShadow: '0 0 8px currentColor' }}></span>
+                   <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: aiStatus === 'Ready to chat' ? 'var(--color-emerald-400, #34d399)' : '#fbbf24', display: 'inline-block', boxShadow: '0 0 8px currentColor' }}></span>
                    {aiStatus}
                 </div>
               </div>
@@ -417,7 +425,7 @@ export default function Chatbot() {
                 gap: '4px'
               }}>
                 <div style={{
-                  backgroundColor: msg.sender === 'user' ? '#10b981' : '#ffffff',
+                  backgroundColor: msg.sender === 'user' ? 'var(--color-emerald-500, #10b981)' : '#ffffff',
                   color: msg.sender === 'user' ? 'white' : '#1f2937',
                   padding: '12px 16px',
                   borderRadius: msg.sender === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
@@ -468,7 +476,7 @@ export default function Chatbot() {
                 onClick={handleSendMessage}
                 disabled={isLoading || aiStatus !== 'Ready to chat'}
                 style={{
-                  backgroundColor: '#10b981',
+                  backgroundColor: 'var(--color-emerald-500, #10b981)',
                   color: 'white',
                   border: 'none',
                   width: '40px',
@@ -522,11 +530,11 @@ export default function Chatbot() {
           }}
           style={{
             ...btnStyle,
-            background: 'linear-gradient(135deg, #10b981 0%, #0d9488 100%)',
+            background: 'linear-gradient(135deg, var(--color-emerald-500, #10b981) 0%, var(--color-teal-600, #0d9488) 100%)',
             border: 'none',
             borderRadius: '50%',
             cursor: dragging?.type === 'button' ? 'grabbing' : 'grab',
-            boxShadow: '0 10px 25px rgba(16, 185, 129, 0.4)',
+            boxShadow: '0 10px 25px color-mix(in oklab, var(--color-emerald-500, #10b981) 40%, transparent)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

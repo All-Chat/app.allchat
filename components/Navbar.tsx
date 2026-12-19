@@ -27,6 +27,7 @@ import { useSession, signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
 import CommandPalette, { pushRecent } from "./CommandPalette";
 import { pageMeta } from "./navConfig";
+import { useBrand } from "./BrandProvider";
 
 function greeting() {
   const h = new Date().getHours();
@@ -81,29 +82,11 @@ export default function Navbar() {
     }
   };
 
-  const wl = (session?.user as any)?.whiteLabel;
-  const isWhiteLabel = wl?.enabled;
-  const navbarLogo = isWhiteLabel && wl?.logoUrl ? wl.logoUrl : "/logo.svg";
-  const navbarAppName = isWhiteLabel && wl?.appName ? `${wl.appName} CRM` : "All Chat CRM";
+  const brand = useBrand();
+  const navbarLogo = brand.logoUrl;
+  const navbarAppName = brand.appTitle;
 
   useEffect(() => setMounted(true), []);
-
-  // ✅ CUSTOM DOMAIN REDIRECT LOGIC (unchanged)
-  useEffect(() => {
-    if (isLoggedIn && isWhiteLabel && wl?.brandUrl) {
-      if (typeof window !== "undefined") {
-        const currentHostname = window.location.hostname;
-        const targetHostname = wl.brandUrl.replace(/https?:\/\//, "").replace(/\/$/, "");
-        if (currentHostname !== targetHostname && currentHostname !== "localhost" && !currentHostname.includes("vercel.app")) {
-          const protocol = window.location.protocol;
-          const port = window.location.port ? `:${window.location.port}` : "";
-          // Uncomment this line in production:
-          // window.location.href = `${protocol}//${targetHostname}${port}/dashboard`;
-          console.log(`Custom Domain Redirect would trigger to: ${protocol}//${targetHostname}${port}/dashboard`);
-        }
-      }
-    }
-  }, [isLoggedIn, isWhiteLabel, wl, router]);
 
   // Track recent pages for the command palette
   useEffect(() => {
@@ -201,11 +184,15 @@ export default function Navbar() {
 
           {/* Logo */}
           <Link href={isLoggedIn ? "/dashboard" : "/"} className="flex items-center group shrink-0 md:w-56">
-            <img
-              src={navbarLogo}
-              alt={navbarAppName}
-              className="ac-logo h-10 w-auto object-contain transition-transform duration-300 group-hover:scale-105"
-            />
+            {navbarLogo ? (
+              <img
+                src={navbarLogo}
+                alt={navbarAppName}
+                className="ac-logo h-10 w-auto max-w-[200px] object-contain transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : (
+              <span className="text-lg font-bold tracking-tight text-slate-900 truncate">{navbarAppName}</span>
+            )}
           </Link>
 
           {/* Breadcrumbs */}
