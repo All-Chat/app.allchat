@@ -4,6 +4,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import MetaSyncButton from '@/components/ecommerce/MetaSyncButton'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
@@ -172,6 +173,8 @@ export default function CatalogueListPage() {
 
   const [loading, setLoading] = useState(true)
   const [deleting, setDeleting] = useState(false)
+  // Set when Meta refuses the delete because the catalogue is still connected (WhatsApp / shop)
+  const [unlinkHelp, setUnlinkHelp] = useState<{ metaCatalogId: string; linkedAccounts: { wabaId: string; name: string }[] } | null>(null)
 
   const [syncingCatalogueId, setSyncingCatalogueId] = useState<string | null>(
     null
@@ -236,6 +239,21 @@ export default function CatalogueListPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  // Live state from Meta (which catalogues exist there, which products are in them)
+  const [metaState, setMetaState] = useState<{ catalogues?: Record<string, { onMeta: boolean; productCount?: number }>; products?: Record<string, string[]> } | null>(null)
+  const loadMetaState = useCallback(async () => {
+    try {
+      const r = await fetch('/api/ecommerce/meta/status', { cache: 'no-store' })
+      const d = await r.json()
+      setMetaState(d?.success ? d : null)
+    } catch {
+      setMetaState(null)
+    }
+  }, [])
+  useEffect(() => {
+    void loadMetaState()
+  }, [loadMetaState, catalogues.length])
 
   const filteredCatalogues = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -305,6 +323,7 @@ export default function CatalogueListPage() {
     setModal(null)
     setSelected(null)
     setError('')
+    setUnlinkHelp(null)
   }
 
   function openEdit(catalogue: Catalogue) {
@@ -413,11 +432,17 @@ export default function CatalogueListPage() {
       const result = await response.json()
 
       if (!response.ok || !result.success) {
+        setUnlinkHelp(
+          result.needsUnlink
+            ? { metaCatalogId: String(result.metaCatalogId || ''), linkedAccounts: result.linkedAccounts || [] }
+            : null
+        )
         throw new Error(
           result.message || 'Could not delete catalogue.'
         )
       }
 
+      setUnlinkHelp(null)
       setCatalogues((previous) =>
         previous.filter((item) => item._id !== selected._id)
       )
@@ -468,6 +493,7 @@ export default function CatalogueListPage() {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <MetaSyncButton onDone={() => { void loadData(); void loadMetaState() }} />
               <button
                 type="button"
                 onClick={() => void loadData()}
@@ -759,6 +785,18 @@ export default function CatalogueListPage() {
                                   {meta.label}
                                 </span>
 
+                                {catalogue.metaCatalogId && metaState?.catalogues?.[catalogue._id] && (
+                                  metaState.catalogues[catalogue._id].onMeta ? (
+                                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                      Live on Meta · {metaState.catalogues[catalogue._id].productCount ?? 0} products
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">
+                                      Deleted on Meta
+                                    </span>
+                                  )
+                                )}
+
                                 {catalogue.metaSyncError && (
                                   <span
                                     title={catalogue.metaSyncError}
@@ -896,6 +934,18 @@ export default function CatalogueListPage() {
                             <MetaIcon size={12} />
                             {meta.label}
                           </span>
+
+                          {catalogue.metaCatalogId && metaState?.catalogues?.[catalogue._id] && (
+                            metaState.catalogues[catalogue._id].onMeta ? (
+                              <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Live on Meta · {metaState.catalogues[catalogue._id].productCount ?? 0} products
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">
+                                Deleted on Meta
+                              </span>
+                            )
+                          )}
                         </div>
 
                         {catalogue.metaSyncError && (
@@ -1271,13 +1321,54 @@ export default function CatalogueListPage() {
               <span className="font-semibold text-gray-900">
                 {selected.name}
               </span>
-              ? This will remove the catalogue from AllChat. Your products will
+              ? It is deleted on Meta first, then from AllChat. Your products will
               not be deleted.
             </p>
 
             {error && (
               <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
                 {error}
+              </div>
+            )}
+
+            {unlinkHelp && (
+              <div className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-semibold">Unlink it on Meta first</p>
+                <p className="text-xs leading-5">
+                  Meta won&apos;t delete a catalogue that is still connected to a WhatsApp account or a shop, and it
+                  doesn&apos;t let apps disconnect it for you. It takes a minute:
+                </p>
+                <ol className="list-decimal space-y-1 pl-5 text-xs leading-5">
+                  <li>
+                    Open WhatsApp Manager{unlinkHelp.linkedAccounts.length ? ` for ${unlinkHelp.linkedAccounts.map((a) => a.name).join(', ')}` : ''}.
+                  </li>
+                  <li>Go to <b>Account tools → Catalog</b> and choose <b>Disconnect catalog</b>.</li>
+                  <li>If it is also used by a Facebook or Instagram shop, remove it there in Commerce Manager.</li>
+                  <li>Come back and click <b>Delete again</b>.</li>
+                </ol>
+                <div className="flex flex-wrap gap-2">
+                  {(unlinkHelp.linkedAccounts.length ? unlinkHelp.linkedAccounts : [{ wabaId: '', name: '' }]).map((a) => (
+                    <a
+                      key={a.wabaId || 'wa'}
+                      href={`https://business.facebook.com/wa/manage/home/${a.wabaId ? `?waba_id=${encodeURIComponent(a.wabaId)}` : ''}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      <ExternalLink size={12} /> WhatsApp Manager{a.name ? ` · ${a.name}` : ''}
+                    </a>
+                  ))}
+                  {unlinkHelp.metaCatalogId && (
+                    <a
+                      href={`https://business.facebook.com/commerce/catalogs/${encodeURIComponent(unlinkHelp.metaCatalogId)}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      <ExternalLink size={12} /> Commerce Manager
+                    </a>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1305,7 +1396,7 @@ export default function CatalogueListPage() {
                 ) : (
                   <>
                     <Trash2 size={16} />
-                    Delete
+                    {unlinkHelp ? 'Delete again' : 'Delete'}
                   </>
                 )}
               </button>

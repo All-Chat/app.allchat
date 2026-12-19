@@ -191,6 +191,9 @@ export default function SheetCampaignList() {
                   <p className={`text-base sm:text-lg font-extrabold ${!canSendMessage ? "text-red-700" : "text-emerald-700"}`}>{formatINR(balance)}</p>
                 </div>
               </div>
+              <Link href="/dashboard/sheet-sync-reports?view=combined" className={headerBtn.secondary}>
+                <BarChart3 className="w-4 h-4" /> Combined report
+              </Link>
               <a href="/dashboard/sheet-sync-campaign" className={headerBtn.primary}>
                 <PlusCircle className="w-4 h-4" /> New Campaign
               </a>

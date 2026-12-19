@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { effectiveSidebar } from "@/lib/sidebar-access";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
@@ -23,8 +24,7 @@ export async function GET(req: Request) {
         balance: user.balance || 0,
         accountStatus: user.accountStatus || "active",
         hideIntegrations: user.hideIntegrations || false,
-        hiddenSidebarLinks: user.hiddenSidebarLinks || [],
-        removedSidebarLinks: (user as any).removedSidebarLinks || [],
+        ...effectiveSidebar(user, user.parentTenantId ? await User.findOne({ tenantId: user.parentTenantId }).select("hiddenSidebarLinks removedSidebarLinks").lean() : null),
         hiddenReportActions: user.hiddenReportActions || [],
       },
     });

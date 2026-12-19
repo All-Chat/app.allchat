@@ -41,7 +41,6 @@ const OWNER_LINK: Record<string, string> = {
   "/ecommerce/orders/settings": "/ecommerce/orders",
   "/campaigns/edit": "/campaigns/list",
   "/dashboard/sheet-sync-manage": "/dashboard/sheet-sync-list",
-  "/dashboard/sheet-sync-reports": "/dashboard/sheet-sync-campaign/list",
 };
 
 /** Is this link (or its whole section) in the given list? Works for both the disabled and the hidden list. */

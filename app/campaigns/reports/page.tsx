@@ -4,7 +4,8 @@
 
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, Suspense } from "react";
+import ReportViewSwitch, { ReportTabs } from "@/components/reports/ReportViewSwitch";
 import styled from "styled-components";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
@@ -281,7 +282,7 @@ type Campaign = {
    MAIN COMPONENT
  * ========================================================= */
 
-export default function ReportsPage() {
+function ReportsPage() {
   const { data: session, status } = useSession();
 
   /* -------------------- STATE -------------------- */
@@ -897,9 +898,11 @@ export default function ReportsPage() {
           <div className="md:hidden h-14 bg-[#f0f2f5] flex items-center px-4 border-b border-slate-200 flex-shrink-0">
             <span className="font-bold text-gray-800 text-lg tracking-tight flex-1">Reports</span>
           </div>
-          <div className="hidden md:block p-4 border-b border-slate-101 bg-slate-50">
+          <div className="hidden md:block p-4 border-b border-slate-101 bg-slate-50 space-y-3">
             <h2 className="font-bold text-slate-800 flex items-center gap-2"><BarChart3 size={16} /> Campaign Reports</h2>
+            <ReportTabs active="single" />
           </div>
+          <div className="md:hidden p-3 border-b border-slate-200 bg-white"><ReportTabs active="single" /></div>
 
           {/* ✅ ADDED: Search bar for campaigns list */}
           <div className="p-3 border-b border-slate-200 bg-white">
@@ -1282,4 +1285,12 @@ function formatExcelDate(value: any): string {
   if (Number.isNaN(date.getTime())) return String(value);
 
   return date.toISOString().slice(0, 19).replace("T", " ");
+}
+
+export default function CampaignReportsRoute() {
+  return (
+    <Suspense fallback={<PageLoader />}>
+      <ReportViewSwitch type="campaigns" single={<ReportsPage />} />
+    </Suspense>
+  );
 }

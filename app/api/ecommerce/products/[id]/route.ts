@@ -8,7 +8,8 @@ import { connectDB } from '@/lib/mongodb'
 import { authOptions } from '@/lib/auth'
 import User from '@/models/User'
 import Product from '@/models/Product'
-import { pushProductsToMeta } from '@/lib/catalog-sync'
+import { pushProductsToMeta, deleteProductFromMeta } from '@/lib/catalog-sync'
+import Catalogue from '@/models/Catalogue'
 
 export const dynamic = 'force-dynamic'
 
@@ -459,10 +460,34 @@ export async function DELETE(
       )
     }
 
-    const deletedProduct =
-      await Product.findOneAndDelete(
-        getOwnerFilter(context, id),
+    const product: any = await Product.findOne(getOwnerFilter(context, id)).select('_id userId name metaRetailerId').lean()
+
+    if (!product) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Product not found.',
+        },
+        { status: 404 },
       )
+    }
+
+    // 1. Remove it from Meta first. If Meta refuses, keep it here too so both stay the same.
+    try {
+      await deleteProductFromMeta(String(product.userId), String(product._id), String(product.metaRetailerId || product._id))
+    } catch (metaError: any) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Couldn't delete "${product.name}" on Meta, so it was not deleted here: ${metaError?.message || 'Meta error'}`,
+        },
+        { status: 502 },
+      )
+    }
+
+    // 2. Meta confirmed: delete it here and take it out of every catalogue.
+    const deletedProduct = await Product.findOneAndDelete(getOwnerFilter(context, id))
+    await Catalogue.updateMany({ productIds: product._id }, { $pull: { productIds: product._id } })
 
     if (!deletedProduct) {
       return NextResponse.json(

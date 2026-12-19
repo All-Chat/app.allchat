@@ -7,6 +7,7 @@ import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import Catalogue from "@/models/Catalogue";
 import Product from "@/models/Product";
+import { deleteCatalogueFromMeta, removeProductsFromMetaCatalogue, findLinkedWhatsAppAccounts } from "@/lib/catalog-sync";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -303,6 +304,25 @@ export async function PUT(
       );
     }
 
+    // Products taken out of a synced catalogue are removed from its Meta catalogue first.
+    if (catalogue.metaCatalogId) {
+      const keep = new Set(productIds.map(String));
+      const removed = (catalogue.productIds || []).map(String).filter((pid: string) => !keep.has(pid));
+      if (removed.length) {
+        try {
+          await removeProductsFromMetaCatalogue(String(catalogue.userId), String(catalogue.metaCatalogId), removed);
+        } catch (metaError: any) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Couldn't remove products from the Meta catalogue, so nothing was changed: ${metaError?.message || "Meta error"}`,
+            },
+            { status: 502 }
+          );
+        }
+      }
+    }
+
     catalogue.name = name;
     catalogue.description = description;
     catalogue.slug = slug;
@@ -406,6 +426,44 @@ export async function DELETE(
 
     const tenantId = getTenantId(session);
 
+    const existing: any = await Catalogue.findOne({
+      _id: id,
+      ...getOwnerFilter(userId, tenantId),
+    })
+      .select("_id userId name metaCatalogId")
+      .lean();
+
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, message: "Catalogue not found." },
+        { status: 404 }
+      );
+    }
+
+    // 1. Delete the Meta catalogue first. If Meta refuses, keep it here too.
+    if (existing.metaCatalogId) {
+      try {
+        await deleteCatalogueFromMeta(String(existing.userId), String(existing.metaCatalogId));
+      } catch (metaError: any) {
+        const metaMessage = String(metaError?.message || "Meta error");
+        // Meta refuses while the catalogue is connected to WhatsApp or a shop. There is no API to
+        // disconnect it, so tell the page where it is connected and how to unlink it.
+        const linkedAccounts = await findLinkedWhatsAppAccounts(String(existing.userId), String(existing.metaCatalogId)).catch(() => []);
+        const looksLinked = linkedAccounts.length > 0 || /whatsapp|link|connect|commerce|shop|sales channel|in use/i.test(metaMessage);
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Couldn't delete "${existing.name}" on Meta, so it was not deleted here: ${metaMessage}`,
+            needsUnlink: looksLinked,
+            metaCatalogId: String(existing.metaCatalogId),
+            linkedAccounts,
+          },
+          { status: 502 }
+        );
+      }
+    }
+
+    // 2. Meta confirmed: delete it here.
     const deleted = await Catalogue.findOneAndDelete({
       _id: id,
       ...getOwnerFilter(userId, tenantId),

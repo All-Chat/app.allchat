@@ -158,6 +158,7 @@ export const categories: NavCategory[] = [
       { name: "Sheet Configurations", icon: SlidersHorizontal, href: "/dashboard/sheet-sync-list" },
       { name: "Create Campaign", icon: FilePlus2, href: "/dashboard/sheet-sync-campaign" },
       { name: "Campaign List", icon: ListTree, href: "/dashboard/sheet-sync-campaign/list" },
+      { name: "Sheet Reports", icon: BarChart3, href: "/dashboard/sheet-sync-reports" },
     ],
   },
   {
@@ -199,7 +200,6 @@ export const allNavLinks: (NavLink & { category?: string })[] = [
 export const extraTitles: Record<string, { name: string; category?: string }> = {
   "/campaigns/edit": { name: "Edit Campaign", category: "Campaigns" },
   "/dashboard/sheet-sync-manage": { name: "Manage Sheet Sync", category: "Sheets" },
-  "/dashboard/sheet-sync-reports": { name: "Sheet Sync Reports", category: "Sheets" },
   "/ecommerce/catalogues": { name: "Catalogue", category: "E-commerce" },
   "/ecommerce/categories": { name: "Category", category: "E-commerce" },
   "/ecommerce/products": { name: "Product", category: "E-commerce" },

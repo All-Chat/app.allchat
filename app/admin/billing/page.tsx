@@ -6,7 +6,7 @@ import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
-import { topLinks as navTopLinks, categories as navCategories, bottomLinks as navBottomLinks } from "@/components/navConfig";
+import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
 import {
   Loader2, Shield, Wallet, IndianRupee, Save, RefreshCw,
   Users, AlertCircle, Eye, EyeOff, LogIn,
@@ -66,49 +66,9 @@ const LIMIT_PRESETS = [
   makePreset("Enterprise", {}),
 ];
 
-// Mirrors the real sidebar (components/navConfig) so every link can be disabled.
-const SIDEBAR_SECTIONS = [
-  { title: "Top Links", category: null as string | null, links: navTopLinks.map(l => ({ name: l.name, href: l.href })) },
-  ...navCategories.map(c => ({ title: c.title, category: c.title as string | null, links: c.items.map(l => ({ name: l.name, href: l.href })) })),
-  { title: "Bottom Links", category: null as string | null, links: navBottomLinks.map(l => ({ name: l.name, href: l.href })) },
-];
 
 type LimitValue = { max: number; period: string };
 type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling";
-
-type SidebarMode = "show" | "disable" | "hide";
-
-function sidebarModeOf(key: string, disabled: string[], hidden: string[]): SidebarMode {
-  if (hidden.includes(key)) return "hide";
-  if (disabled.includes(key)) return "disable";
-  return "show";
-}
-
-/** Three-way switch for one sidebar link or section: Show / Disable (greyed out) / Hide (gone). */
-function SidebarModePicker({ mode, onChange }: { mode: SidebarMode; onChange: (m: SidebarMode) => void }) {
-  const opts: { value: SidebarMode; label: string; title: string; active: string }[] = [
-    { value: "show", label: "Show", title: "Visible and usable", active: "bg-emerald-500 text-white" },
-    { value: "disable", label: "Disable", title: "Visible but greyed out and locked", active: "bg-amber-500 text-white" },
-    { value: "hide", label: "Hide", title: "Removed from the sidebar", active: "bg-red-500 text-white" },
-  ];
-  return (
-    <div role="radiogroup" className="inline-flex shrink-0 rounded-md border border-slate-200 bg-white p-0.5">
-      {opts.map(o => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={mode === o.value}
-          title={o.title}
-          onClick={() => onChange(o.value)}
-          className={`px-1.5 py-0.5 text-[10px] font-bold rounded transition-colors ${mode === o.value ? o.active : "text-slate-500 hover:bg-slate-100"}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function getLimitColor(color: string) {
   const map: Record<string, any> = {
@@ -982,53 +942,13 @@ export default function AdminBillingPage() {
                             <p className="text-sm font-bold text-gray-900">Sidebar Visibility</p>
                             <p className="text-xs text-slate-400">Choose for each section or link: <b className="text-slate-600">Show</b> (normal), <b className="text-slate-600">Disable</b> (stays in the sidebar but greyed out with a lock and can&apos;t be opened) or <b className="text-slate-600">Hide</b> (disappears from the sidebar completely). Disabled and hidden pages also show a locked screen if opened directly by URL, bookmark or search.</p>
 
-                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                              <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-700 border border-amber-200 font-semibold flex items-center gap-1"><Lock size={11} /> {editHiddenLinks.length} disabled</span>
-                              <span className="px-2 py-1 rounded-md bg-red-50 text-red-600 border border-red-200 font-semibold flex items-center gap-1"><EyeOff size={11} /> {editRemovedLinks.length} hidden</span>
-                              {(editHiddenLinks.length > 0 || editRemovedLinks.length > 0) && (
-                                <button onClick={() => { setEditHiddenLinks([]); setEditRemovedLinks([]); }} className="px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold flex items-center gap-1"><RotateCcw size={11} /> Show all</button>
-                              )}
-                            </div>
-
-                            <div className="space-y-4 max-h-[460px] overflow-y-auto pr-2">
-                              {SIDEBAR_SECTIONS.map(section => {
-                                const catKey = section.category ? `category:${section.category}` : null;
-                                const catMode = catKey ? sidebarModeOf(catKey, editHiddenLinks, editRemovedLinks) : "show";
-                                const setMode = (key: string, mode: SidebarMode) => {
-                                  setEditHiddenLinks(prev => mode === "disable" ? Array.from(new Set([...prev, key])) : prev.filter(l => l !== key));
-                                  setEditRemovedLinks(prev => mode === "hide" ? Array.from(new Set([...prev, key])) : prev.filter(l => l !== key));
-                                };
-                                return (
-                                  <div key={section.title} className={`border rounded-xl p-3 bg-white ${catMode === "hide" ? "border-red-200" : catMode === "disable" ? "border-amber-200" : "border-slate-200"}`}>
-                                    <div className="flex items-center justify-between gap-2 mb-2">
-                                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">{section.title}</p>
-                                      {catKey && (
-                                        <div className="flex items-center gap-2">
-                                          <span className="text-[10px] text-slate-400 font-semibold">Whole section</span>
-                                          <SidebarModePicker mode={catMode} onChange={m => setMode(catKey, m)} />
-                                        </div>
-                                      )}
-                                    </div>
-                                    {catMode !== "show" && (
-                                      <p className={`text-[11px] mb-2 ${catMode === "hide" ? "text-red-500" : "text-amber-600"}`}>
-                                        {catMode === "hide" ? "This whole section is hidden from the sidebar." : "This whole section is disabled (greyed out). Links set to Hide below still stay hidden."}
-                                      </p>
-                                    )}
-                                    <div className={`grid grid-cols-1 sm:grid-cols-2 gap-2 pl-2 border-l-2 border-slate-100 ${catMode !== "show" ? "opacity-50" : ""}`}>
-                                      {section.links.map(link => {
-                                        const mode = sidebarModeOf(link.href, editHiddenLinks, editRemovedLinks);
-                                        return (
-                                          <div key={link.href} className="flex items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg">
-                                            <span className={`text-xs truncate ${mode === "show" ? "text-slate-600" : mode === "disable" ? "text-amber-700" : "text-red-500 line-through"}`} title={link.href}>{link.name}</span>
-                                            <SidebarModePicker mode={mode} onChange={m => setMode(link.href, m)} />
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                            <SidebarAccessEditor
+                              value={{ disabled: editHiddenLinks, removed: editRemovedLinks }}
+                              onChange={(next) => { setEditHiddenLinks(next.disabled); setEditRemovedLinks(next.removed); }}
+                            />
+                            {user.parentTenantId && (
+                              <p className="text-[11px] text-slate-400">This is a sub-user: its tenant can also restrict links, and anything turned off for the tenant stays off for it.</p>
+                            )}
 
                             <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
                               <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>

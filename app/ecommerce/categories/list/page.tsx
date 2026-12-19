@@ -4,6 +4,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import MetaSyncButton from "@/components/ecommerce/MetaSyncButton";
 import { useRouter } from "next/navigation";
 
 import Sidebar from "@/components/Sidebar";
@@ -186,14 +187,17 @@ export default function CategoryListPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => router.push("/ecommerce/categories")}
-              className={primaryButtonClass}
-            >
-              <Plus size={17} />
-              Create Category
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <MetaSyncButton onDone={() => void loadCategories()} />
+              <button
+                type="button"
+                onClick={() => router.push("/ecommerce/categories")}
+                className={primaryButtonClass}
+              >
+                <Plus size={17} />
+                Create Category
+              </button>
+            </div>
           </div>
 
           {/* SUMMARY */}

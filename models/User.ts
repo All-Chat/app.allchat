@@ -258,6 +258,9 @@ const UserSchema = new mongoose.Schema(
     // "removed" (Hide in the admin panel) disappears from the sidebar completely. Both block the page.
     hiddenSidebarLinks: { type: [String], default: [] },
     removedSidebarLinks: { type: [String], default: [] },
+    // Set by the user's tenant for its own sub-users (combined with the admin's lists, see lib/sidebar-access)
+    tenantHiddenSidebarLinks: { type: [String], default: [] },
+    tenantRemovedSidebarLinks: { type: [String], default: [] },
 
     /* =====================================================
        HIDDEN REPORT ACTIONS

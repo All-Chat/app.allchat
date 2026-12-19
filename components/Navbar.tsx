@@ -16,6 +16,10 @@ import {
   Menu,
   Keyboard,
   Home,
+  ArrowLeftRight,
+  Check,
+  Loader2,
+  Undo2,
 } from "lucide-react";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -46,6 +50,36 @@ export default function Navbar() {
   const [hasSidebar, setHasSidebar] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // Dashboard switching (tenants only): the tenant's own account and its sub-users
+  const { update: updateSession } = useSession();
+  const [switchable, setSwitchable] = useState<{ id: string; name: string; main: boolean; suspended: boolean; numbers: number }[]>([]);
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const currentId = String((session?.user as any)?.id || "");
+  const originalId = String((session?.user as any)?.originalId || currentId);
+  const originalName = String((session?.user as any)?.originalName || "");
+  const isSwitched = !!currentId && !!originalId && currentId !== originalId;
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    fetch("/api/account/switchable", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSwitchable(d?.canSwitch ? d.accounts || [] : []))
+      .catch(() => setSwitchable([]));
+  }, [isLoggedIn, currentId]);
+
+  const switchTo = async (id: string) => {
+    if (id === currentId || switchingTo) return;
+    setSwitchingTo(id);
+    try {
+      const next: any = await updateSession({ switchTo: id });
+      if (String(next?.user?.id || "") !== id) throw new Error("Couldn't open that dashboard");
+      window.location.assign("/dashboard"); // full reload so every page loads the new account
+    } catch (e: any) {
+      toast.error(e?.message || "Couldn't switch dashboard");
+      setSwitchingTo(null);
+    }
+  };
 
   const wl = (session?.user as any)?.whiteLabel;
   const isWhiteLabel = wl?.enabled;
@@ -244,6 +278,38 @@ export default function Navbar() {
                         <p className="text-sm font-semibold text-slate-900 truncate">{userName}</p>
                         <p className="text-xs text-slate-500 truncate">{session?.user?.email}</p>
                       </div>
+                      {switchable.length > 1 && (
+                        <div className="mb-1 border-b border-slate-100 pb-1">
+                          <p className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                            <ArrowLeftRight className="h-3 w-3" /> Switch dashboard
+                          </p>
+                          <div className="max-h-56 overflow-y-auto">
+                            {switchable.map((a) => {
+                              const active = a.id === currentId;
+                              return (
+                                <button
+                                  key={a.id}
+                                  onClick={() => switchTo(a.id)}
+                                  disabled={a.suspended || !!switchingTo}
+                                  title={a.suspended ? "This account is suspended" : undefined}
+                                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm disabled:opacity-50 ${active ? "bg-emerald-50 text-emerald-800" : "text-slate-700 hover:bg-slate-50"}`}
+                                >
+                                  <span className={`h-6 w-6 shrink-0 rounded-md text-[10px] font-bold flex items-center justify-center ${a.main ? "bg-slate-800 text-white" : "bg-sky-100 text-sky-700"}`}>
+                                    {a.name.slice(0, 2).toUpperCase()}
+                                  </span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium">{a.name}</span>
+                                    <span className="block text-[10px] text-slate-400">
+                                      {a.main ? "Main account" : a.suspended ? "Suspended" : `Sub-user · ${a.numbers} number${a.numbers === 1 ? "" : "s"}`}
+                                    </span>
+                                  </span>
+                                  {switchingTo === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : active ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <MenuLink href="/settings" icon={Settings} label="Settings" />
                       <MenuLink href="/billing/history" icon={ReceiptText} label="Transactions" />
                       <button
@@ -273,6 +339,21 @@ export default function Navbar() {
           </div>
         </div>
       </nav>
+
+      {isLoggedIn && isSwitched && (
+        <div className="sticky top-16 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 md:pl-64">
+          <span>
+            You&apos;re managing <b>{userName}</b>&apos;s dashboard{originalName ? <> as <b>{originalName}</b></> : null}.
+          </span>
+          <button
+            onClick={() => switchTo(originalId)}
+            disabled={!!switchingTo}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100 disabled:opacity-50"
+          >
+            {switchingTo === originalId ? <Loader2 className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Back to main account
+          </button>
+        </div>
+      )}
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 
