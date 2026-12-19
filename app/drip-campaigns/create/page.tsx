@@ -254,7 +254,8 @@ function CreateDripCampaignInner() {
         setExcludeSegments(c.segmentSource.excludeSegmentIds || []);
         setSegmentAutoAdd(true);
       }
-      setIncludeTags(editId ? [] : c.includeTags || []);
+      // Keep the saved tags when editing: a sheet campaign keeps fetching contacts with them
+      setIncludeTags(c.includeTags || []);
       setExcludeTags(c.excludeTags || []);
       setSteps(c.steps.map((s: any) => ({
         ...newStep(false), id: editId ? s.id : uid(), type: s.type, delayValue: s.delayValue, delayUnit: s.delayUnit, sendTime: s.sendTime || "",
@@ -758,7 +759,7 @@ function CreateDripCampaignInner() {
                     </label>
                     {autoSync && (
                       <div className="flex flex-wrap items-center gap-2 text-sm text-sky-900 pl-6">
-                        Fetch the sheet every
+                        {includeTags.length ? "Fetch the sheet and the tagged contacts every" : "Fetch the sheet every"}
                         <input type="number" min={1} value={intervalValue} onChange={(e) => setIntervalValue(Math.max(1, Number(e.target.value) || 1))}
                           className="w-20 px-2 py-1 border border-sky-200 rounded-lg bg-white" />
                         <select value={intervalUnit} onChange={(e) => setIntervalUnit(e.target.value as "minutes" | "hours")} className="px-2 py-1 border border-sky-200 rounded-lg bg-white">
@@ -769,7 +770,7 @@ function CreateDripCampaignInner() {
                     )}
                     <p className="text-[11px] text-sky-800/70 pl-6">
                       {autoSync
-                        ? "Every new number added to the sheet joins the campaign and gets step 1 right away (after step 1's wait); its later steps are timed from its own step 1 — not from when the campaign started."
+                        ? `Every new number added to the sheet${includeTags.length ? ", and every contact newly given one of the “Include” tags above," : ""} joins the campaign and gets step 1 right away (after step 1's wait); its later steps are timed from its own step 1 — not from when the campaign started.${includeTags.length ? "" : " Tip: pick “Include” tags above to also add tagged contacts on every fetch."}`
                         : "Only the rows in the sheet now are added. You can still click “Fetch now” on the campaign list later."}
                     </p>
                   </div>

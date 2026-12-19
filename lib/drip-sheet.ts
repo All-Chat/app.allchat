@@ -58,16 +58,33 @@ export async function fetchSheet(url: string): Promise<{ headers: string[]; rows
   return { headers, rows: all.slice(1, MAX_ROWS + 1) };
 }
 
-/** Add new rows from the campaign's sheet. Returns how many contacts were added. */
+/**
+ * Add new contacts to a sheet campaign: new rows from its Google Sheet, plus
+ * contacts that now carry one of its "include" tags. Both are fetched together
+ * on the sheet's auto-fetch timer and by "Fetch now".
+ * Returns how many contacts were added.
+ */
 export async function syncDripSheet(campaignId: any): Promise<{ added: number; total: number; skipped: number }> {
   const campaign: any = await DripCampaign.findById(campaignId).lean();
   const src = campaign?.sheetSource;
   if (!campaign || !src?.url) return { added: 0, total: 0, skipped: 0 };
 
   try {
-    const { headers, rows } = await fetchSheet(src.url);
+    // A broken sheet must not stop the tag contacts from being added
+    let headers: string[] = [];
+    let rows: string[][] = [];
+    let sheetError = "";
+    try {
+      ({ headers, rows } = await fetchSheet(src.url));
+      if (headers.indexOf(src.phoneCol) < 0) throw new Error(`Column “${src.phoneCol}” is no longer in the sheet`);
+    } catch (e: any) {
+      sheetError = String(e?.message || e);
+      rows = [];
+    }
+    const includeTags: string[] = campaign.includeTags || [];
+    if (sheetError && !includeTags.length) throw new Error(sheetError);
+
     const pi = headers.indexOf(src.phoneCol);
-    if (pi < 0) throw new Error(`Column “${src.phoneCol}” is no longer in the sheet`);
     const ni = src.nameCol ? headers.indexOf(src.nameCol) : -1;
     const fieldIdx = (campaign.fieldNames || []).map((f: string) => [f, headers.indexOf(f)] as const);
 
@@ -104,6 +121,29 @@ export async function syncDripSheet(campaignId: any): Promise<{ added: number; t
       });
     }
 
+    // Contacts with any of the campaign's "include" tags (tagged since the last fetch, or missed before)
+    let tagged = 0;
+    if (includeTags.length) {
+      const tagContacts = await Contact.find({ userId: campaign.userId, tags: { $in: includeTags } })
+        .select("phone name -_id").lean<any[]>();
+      for (const c of tagContacts) {
+        // Contacts are saved with their country code; only bare 10-digit numbers get one added
+        // (normalizePhone would mistake a number starting with "91" for one that already has it)
+        const digits = String(c.phone || "").replace(/\D/g, "").replace(/^0+/, "");
+        const phone = digits.length <= 10 ? `${src.countryCode || "91"}${digits}` : digits;
+        if (phone.length < 11 || phone.length > 15) continue;
+        if (existing.has(phone)) continue;
+        existing.add(phone);
+        if (excluded.has(phone) || isOptedOut(optOut, phone)) { skipped++; continue; }
+        tagged++;
+        fresh.push({
+          campaignId: campaign._id, userId: campaign.userId, phone,
+          name: c.name && c.name !== "Unknown" ? String(c.name).trim() : "", fields: {},
+          currentStep: 0, nextRunAt: firstRun, status: "active", createdAt: now,
+        });
+      }
+    }
+
     let added = 0;
     for (let i = 0; i < fresh.length; i += 1000) {
       try {
@@ -121,7 +161,9 @@ export async function syncDripSheet(campaignId: any): Promise<{ added: number; t
         $set: {
           "sheetSource.lastSyncedAt": now,
           "sheetSource.lastAdded": added,
-          "sheetSource.lastSyncStatus": `OK · ${rows.length} rows · ${added} new`,
+          "sheetSource.lastSyncStatus": sheetError
+            ? `Sheet error: ${sheetError.slice(0, 150)} · tags: ${tagged} new`
+            : `OK · ${rows.length} rows${includeTags.length ? ` + tags` : ""} · ${added} new`,
           ...(campaign.status === "completed" ? { status: "active", completedAt: null } : {}),
         },
       }

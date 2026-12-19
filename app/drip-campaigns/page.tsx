@@ -191,7 +191,8 @@ export default function DripCampaignsPage() {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       }).then((r) => r.json());
       if (!d.success) throw new Error(d.message || "Failed");
-      if (body.action === "sync") toast.success(d.added ? `${d.added} new contact${d.added > 1 ? "s" : ""} added from the sheet` : "No new rows in the sheet");
+      const withTags = !!campaigns?.find((x) => x._id === id)?.includeTags?.length;
+      if (body.action === "sync") toast.success(d.added ? `${d.added} new contact${d.added > 1 ? "s" : ""} added from the sheet${withTags ? " and tags" : ""}` : `No new contacts in the sheet${withTags ? " or tags" : ""}`);
       else toast.success(body.autoSync ? "Auto-fetch turned on" : "Auto-fetch turned off");
       load();
     } catch (e: any) {
