@@ -65,9 +65,18 @@ export async function POST(req: Request) {
     const currentDomain = normalizeDomain(current.whiteLabel?.brandUrl);
 
     if (body.action === "checkDns") {
-      if (!currentDomain) return fail("Save a custom domain first");
-      const check = await checkDomainDns(currentDomain);
-      return NextResponse.json({ success: true, dnsCheck: check });
+      // Check the domain typed in the tab (even before saving), else the saved one
+      const domain = body.domain ? normalizeDomain(body.domain) : currentDomain;
+      if (!domain) return fail(body.domain ? "That domain isn't valid" : "Enter a custom domain first");
+      const check = await checkDomainDns(domain);
+
+      // DNS is ready for the saved, enabled domain but SSL isn't done yet: start SSL now
+      let sslStarted = false;
+      const ssl = current.whiteLabel?.sslStatus || "none";
+      if (check.ok && domain === currentDomain && current.whiteLabel?.enabled && ["none", "failed", "waiting"].includes(ssl)) {
+        sslStarted = (await provisionDomain(userId, domain)).started;
+      }
+      return NextResponse.json({ success: true, dnsCheck: check, sslStarted, ...(sslStarted ? await payloadFor(userId) : {}) });
     }
 
     if (body.action === "provision") {
@@ -96,13 +105,23 @@ export async function POST(req: Request) {
     clearBrandCache();
 
     let message = "White label settings saved.";
+    let dnsCheck = null;
     const sslActive = !domainChanged && current.whiteLabel?.sslStatus === "active";
     if (data.enabled && data.brandUrl && !sslActive) {
-      const r = await provisionDomain(userId, data.brandUrl);
-      message += " " + r.message;
+      // Only ask for a certificate once DNS points here; failed attempts count against Let's Encrypt limits
+      dnsCheck = await checkDomainDns(data.brandUrl);
+      if (dnsCheck.ok) {
+        message += " " + (await provisionDomain(userId, data.brandUrl)).message;
+      } else {
+        await User.updateOne(
+          { _id: userId },
+          { $set: { "whiteLabel.sslStatus": "waiting", "whiteLabel.sslMessage": "Waiting for DNS. SSL starts by itself when DNS is ready.", "whiteLabel.sslUpdatedAt": new Date() } }
+        );
+        message += " SSL will start once the DNS record works.";
+      }
     }
 
-    return NextResponse.json({ success: true, message, ...(await payloadFor(userId)) });
+    return NextResponse.json({ success: true, message, dnsCheck, ...(await payloadFor(userId)) });
   } catch (e: any) {
     console.error("[whitelabel] save failed:", e);
     return fail(e?.message || "Internal server error", 500);

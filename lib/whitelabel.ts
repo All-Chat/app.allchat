@@ -243,36 +243,95 @@ export function dnsTargets() {
   };
 }
 
+export type DnsState = "ok" | "propagating" | "wrong" | "missing" | "unconfigured";
+
 export type DnsCheck = {
   domain: string;
   ok: boolean;
-  aRecords: string[];
-  cname: string[];
+  state: DnsState;
+  /** What each public DNS service answered (IPv4) */
+  resolvers: { name: string; ips: string[] }[];
+  aaaa: string[];
   expectedIp: string | null;
   expectedCname: string | null;
   message: string;
+  warning: string;
+  checkedAt: string;
 };
 
-/** Checks whether the domain already points to this server. */
+// Ask big public DNS services directly. The server's own DNS cache can keep
+// "not found" for a while after a record is added, which made early checks wrong.
+const PUBLIC_RESOLVERS = [
+  { name: "Google", servers: ["8.8.8.8", "8.8.4.4"] },
+  { name: "Cloudflare", servers: ["1.1.1.1", "1.0.0.1"] },
+  { name: "Quad9", servers: ["9.9.9.9"] },
+];
+
+async function resolveWith(servers: string[], domain: string, type: "A" | "AAAA"): Promise<string[]> {
+  const r = new dns.Resolver({ timeout: 3000, tries: 2 });
+  r.setServers(servers);
+  try {
+    return type === "A" ? await r.resolve4(domain) : await r.resolve6(domain);
+  } catch {
+    return [];
+  }
+}
+
+/** Checks whether the domain points to this server, using several public DNS services. */
 export async function checkDomainDns(domain: string): Promise<DnsCheck> {
   const { ip, cname } = dnsTargets();
-  const out: DnsCheck = { domain, ok: false, aRecords: [], cname: [], expectedIp: ip, expectedCname: cname, message: "" };
-  out.aRecords = await dns.resolve4(domain).catch(() => []);
-  out.cname = await dns.resolveCname(domain).catch(() => []);
+  const ipv6 = (process.env.WHITELABEL_SERVER_IPV6 || "").trim().toLowerCase() || null;
+  const resolvers = await Promise.all(
+    PUBLIC_RESOLVERS.map(async (r) => ({ name: r.name, ips: await resolveWith(r.servers, domain, "A") }))
+  );
+  const aaaa = await resolveWith(PUBLIC_RESOLVERS[0].servers, domain, "AAAA");
 
-  if (!out.aRecords.length && !out.cname.length) {
-    out.message = "No DNS records found yet. Add the record below; changes can take up to a few hours.";
+  const out: DnsCheck = {
+    domain,
+    ok: false,
+    state: "missing",
+    resolvers,
+    aaaa,
+    expectedIp: ip,
+    expectedCname: cname,
+    message: "",
+    warning: "",
+    checkedAt: new Date().toISOString(),
+  };
+
+  // An IPv6 (AAAA) record that isn't this server makes SSL fail, because Let's Encrypt tries IPv6 first.
+  if (aaaa.length && !(ipv6 && aaaa.map((a) => a.toLowerCase()).includes(ipv6))) {
+    out.warning = `This domain also has an AAAA (IPv6) record (${aaaa.join(", ")}). Delete it, or SSL can fail.`;
+  }
+
+  const seen = [...new Set(resolvers.flatMap((r) => r.ips))];
+  if (!ip) {
+    out.state = "unconfigured";
+    out.message = seen.length
+      ? `Domain points to ${seen.join(", ")}, but WHITELABEL_SERVER_IP isn't set on the server, so it can't be confirmed.`
+      : "WHITELABEL_SERVER_IP isn't set on the server.";
     return out;
   }
-  if (cname && out.cname.some((c) => normalizeDomain(c) === cname)) out.ok = true;
-  if (ip && out.aRecords.includes(ip)) out.ok = true;
-  if (!ip && !cname) {
-    out.message = "Domain resolves, but WHITELABEL_SERVER_IP is not set on the server, so it can't be confirmed.";
-    return out;
+
+  const pointing = resolvers.filter((r) => r.ips.includes(ip));
+  if (pointing.length === resolvers.length) {
+    out.ok = true;
+    out.state = "ok";
+    out.message = "DNS points to this server.";
+  } else if (pointing.length > 0) {
+    out.ok = true; // good enough for SSL; the rest catch up soon
+    out.state = "propagating";
+    out.message = `Working on ${pointing.map((r) => r.name).join(", ")}; still updating on ${resolvers
+      .filter((r) => !r.ips.includes(ip))
+      .map((r) => r.name)
+      .join(", ")}. This is normal for a new record.`;
+  } else if (seen.length) {
+    out.state = "wrong";
+    out.message = `DNS points to ${seen.join(", ")}, not to this server (${ip}). Change the A record's value to ${ip}.`;
+  } else {
+    out.state = "missing";
+    out.message = "No A record found yet. If you just added it, wait 5–15 minutes and check again.";
   }
-  out.message = out.ok
-    ? "DNS points to this server."
-    : `DNS points to ${[...out.cname, ...out.aRecords].join(", ")}, not to this server yet.`;
   return out;
 }
 
