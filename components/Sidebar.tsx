@@ -353,6 +353,23 @@ export default function Sidebar() {
           </div>
         )}
 
+        {/* A client (tenant) gets its own Admin Panel here: only its own users */}
+        {!isTRLAdmin && isTenant && !isRemoved("/tenant/users") && (
+          <div className="px-3 pb-2">
+            <Link
+              href="/tenant/users"
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border ${
+                pathname === "/tenant/users"
+                  ? "bg-emerald-50 text-emerald-700 font-semibold border-emerald-200"
+                  : "bg-white text-emerald-600 hover:bg-emerald-50 border-slate-100"
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span className="text-[13px] font-semibold">Admin Panel</span>
+            </Link>
+          </div>
+        )}
+
         {/* User card */}
         <div className="p-3 border-t border-slate-200">
           <Link href="/settings" className="flex items-center gap-3 rounded-xl p-2 hover:bg-slate-50">
