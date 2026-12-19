@@ -40,6 +40,7 @@ export async function GET() {
         hideIntegrations: user.hideIntegrations || false,
         enabledCountries: user.enabledCountries || [], 
         hiddenSidebarLinks: user.hiddenSidebarLinks || [],
+        removedSidebarLinks: (user as any).removedSidebarLinks || [],
       },
     });
   } catch (error) {

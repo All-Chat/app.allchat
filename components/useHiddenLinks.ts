@@ -4,11 +4,14 @@ import { useEffect, useState } from "react";
 import { allNavLinks, extraTitles } from "./navConfig";
 
 /**
- * Links the admin disabled for this user (User.hiddenSidebarLinks):
- * plain hrefs ("/tags") or whole sections ("category:Sheets").
+ * Links the admin turned off for this user, as plain hrefs ("/tags") or whole sections ("category:Sheets").
+ * - hiddenLinks  (User.hiddenSidebarLinks):  Disabled: shown greyed out with a lock, not openable.
+ * - removedLinks (User.removedSidebarLinks): Hidden: not shown in the sidebar at all.
+ * Both lock the page when it is opened directly; `blockedLinks` is the two lists together.
  */
 export function useHiddenLinks(refreshKey?: string) {
   const [hiddenLinks, setHiddenLinks] = useState<string[]>([]);
+  const [removedLinks, setRemovedLinks] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -18,6 +21,7 @@ export function useHiddenLinks(refreshKey?: string) {
       .then((data) => {
         if (!alive) return;
         setHiddenLinks(Array.isArray(data?.settings?.hiddenSidebarLinks) ? data.settings.hiddenSidebarLinks : []);
+        setRemovedLinks(Array.isArray(data?.settings?.removedSidebarLinks) ? data.settings.removedSidebarLinks : []);
         setLoaded(true);
       })
       .catch(() => alive && setLoaded(true));
@@ -26,7 +30,7 @@ export function useHiddenLinks(refreshKey?: string) {
     };
   }, [refreshKey]);
 
-  return { hiddenLinks, loaded };
+  return { hiddenLinks, removedLinks, blockedLinks: [...hiddenLinks, ...removedLinks], loaded };
 }
 
 /** Pages outside the sidebar that belong to a sidebar link (create/edit/detail screens). */
@@ -40,7 +44,7 @@ const OWNER_LINK: Record<string, string> = {
   "/dashboard/sheet-sync-reports": "/dashboard/sheet-sync-campaign/list",
 };
 
-/** Is this single sidebar link disabled? */
+/** Is this link (or its whole section) in the given list? Works for both the disabled and the hidden list. */
 export function isLinkDisabled(hiddenLinks: string[], href: string, category?: string) {
   if (category && hiddenLinks.includes(`category:${category}`)) return true;
   return hiddenLinks.includes(href);

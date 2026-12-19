@@ -41,6 +41,16 @@ const ReminderSchema = new mongoose.Schema(
     direction: { type: String, enum: ["before", "after"], default: "before" },
     message: { type: String, default: "" },
     template: { type: TemplateRefSchema, default: () => ({}) },
+    // Follow-up options ("after" only)
+    sendMessage: { type: Boolean, default: true }, // false = staff task only
+    onlyCompleted: { type: Boolean, default: false }, // wait until the visit is marked Completed
+    staffTask: {
+      type: new mongoose.Schema(
+        { enabled: { type: Boolean, default: false }, leadTypeId: { type: String, default: "" }, note: { type: String, default: "" } },
+        { _id: false }
+      ),
+      default: null,
+    },
   },
   { _id: false }
 );

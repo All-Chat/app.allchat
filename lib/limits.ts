@@ -49,6 +49,8 @@ const LABELS: Record<string, string> = {
   sheetSyncs: "sheet configurations",
   sheetCampaigns: "sheet campaigns",
   leadTypes: "lead types",
+  smartQrs: "Smart QR codes",
+  customFields: "custom fields",
 };
 
 export async function checkLimit(userId: string, resource: LimitResource): Promise<LimitCheckResult> {

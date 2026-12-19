@@ -151,6 +151,16 @@ export async function POST(req: Request) {
       const step: any = { ...s, id };
 
       if ("nextStepId" in step) step.nextStepId = mapStep(step.nextStepId);
+      for (const k of ["bookedTagStepId", "rescheduledStepId", "rescheduledTagStepId", "cancelledStepId", "cancelledTagStepId"]) {
+        if (k in step) step[k] = mapStep(step[k]);
+      }
+      // Logic & action steps: exits and Go To targets
+      if (step.outputs && typeof step.outputs === "object") {
+        step.outputs = Object.fromEntries(
+          Object.entries<any>(step.outputs).map(([h, t]) => [h, (Array.isArray(t) ? t : [t]).map(mapStep).filter(Boolean)])
+        );
+      }
+      if (step.config?.stepId) step.config = { ...step.config, stepId: mapStep(step.config.stepId) || "" };
       if (step.selectedTag) step.selectedTag = tagMap.get(String(step.selectedTag)) ?? null;
       if (step.selectedForm) step.selectedForm = formMap.get(String(step.selectedForm)) ?? null;
 
@@ -206,6 +216,7 @@ export async function POST(req: Request) {
       createdBy: userId,
       wabaPhoneNumberId,
       wabaPhoneNumber,
+      name: typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 80) : "Imported workflow",
       triggers,
       steps,
       rootStepId,

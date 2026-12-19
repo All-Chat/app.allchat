@@ -19,7 +19,7 @@ import {
   RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
   History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   CheckCircle2, XCircle, MessageSquare, Gift,
-  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck
+  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -44,6 +44,8 @@ const LIMIT_STYLE: Record<string, { icon: any; color: string }> = {
   optNumbers: { icon: UserPlus, color: "cyan" }, forms: { icon: ClipboardList, color: "amber" },
   sheetSyncs: { icon: FileSpreadsheet, color: "emerald" }, sheetCampaigns: { icon: ListTree, color: "teal" },
   leadTypes: { icon: Kanban, color: "violet" }, appointments: { icon: CalendarCheck, color: "rose" },
+  segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" },
+  contacts: { icon: Users, color: "emerald" }, customFields: { icon: SlidersHorizontal, color: "violet" },
 };
 
 const LIMIT_RESOURCES_CONFIG = LIMIT_RESOURCE_DEFS.map(d => ({ ...d, icon: LIMIT_STYLE[d.key]?.icon || Gauge, color: LIMIT_STYLE[d.key]?.color || "blue" }));
@@ -58,9 +60,9 @@ const makePreset = (label: string, values: Record<string, [number, string]>) => 
 });
 
 const LIMIT_PRESETS = [
-  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"] }),
-  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"] }),
-  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"] }),
+  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"] }),
+  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"] }),
+  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"] }),
   makePreset("Enterprise", {}),
 ];
 
@@ -73,6 +75,40 @@ const SIDEBAR_SECTIONS = [
 
 type LimitValue = { max: number; period: string };
 type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling";
+
+type SidebarMode = "show" | "disable" | "hide";
+
+function sidebarModeOf(key: string, disabled: string[], hidden: string[]): SidebarMode {
+  if (hidden.includes(key)) return "hide";
+  if (disabled.includes(key)) return "disable";
+  return "show";
+}
+
+/** Three-way switch for one sidebar link or section: Show / Disable (greyed out) / Hide (gone). */
+function SidebarModePicker({ mode, onChange }: { mode: SidebarMode; onChange: (m: SidebarMode) => void }) {
+  const opts: { value: SidebarMode; label: string; title: string; active: string }[] = [
+    { value: "show", label: "Show", title: "Visible and usable", active: "bg-emerald-500 text-white" },
+    { value: "disable", label: "Disable", title: "Visible but greyed out and locked", active: "bg-amber-500 text-white" },
+    { value: "hide", label: "Hide", title: "Removed from the sidebar", active: "bg-red-500 text-white" },
+  ];
+  return (
+    <div role="radiogroup" className="inline-flex shrink-0 rounded-md border border-slate-200 bg-white p-0.5">
+      {opts.map(o => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={mode === o.value}
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={`px-1.5 py-0.5 text-[10px] font-bold rounded transition-colors ${mode === o.value ? o.active : "text-slate-500 hover:bg-slate-100"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function getLimitColor(color: string) {
   const map: Record<string, any> = {
@@ -135,7 +171,8 @@ export default function AdminBillingPage() {
   const [editMaxSubUsers, setEditMaxSubUsers] = useState("0");
 
   const [editHideIntegrations, setEditHideIntegrations] = useState(false);
-  const [editHiddenLinks, setEditHiddenLinks] = useState<string[]>([]);
+  const [editHiddenLinks, setEditHiddenLinks] = useState<string[]>([]);   // Disabled: greyed out + locked
+  const [editRemovedLinks, setEditRemovedLinks] = useState<string[]>([]); // Hidden: not shown at all
 
   const [editHiddenReports, setEditHiddenReports] = useState<string[]>([]);
 
@@ -303,6 +340,7 @@ export default function AdminBillingPage() {
     setEditIsTenant(user.isTenant || false); setEditMaxSubUsers(user.maxSubUsers?.toString() || "0");
     setEditHideIntegrations(user.hideIntegrations || false);
     setEditHiddenLinks(user.hiddenSidebarLinks || []);
+    setEditRemovedLinks(user.removedSidebarLinks || []);
     setEditHiddenReports(user.hiddenReportActions || []);
 
     const userLimits: Record<string, LimitValue> = {};
@@ -373,7 +411,7 @@ export default function AdminBillingPage() {
 
       if (action === "integrations") { body.hideIntegrations = extraData?.hideIntegrations !== undefined ? extraData.hideIntegrations : editHideIntegrations; }
       if (action === "disconnectGoogle") { body.disconnectGoogle = true; }
-      if (action === "sidebar") { body.hiddenSidebarLinks = editHiddenLinks; }
+      if (action === "sidebar") { body.hiddenSidebarLinks = editHiddenLinks; body.removedSidebarLinks = editRemovedLinks; }
       if (action === "reports") { body.hiddenReportActions = editHiddenReports; }
 
       if (action === "resetUsage") { body.resetUsage = extraData?.resetUsage || {}; body.limits = editLimits; }
@@ -589,7 +627,8 @@ export default function AdminBillingPage() {
                             {user.isTenant && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shrink-0"><Building2 size={9} /> Tenant</span>}
                             {activeLimits > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 shrink-0"><Gauge size={9} /> {activeLimits} limit{activeLimits > 1 ? "s" : ""}</span>}
                             {user.hideIntegrations && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><EyeOff size={9} /> Integrations Hidden</span>}
-                            {user.hiddenSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><LayoutGrid size={9} /> {user.hiddenSidebarLinks.length} Links Disabled</span>}
+                            {user.hiddenSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><Lock size={9} /> {user.hiddenSidebarLinks.length} Disabled</span>}
+                            {user.removedSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><EyeOff size={9} /> {user.removedSidebarLinks.length} Hidden</span>}
                             {user.hiddenReportActions?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><BarChart3 size={9} /> {user.hiddenReportActions.length} Reports Hidden</span>}
                             {user.outgoingMessageBillingEnabled && user.freeOutgoingMessages > 0 && (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0" title="Free message quota">
@@ -941,54 +980,54 @@ export default function AdminBillingPage() {
                         {editTab === "sidebar" && (
                           <div className="space-y-5 max-w-2xl">
                             <p className="text-sm font-bold text-gray-900">Sidebar Visibility</p>
-                            <p className="text-xs text-slate-400">Disable sidebar sections or single links for this user. Disabled links stay visible but greyed out with a lock, and opening that page directly (URL, bookmark or search) shows a locked screen instead of the page.</p>
+                            <p className="text-xs text-slate-400">Choose for each section or link: <b className="text-slate-600">Show</b> (normal), <b className="text-slate-600">Disable</b> (stays in the sidebar but greyed out with a lock and can&apos;t be opened) or <b className="text-slate-600">Hide</b> (disappears from the sidebar completely). Disabled and hidden pages also show a locked screen if opened directly by URL, bookmark or search.</p>
 
-                            <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2">
-                              {SIDEBAR_SECTIONS.map(section => (
-                                <div key={section.title} className="border border-slate-200 rounded-xl p-3 bg-white">
-                                  <div className="flex items-center justify-between mb-2">
-                                    <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">{section.title}</p>
-                                    {section.category && <button
-                                      onClick={() => {
-                                        const isCategoryHidden = editHiddenLinks.includes(`category:${section.title}`);
-                                        if (isCategoryHidden) {
-                                          setEditHiddenLinks(editHiddenLinks.filter(l => l !== `category:${section.title}`));
-                                        } else {
-                                          setEditHiddenLinks([...editHiddenLinks, `category:${section.title}`]);
-                                        }
-                                      }}
-                                      className={`text-[10px] font-bold px-2 py-1 rounded-md border ${
-                                        editHiddenLinks.includes(`category:${section.title}`)
-                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                          : "bg-red-50 text-red-600 border-red-200"
-                                      }`}
-                                    >
-                                      {editHiddenLinks.includes(`category:${section.title}`) ? "Enable Category" : "Disable Category"}
-                                    </button>}
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-700 border border-amber-200 font-semibold flex items-center gap-1"><Lock size={11} /> {editHiddenLinks.length} disabled</span>
+                              <span className="px-2 py-1 rounded-md bg-red-50 text-red-600 border border-red-200 font-semibold flex items-center gap-1"><EyeOff size={11} /> {editRemovedLinks.length} hidden</span>
+                              {(editHiddenLinks.length > 0 || editRemovedLinks.length > 0) && (
+                                <button onClick={() => { setEditHiddenLinks([]); setEditRemovedLinks([]); }} className="px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold flex items-center gap-1"><RotateCcw size={11} /> Show all</button>
+                              )}
+                            </div>
+
+                            <div className="space-y-4 max-h-[460px] overflow-y-auto pr-2">
+                              {SIDEBAR_SECTIONS.map(section => {
+                                const catKey = section.category ? `category:${section.category}` : null;
+                                const catMode = catKey ? sidebarModeOf(catKey, editHiddenLinks, editRemovedLinks) : "show";
+                                const setMode = (key: string, mode: SidebarMode) => {
+                                  setEditHiddenLinks(prev => mode === "disable" ? Array.from(new Set([...prev, key])) : prev.filter(l => l !== key));
+                                  setEditRemovedLinks(prev => mode === "hide" ? Array.from(new Set([...prev, key])) : prev.filter(l => l !== key));
+                                };
+                                return (
+                                  <div key={section.title} className={`border rounded-xl p-3 bg-white ${catMode === "hide" ? "border-red-200" : catMode === "disable" ? "border-amber-200" : "border-slate-200"}`}>
+                                    <div className="flex items-center justify-between gap-2 mb-2">
+                                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">{section.title}</p>
+                                      {catKey && (
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-[10px] text-slate-400 font-semibold">Whole section</span>
+                                          <SidebarModePicker mode={catMode} onChange={m => setMode(catKey, m)} />
+                                        </div>
+                                      )}
+                                    </div>
+                                    {catMode !== "show" && (
+                                      <p className={`text-[11px] mb-2 ${catMode === "hide" ? "text-red-500" : "text-amber-600"}`}>
+                                        {catMode === "hide" ? "This whole section is hidden from the sidebar." : "This whole section is disabled (greyed out). Links set to Hide below still stay hidden."}
+                                      </p>
+                                    )}
+                                    <div className={`grid grid-cols-1 sm:grid-cols-2 gap-2 pl-2 border-l-2 border-slate-100 ${catMode !== "show" ? "opacity-50" : ""}`}>
+                                      {section.links.map(link => {
+                                        const mode = sidebarModeOf(link.href, editHiddenLinks, editRemovedLinks);
+                                        return (
+                                          <div key={link.href} className="flex items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg">
+                                            <span className={`text-xs truncate ${mode === "show" ? "text-slate-600" : mode === "disable" ? "text-amber-700" : "text-red-500 line-through"}`} title={link.href}>{link.name}</span>
+                                            <SidebarModePicker mode={mode} onChange={m => setMode(link.href, m)} />
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
-                                  <div className="grid grid-cols-2 gap-2 pl-2 border-l-2 border-slate-100">
-                                    {section.links.map(link => (
-                                      <div key={link.href} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
-                                        <span className="text-xs text-slate-600">{link.name}</span>
-                                        <button
-                                          onClick={() => {
-                                            if (editHiddenLinks.includes(link.href)) {
-                                              setEditHiddenLinks(editHiddenLinks.filter(l => l !== link.href));
-                                            } else {
-                                              setEditHiddenLinks([...editHiddenLinks, link.href]);
-                                            }
-                                          }}
-                                          className={`relative inline-flex h-4 w-8 items-center rounded-full transition-colors ${
-                                            editHiddenLinks.includes(link.href) ? "bg-gray-300" : "bg-emerald-500"
-                                          }`}
-                                        >
-                                          <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${editHiddenLinks.includes(link.href) ? "translate-x-1" : "translate-x-5"}`} />
-                                        </button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
 
                             <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">

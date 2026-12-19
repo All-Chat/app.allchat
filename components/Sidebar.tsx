@@ -35,21 +35,27 @@ export default function Sidebar() {
   const sidebarAppName = isWhiteLabel && wl?.appName ? `${wl.appName} CRM` : "All Chat CRM";
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks } = useHiddenLinks(pathname);
-  const pageLocked = isPathDisabled(hiddenLinks, pathname);
+  const { hiddenLinks, removedLinks, blockedLinks } = useHiddenLinks(pathname);
+  const pageLocked = isPathDisabled(blockedLinks, pathname);
+
+  // Hidden (removed) links and sections disappear from the sidebar completely.
+  const isRemoved = (href: string, catTitle?: string) => linkDisabled(removedLinks, href, catTitle);
+  const visibleTopLinks = topLinks.filter((l) => !isRemoved(l.href));
+  const visibleBottomLinks = bottomLinks.filter((l) => !isRemoved(l.href));
 
   const visibleCategories = categories
     .map((cat) => {
       if (cat.title === "Team" && !hasTeamAccess) return null;
+      if (removedLinks.includes(`category:${cat.title}`)) return null;
+      let items = cat.items.filter((item) => !isRemoved(item.href));
       if (cat.title === "Team") {
-        const items = cat.items.filter((item) => {
+        items = items.filter((item) => {
           if (item.name === "Users") return isTenant;
           if (item.name === "Team Inbox") return hasTeamAccess;
           return true;
         });
-        return { ...cat, items };
       }
-      return cat;
+      return items.length ? { ...cat, items } : null;
     })
     .filter((cat): cat is NavCategory => cat !== null);
 
@@ -100,7 +106,7 @@ export default function Sidebar() {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, isTenant, isSubUser, hiddenLinks]);
+  }, [pathname, isTenant, isSubUser, hiddenLinks, removedLinks]);
 
   useEffect(() => {
     if (navRef.current) {
@@ -134,7 +140,7 @@ export default function Sidebar() {
   if (!mounted) return null;
 
   const isLinkDisabled = (href: string, catTitle?: string) => linkDisabled(hiddenLinks, href, catTitle);
-  const homeHref = !isLinkDisabled("/dashboard") ? "/dashboard" : "/settings";
+  const homeHref = !linkDisabled(blockedLinks, "/dashboard") ? "/dashboard" : "/settings";
 
   const renderLink = (item: NavLink, catTitle?: string) => {
     const isActive = pathname === item.href;
@@ -219,7 +225,7 @@ export default function Sidebar() {
       >
         {/* Header (mobile only shows close) */}
         <div className="flex items-center justify-between px-4 pt-4 pb-3">
-          <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
+          <Link href={homeHref} className="flex items-center gap-2 min-w-0">
             <span className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/30">
               <Sparkles className="w-4 h-4" />
             </span>
@@ -254,7 +260,7 @@ export default function Sidebar() {
         >
           {!q && (
             <div className="space-y-1 mb-1">
-              {topLinks.map((item, i) => (
+              {visibleTopLinks.map((item, i) => (
                 <div key={i}>{renderLink(item)}</div>
               ))}
             </div>
@@ -314,11 +320,11 @@ export default function Sidebar() {
             <p className="px-3 py-6 text-center text-xs text-slate-400">No menu items match “{filter}”.</p>
           )}
 
-          {!q && (
+          {!q && visibleBottomLinks.length > 0 && (
             <>
               <p className="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Account</p>
               <div className="space-y-0.5">
-                {bottomLinks.map((item, i) => (
+                {visibleBottomLinks.map((item, i) => (
                   <div key={i}>{renderLink(item)}</div>
                 ))}
               </div>

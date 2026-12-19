@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/mongodb";
 import SmartQR from "@/models/SmartQR";
 import SmartQRCustomer from "@/models/SmartQRCustomer";
+import { limitGuard, incrementUsage } from "@/lib/limits";
 import { sanitize, newSlug, json, fail, ownerView, currentUser, customerStatus, newCounterSecret } from "@/lib/smartqr";
 
 // List my Smart QRs with quick numbers.
@@ -43,6 +44,8 @@ export async function POST(req) {
     if (!user) return fail("Please log in", 401);
     const data = sanitize(await req.json().catch(() => ({})));
     if (!data.name) return fail("Please enter your brand or shop name");
+    const blocked = await limitGuard(user.id, "smartQrs");
+    if (blocked) return blocked;
     await connectDB();
     let slug;
     for (let i = 0; i < 6; i++) {
@@ -51,6 +54,7 @@ export async function POST(req) {
     }
     if (data.stamp) data.stamp.counterSecret = newCounterSecret();
     const qr = await SmartQR.create({ ...data, slug, userId: user.id, tenantId: user.tenantId, createdBy: user.id });
+    await incrementUsage(user.id, "smartQrs");
     return json({ success: true, slug, data: ownerView(qr) }, 201);
   } catch (err) {
     console.error("SMARTQR CREATE:", err);

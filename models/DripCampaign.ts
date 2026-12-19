@@ -76,6 +76,18 @@ const DripCampaignSchema = new mongoose.Schema({
     lastAdded: { type: Number, default: 0 },
   },
 
+  // Segment audience: when autoAdd is on, people who newly match the segments are
+  // added every few minutes (lib/drip-segment.ts) and start at step 1.
+  segmentSource: {
+    segmentIds: { type: [String], default: [] },
+    excludeSegmentIds: { type: [String], default: [] },
+    autoAdd: { type: Boolean, default: false },
+    intervalMinutes: { type: Number, default: 10 },
+    lastSyncedAt: { type: Date, default: null },
+    lastSyncStatus: { type: String, default: "" },
+    lastAdded: { type: Number, default: 0 },
+  },
+
   totalContacts: { type: Number, default: 0 },
   optedOutCount: { type: Number, default: 0 },
 
@@ -98,7 +110,8 @@ const cachedDripCampaign = mongoose.models.DripCampaign;
 if (
   cachedDripCampaign &&
   (!(cachedDripCampaign.schema.path("status") as any)?.enumValues?.includes("draft") ||
-    !cachedDripCampaign.schema.path("sheetSource.autoSync"))
+    !cachedDripCampaign.schema.path("sheetSource.autoSync") ||
+    !cachedDripCampaign.schema.path("segmentSource.autoAdd"))
 ) {
   mongoose.deleteModel("DripCampaign");
 }

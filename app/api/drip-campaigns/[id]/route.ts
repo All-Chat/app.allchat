@@ -8,6 +8,7 @@ import DripCampaign from "@/models/DripCampaign";
 import DripEnrollment from "@/models/DripEnrollment";
 import { collectStepReplies, computeNextRunAt, remapProgress, resolveSender } from "@/lib/drip";
 import { syncDripSheet } from "@/lib/drip-sheet";
+import { syncDripSegment } from "@/lib/drip-segment";
 import { parseDripSteps, parseSheetSource, prepareContacts } from "@/lib/drip-input";
 import { invalidateDripRows } from "@/lib/drip-report";
 
@@ -88,6 +89,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
       // Pick up rows added to the Google Sheet since the draft was saved
       if (campaign.sheetSource?.url) await syncDripSheet(campaign._id).catch(() => {});
+      if (campaign.segmentSource?.autoAdd) await syncDripSegment(campaign._id).catch(() => {});
 
       const firstRun = computeNextRunAt(startAt, campaign.steps[0]);
       await DripEnrollment.updateMany(
@@ -248,6 +250,12 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
       $set["sheetSource.intervalUnit"] = body.sheetSettings.intervalUnit === "hours" ? "hours" : "minutes";
     }
     if (body.uploadedFileName) $set.uploadedFileName = String(body.uploadedFileName);
+    if (body.segmentSource !== undefined) {
+      const seg = parseSegmentSource(body.segmentSource);
+      $set["segmentSource.segmentIds"] = seg?.segmentIds || [];
+      $set["segmentSource.excludeSegmentIds"] = seg?.excludeSegmentIds || [];
+      $set["segmentSource.autoAdd"] = !!seg?.autoAdd;
+    }
 
     await DripCampaign.updateOne({ _id: campaign._id }, { $set });
     invalidateDripRows(String(campaign._id));
@@ -255,6 +263,15 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
+}
+
+
+/** Segment audience settings from the request (ids only; members are added by lib/drip-segment). */
+function parseSegmentSource(v: any) {
+  const ids = (x: any) => (Array.isArray(x) ? x.map(String).filter((s: string) => /^[a-f0-9]{24}$/i.test(s)).slice(0, 20) : []);
+  const segmentIds = ids(v?.segmentIds);
+  if (!segmentIds.length) return null;
+  return { segmentIds, excludeSegmentIds: ids(v?.excludeSegmentIds), autoAdd: !!v?.autoAdd, intervalMinutes: 10 };
 }
 
 // DELETE campaign and all its enrollments

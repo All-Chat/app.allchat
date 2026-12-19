@@ -78,6 +78,10 @@ type Reminder = {
   direction: "before" | "after";
   message: string;
   template: TemplateRef;
+  // Follow-up options ("after" only)
+  sendMessage?: boolean;
+  onlyCompleted?: boolean;
+  staffTask?: { enabled: boolean; leadTypeId: string; note: string } | null;
 };
 type Settings = {
   serviceName: string;
@@ -1730,6 +1734,14 @@ const REMINDER_PRESETS: { label: string; r: Partial<Reminder> }[] = [
     label: "1 day after (feedback)",
     r: { amount: 1, unit: "days", direction: "after", message: "Thanks for visiting, {name}! 🙏 How was your {service}? We'd love your feedback." },
   },
+  {
+    label: "Follow-up: message + staff call",
+    r: {
+      amount: 2, unit: "days", direction: "after", onlyCompleted: true,
+      message: "Hi {name}, hope you liked your {service}! 😊 Reply here if you'd like to book your next visit.",
+      staffTask: { enabled: true, leadTypeId: "", note: "Call {name} about their {service} on {date}" },
+    },
+  },
 ];
 
 const newReminder = (r: Partial<Reminder> = {}): Reminder => ({
@@ -1755,9 +1767,13 @@ function RemindersEditor({
   tplError: string;
 }) {
   const update = (i: number, patch: Partial<Reminder>) => onChange(reminders.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const [leadTypes, setLeadTypes] = useState<{ _id: string; name: string }[]>([]);
+  useEffect(() => {
+    fetch("/api/lead-types").then((r) => r.json()).then((d) => setLeadTypes(d.leadTypes || [])).catch(() => {});
+  }, []);
 
   return (
-    <Card title={`Reminders (${reminders.filter((r) => r.enabled).length} active)`} icon={<Bell size={16} />}>
+    <Card title={`Reminders & follow-ups (${reminders.filter((r) => r.enabled).length} active)`} icon={<Bell size={16} />}>
       <p className="text-xs leading-5 text-slate-500">
         Add as many as you like: before the appointment (e.g. 1 day and 2 hours before) or after it (e.g. a feedback message the
         next day). Each one can use its own template. A &quot;before&quot; reminder whose time had already passed when the
@@ -1803,7 +1819,50 @@ function RemindersEditor({
               </div>
             </div>
 
-            <div className="mt-3 grid gap-4 lg:grid-cols-2">
+            {r.direction === "after" && (
+              <div className="mt-3 space-y-2 rounded-xl border border-sky-100 bg-sky-50/50 p-3 text-sm text-slate-700">
+                <p className="text-xs font-bold uppercase tracking-wider text-sky-700">Follow-up options</p>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={!!r.onlyCompleted} onChange={(e) => update(i, { onlyCompleted: e.target.checked })} />
+                  <span>Only if the appointment is marked <b>Completed</b> <span className="text-xs text-slate-500">(not for no-shows; waits up to a day for you to mark it)</span></span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={r.sendMessage !== false} onChange={(e) => update(i, { sendMessage: e.target.checked })} />
+                  <span>Send the customer a WhatsApp message</span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={!!r.staffTask?.enabled}
+                    onChange={(e) => update(i, { staffTask: { leadTypeId: r.staffTask?.leadTypeId || leadTypes[0]?._id || "", note: r.staffTask?.note || "Call {name} about their {service} on {date}", enabled: e.target.checked } })}
+                  />
+                  <span>Create a follow-up reminder for the team <span className="text-xs text-slate-500">(adds the customer to a lead pipeline and shows a reminder in the bell)</span></span>
+                </label>
+                {r.staffTask?.enabled && (
+                  <div className="grid gap-2 pl-6 sm:grid-cols-2">
+                    <select
+                      className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm"
+                      value={r.staffTask.leadTypeId}
+                      onChange={(e) => update(i, { staffTask: { ...r.staffTask!, leadTypeId: e.target.value } })}
+                    >
+                      <option value="">Choose lead pipeline…</option>
+                      {leadTypes.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
+                    </select>
+                    <input
+                      className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm"
+                      value={r.staffTask.note}
+                      onChange={(e) => update(i, { staffTask: { ...r.staffTask!, note: e.target.value } })}
+                      placeholder="Reminder text"
+                    />
+                    {leadTypes.length === 0 && <p className="text-xs text-amber-600 sm:col-span-2">Create a lead pipeline on the Lead Pipeline page first.</p>}
+                    {!r.staffTask.leadTypeId && leadTypes.length > 0 && <p className="text-xs text-amber-600 sm:col-span-2">Pick a pipeline, or the team reminder won&apos;t be saved.</p>}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className={`mt-3 grid gap-4 lg:grid-cols-2 ${r.direction === "after" && r.sendMessage === false ? "hidden" : ""}`}>
               <TemplateEditor
                 value={r.template}
                 onChange={(t) => update(i, { template: t })}

@@ -72,6 +72,12 @@ function cleanReminders(list: any[], userId: string) {
     direction: r?.direction === "after" ? "after" : "before",
     message: String(r?.message || "").slice(0, 1000),
     template: cleanTemplate(r?.template, userId),
+    sendMessage: r?.direction === "after" ? r?.sendMessage !== false : true,
+    onlyCompleted: r?.direction === "after" && !!r?.onlyCompleted,
+    staffTask:
+      r?.direction === "after" && r?.staffTask?.enabled && /^[a-f0-9]{24}$/i.test(String(r?.staffTask?.leadTypeId || ""))
+        ? { enabled: true, leadTypeId: String(r.staffTask.leadTypeId), note: String(r.staffTask.note || "").slice(0, 500) }
+        : null,
   }));
 }
 
