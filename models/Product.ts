@@ -180,6 +180,12 @@ const ProductSchema = new Schema(
       default: '',
       trim: true,
     },
+    // Meta catalogue retailer_id for products imported from Meta (AllChat-made products use their own _id)
+    metaRetailerId: {
+      type: String,
+      default: '',
+      index: true,
+    },
   },
   {
     timestamps: true,
@@ -188,5 +194,10 @@ const ProductSchema = new Schema(
 
 ProductSchema.index({ userId: 1, name: 1 })
 ProductSchema.index({ tenantId: 1, createdAt: -1 })
+
+// Rebuild a cached model from before metaRetailerId was added (dev hot reload)
+if (models.Product && !models.Product.schema.path('metaRetailerId')) {
+  mongoose.deleteModel('Product')
+}
 
 export default models.Product || model('Product', ProductSchema)

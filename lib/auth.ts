@@ -3,6 +3,7 @@ import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
+import { resolveSwitchTarget, sessionFieldsFor } from "@/lib/account-switch";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -56,14 +57,39 @@ export const authOptions: NextAuthOptions = {
     },
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
+      const t = token as any;
       if (user) {
         token.id = user.id;
-        (token as any).isTenant = (user as any).isTenant;
-        (token as any).tenantId = (user as any).tenantId;
-        (token as any).parentTenantId = (user as any).parentTenantId;
-        (token as any).parentTenantName = (user as any).parentTenantName;
-        (token as any).whiteLabel = (user as any).whiteLabel; // ✅ SAVE TO TOKEN
+        t.isTenant = (user as any).isTenant;
+        t.tenantId = (user as any).tenantId;
+        t.parentTenantId = (user as any).parentTenantId;
+        t.parentTenantName = (user as any).parentTenantName;
+        t.whiteLabel = (user as any).whiteLabel; // ✅ SAVE TO TOKEN
+        // The account that really logged in; only this server code sets it.
+        t.originalId = user.id;
+        t.originalName = user.name;
+      }
+      // Sessions from before dashboard switching existed
+      if (!t.originalId && t.id) {
+        t.originalId = t.id;
+        t.originalName = token.name;
+      }
+
+      // Dashboard switch requested with useSession().update({ switchTo })
+      if (trigger === "update" && (session as any)?.switchTo) {
+        const target = await resolveSwitchTarget(String(t.originalId), String((session as any).switchTo));
+        if (target) {
+          const f = await sessionFieldsFor(target);
+          token.id = f.id;
+          token.name = f.name;
+          t.isTenant = f.isTenant;
+          t.tenantId = f.tenantId;
+          t.parentTenantId = f.parentTenantId;
+          t.parentTenantName = f.parentTenantName;
+          t.whiteLabel = f.whiteLabel;
+          token.sub = f.id;
+        }
       }
       return token;
     },
@@ -75,6 +101,8 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).parentTenantId = (token as any).parentTenantId;
         (session.user as any).parentTenantName = (token as any).parentTenantName;
         (session.user as any).whiteLabel = (token as any).whiteLabel; // ✅ EXPOSE TO SESSION
+        (session.user as any).originalId = (token as any).originalId || token.id;
+        (session.user as any).originalName = (token as any).originalName || token.name;
       }
       return session;
     },

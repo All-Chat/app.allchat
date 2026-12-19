@@ -4,6 +4,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import MetaSyncButton from '@/components/ecommerce/MetaSyncButton'
 import { useRouter } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import {
@@ -292,6 +293,21 @@ export default function ProductListPage() {
     void loadData()
   }, [loadData])
 
+  // Live state from Meta (which catalogues exist there, which products are in them)
+  const [metaState, setMetaState] = useState<{ catalogues?: Record<string, { onMeta: boolean; productCount?: number }>; products?: Record<string, string[]> } | null>(null)
+  const loadMetaState = useCallback(async () => {
+    try {
+      const r = await fetch('/api/ecommerce/meta/status', { cache: 'no-store' })
+      const d = await r.json()
+      setMetaState(d?.success ? d : null)
+    } catch {
+      setMetaState(null)
+    }
+  }, [])
+  useEffect(() => {
+    void loadMetaState()
+  }, [loadMetaState, products.length])
+
   const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase()
 
@@ -437,6 +453,7 @@ export default function ProductListPage() {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <MetaSyncButton onDone={() => { void loadData(); void loadMetaState() }} />
               <button
                 type="button"
                 onClick={() => void loadData()}
@@ -685,6 +702,21 @@ export default function ProductListPage() {
                                 <p className="max-w-xs truncate font-bold text-slate-900">
                                   {product.name}
                                 </p>
+
+                                {metaState && Object.keys(metaState.catalogues || {}).length > 0 && (
+                                  metaState.products?.[product._id]?.length ? (
+                                    <span
+                                      title={`Live on Meta in: ${metaState.products[product._id].join(', ')}`}
+                                      className="mt-1 inline-flex max-w-xs truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                                    >
+                                      On Meta · {metaState.products[product._id].join(', ')}
+                                    </span>
+                                  ) : (
+                                    <span className="mt-1 inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                      Not on Meta
+                                    </span>
+                                  )
+                                )}
 
                                 <p className="mt-1 max-w-xs truncate text-xs text-slate-500">
                                   {product.vendor ||

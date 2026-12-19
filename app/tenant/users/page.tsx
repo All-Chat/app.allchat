@@ -1,570 +1,563 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-/* eslint-disable react-hooks/immutability */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useState, useEffect } from "react";
-import Sidebar from "@/components/Sidebar";
-import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
-import {
-  Loader2, Users, UserPlus, Trash2, ShieldCheck, Building2,
-  Eye, X, Wallet, Clock, Activity, Gauge, Infinity as InfinityIcon,
-  Save, Ban, Play, KeyRound, Lock, User, Tag, GitBranch, FileText, Send, Megaphone, UserPlus as UserPlusIcon, ClipboardList, EyeOff, UserCog } from "lucide-react";
+/**
+ * Users (tenant): create and manage YOUR OWN sub-users: account, usage limits and
+ * sidebar access. Limits can't go above your own, and pages the admin turned off
+ * for you stay off for your users.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSession } from "next-auth/react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import {
+  Users, UserPlus, Loader2, X, Search, Eye, EyeOff, KeyRound, Gauge, LayoutGrid, User as UserIcon,
+  Trash2, Ban, Play, ArrowLeftRight, Wand2, Copy, RotateCcw, Phone, Infinity as InfinityIcon, Check,
+} from "lucide-react";
+import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/ui/PageHeader";
+import PageLoader from "@/components/ui/PageLoader";
+import SidebarAccessEditor, { type SidebarLists } from "@/components/access/SidebarAccessEditor";
+import { LIMIT_RESOURCE_DEFS } from "@/lib/limitResources";
 
-const LIMIT_RESOURCES_CONFIG = [
-  { key: "tags", label: "Tags", icon: Tag },
-  { key: "workflows", label: "Workflows", icon: GitBranch },
-  { key: "templates", label: "Templates", icon: FileText },
-  { key: "testMessages", label: "Test Messages", icon: Send },
-  { key: "campaigns", label: "Campaigns", icon: Megaphone },
-  { key: "optNumbers", label: "Opt-in Numbers", icon: UserPlusIcon },
-  { key: "forms", label: "Forms", icon: ClipboardList },
+type Limit = { max: number; period: string };
+type SubUser = {
+  _id: string;
+  name: string;
+  password?: string;
+  accountStatus: string;
+  suspendedReason?: string | null;
+  limits: Record<string, Limit>;
+  usage: Record<string, { count: number; resetAt?: string | null }>;
+  numbers: number;
+  sidebar: SidebarLists;
+  adminSidebar: SidebarLists;
+  createdAt?: string | null;
+};
+type Tab = "account" | "limits" | "sidebar";
+
+const PERIODS = [
+  { value: "day", label: "per day" },
+  { value: "month", label: "per month" },
+  { value: "year", label: "per year" },
+  { value: "total", label: "in total" },
+  { value: "unlimited", label: "Unlimited" },
 ];
+const GROUPS = Array.from(new Set(LIMIT_RESOURCE_DEFS.map((d) => d.group)));
+const isUnlimited = (l?: Limit) => !l || l.period === "unlimited" || l.max === -1;
+const periodLabel = (p: string) => PERIODS.find((x) => x.value === p)?.label || p;
 
-const PERIOD_OPTIONS = [
-  { value: "day", label: "Per Day" }, { value: "month", label: "Per Month" }, { value: "year", label: "Per Year" },
-  { value: "total", label: "Total (Lifetime)" }, { value: "unlimited", label: "Unlimited ♾️" },
-];
+const inputCls = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20";
+const btn = "inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors disabled:opacity-50";
 
-export default function TenantManagementPage() {
-  const [users, setUsers] = useState<any[]>([]);
+function makePassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const arr = new Uint32Array(10);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => chars[n % chars.length]).join("");
+}
+
+/** Default limits for a new user: the same as yours. */
+function sameAsMine(mine: Record<string, Limit>) {
+  return Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, mine[d.key] ? { ...mine[d.key] } : { max: -1, period: "unlimited" }]));
+}
+
+export default function TenantUsersPage() {
+  const { data: session, status, update: updateSession } = useSession();
+  const isTenant = (session?.user as any)?.isTenant === true;
+
+  const [users, setUsers] = useState<SubUser[]>([]);
+  const [maxUsers, setMaxUsers] = useState(0);
+  const [myLimits, setMyLimits] = useState<Record<string, Limit>>({});
+  const [mySidebar, setMySidebar] = useState<SidebarLists>({ disabled: [], removed: [] });
   const [loading, setLoading] = useState(true);
-  
-  // Modals
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showViewModal, setShowViewModal] = useState(false);
-  const [showEditModal, setShowEditModal] = useState(false);
+  const [q, setQ] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [managing, setManaging] = useState<SubUser | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
 
-  // Forms
-  const [newUser, setNewUser] = useState({ name: "", password: "" });
-  const [newUserLimits, setNewUserLimits] = useState<Record<string, any>>({});
-  
-  const [viewingUser, setViewingUser] = useState<any>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showCreatePass, setShowCreatePass] = useState(false); // Added state for Create Modal
-
-  const [editingUser, setEditingUser] = useState<any>(null);
-  const [editLimits, setEditLimits] = useState<Record<string, any>>({});
-  const [editName, setEditName] = useState("");
-  const [editPass, setEditPass] = useState("");
-  const [showEditCurrentPass, setShowEditCurrentPass] = useState(false); 
-  const [showEditNewPass, setShowEditNewPass] = useState(false); // Added state for Edit New Password
-  const [editTab, setEditTab] = useState<"limits" | "account" | "credentials">("limits");
-
-  const [actionLoading, setActionLoading] = useState(false);
-
-  // Tenant Limits State
-  const [tenantLimits, setTenantLimits] = useState<any>({});
-  const [tenantLimitsState, setTenantLimitsState] = useState({ max: 0, current: 0 });
-
-  const fetchUsers = async () => {
-    setLoading(true);
+  const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/tenant/users");
-      const data = await res.json();
-      if (data.success) {
-        setUsers(data.users);
-        setTenantLimitsState({ max: data.maxSubUsers, current: data.currentSubUsersCount });
-        setTenantLimits(data.tenantLimits || {});
-        
-        // Initialize default limits for NEW users based on Tenant's plan
-        const initL: Record<string, any> = {};
-        LIMIT_RESOURCES_CONFIG.forEach(r => {
-          const tLimit = data.tenantLimits?.[r.key] || { max: -1, period: "unlimited" };
-          const tIsLimited = tLimit.period !== "unlimited" && tLimit.max !== -1;
-          if (tIsLimited) {
-            initL[r.key] = { max: tLimit.max, period: tLimit.period };
-          } else {
-            initL[r.key] = { max: -1, period: "unlimited" };
-          }
-        });
-        setNewUserLimits(initL);
-      }
-    } catch { toast.error("Error fetching users"); } 
-    finally { setLoading(false); }
-  };
-
-  useEffect(() => {
-    fetchUsers();
+      const d = await fetch("/api/tenant/users", { cache: "no-store" }).then((r) => r.json());
+      if (!d.success) throw new Error(d.error || "Couldn't load users");
+      setUsers(d.users || []);
+      setMaxUsers(d.maxSubUsers || 0);
+      setMyLimits(d.tenantLimits || {});
+      setMySidebar(d.tenantSidebar || { disabled: [], removed: [] });
+      return d.users as SubUser[];
+    } catch (e: any) {
+      toast.error(e.message);
+      return [];
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setActionLoading(true);
+  useEffect(() => {
+    if (status === "authenticated" && isTenant) load();
+    else if (status !== "loading") setLoading(false);
+  }, [status, isTenant, load]);
+
+  const filtered = useMemo(() => users.filter((u) => !q.trim() || u.name.toLowerCase().includes(q.trim().toLowerCase())), [users, q]);
+
+  const openDashboard = async (u: SubUser) => {
+    setSwitching(u._id);
     try {
-      const res = await fetch("/api/tenant/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...newUser, limits: newUserLimits }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast.success("Sub-user created!");
-        setShowCreateModal(false);
-        setNewUser({ name: "", password: "" });
-        fetchUsers();
-      } else { toast.error(data.error); }
-    } catch { toast.error("Creation failed"); } 
-    finally { setActionLoading(false); }
+      const next: any = await updateSession({ switchTo: u._id });
+      if (String(next?.user?.id || "") !== u._id) throw new Error("Couldn't open that dashboard");
+      window.location.assign("/dashboard");
+    } catch (e: any) {
+      toast.error(e.message);
+      setSwitching(null);
+    }
   };
 
-  const handleDelete = async (userId: string, name: string) => {
-    if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) return;
-    try {
-      const res = await fetch(`/api/tenant/users?userId=${userId}`, { method: "DELETE" });
-      const data = await res.json();
-      if (data.success) { toast.success("Sub-user deleted"); fetchUsers(); setShowEditModal(false); }
-      else toast.error(data.error);
-    } catch { toast.error("Delete failed"); }
-  };
+  if (status === "loading" || loading) return <PageLoader />;
 
-  const handleStatusChange = async (user: any, suspend: boolean) => {
-    try {
-      const res = await fetch("/api/tenant/users", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user._id, action: "status", suspend, reactivate: !suspend }),
-      });
-      const data = await res.json();
-      if (data.success) { toast.success(`User ${suspend ? "suspended" : "reactivated"}`); fetchUsers(); setShowEditModal(false); }
-    } catch { toast.error("Update failed"); }
-  };
-
-  const openEditModal = (user: any) => {
-    // Format limits to ensure they don't exceed tenant limits upon opening
-    const userLimits: Record<string, any> = {};
-    LIMIT_RESOURCES_CONFIG.forEach(r => {
-      const tLimit = tenantLimits[r.key] || { max: -1, period: "unlimited" };
-      const tIsLimited = tLimit.period !== "unlimited" && tLimit.max !== -1;
-      const currentLimit = user.limits?.[r.key] || { max: -1, period: "unlimited" };
-
-      if (tIsLimited) {
-        // Cap the max at the tenant's max, and force the period
-        const cappedMax = currentLimit.max === -1 ? tLimit.max : Math.min(currentLimit.max, tLimit.max);
-        userLimits[r.key] = { max: cappedMax, period: tLimit.period };
-      } else {
-        userLimits[r.key] = currentLimit;
-      }
-    });
-
-    setEditingUser(user);
-    setEditLimits(userLimits);
-    setEditName(user.name);
-    setEditPass("");
-    setEditTab("limits");
-    setShowEditCurrentPass(false);
-    setShowEditNewPass(false); // Reset new password visibility
-    setShowEditModal(true);
-  };
-
-  const saveEdit = async () => {
-    setActionLoading(true);
-    try {
-      const body: any = { userId: editingUser._id, action: editTab };
-      if (editTab === "limits") body.limits = editLimits;
-      if (editTab === "credentials") { body.name = editName; body.password = editPass; }
-
-      const res = await fetch("/api/tenant/users", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (data.success) { toast.success("Sub-user updated"); fetchUsers(); setShowEditModal(false); }
-      else toast.error(data.error);
-    } catch { toast.error("Update failed"); } 
-    finally { setActionLoading(false); }
-  };
-
-  const updateLimitField = (resource: string, field: "max" | "period", value: any, isEdit: boolean = false) => {
-    const setter = isEdit ? setEditLimits : setNewUserLimits;
-    setter(prev => {
-      const current = { ...prev[resource] };
-      if (field === "period") {
-        current.period = value;
-        if (value === "unlimited") current.max = -1; else if (current.max === -1) current.max = 0;
-      } else { current.max = value; }
-      return { ...prev, [resource]: current };
-    });
-  };
-
-  const formatDate = (date: string | null) => !date ? "N/A" : new Date(date).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-  const capacityPct = tenantLimitsState.max > 0 ? Math.min(100, Math.round((tenantLimitsState.current / tenantLimitsState.max) * 100)) : 0;
-
-  // Reusable component for rendering limit inputs (USED FOR BOTH CREATE AND EDIT)
-  const renderLimitInputs = (res: any, isEdit: boolean = false) => {
-    const limitsState = isEdit ? editLimits : newUserLimits;
-    const limit = limitsState[res.key] || { max: -1, period: "unlimited" };
-    const isUnlimited = limit.period === "unlimited";
-    const tLimit = tenantLimits[res.key] || { max: -1, period: "unlimited" };
-    const tIsLimited = tLimit.period !== "unlimited" && tLimit.max !== -1;
-
+  if (!isTenant) {
     return (
-      <div key={res.key} className={`p-3 bg-slate-50 border border-slate-200 rounded-xl ${isUnlimited ? "opacity-70" : ""}`}>
-        <div className="flex items-center gap-2 mb-2">
-          <res.icon size={14} className="text-slate-500" />
-          <p className="text-sm font-bold text-gray-800">{res.label}</p>
-          <span className="text-[9px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded ml-auto">
-            Your Plan: {tIsLimited ? `${tLimit.max} / ${tLimit.period}` : "Unlimited"}
-          </span>
-        </div>
-        <div className="flex gap-2">
-          <input 
-            type="number" 
-            min="0" 
-            max={tIsLimited ? tLimit.max : undefined} 
-            value={isUnlimited ? "" : limit.max} 
-            onChange={e => updateLimitField(res.key, "max", parseInt(e.target.value) || 0, isEdit)} 
-            disabled={isUnlimited} 
-            placeholder={isUnlimited ? "∞" : "0"} 
-            className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-bold disabled:bg-slate-100 disabled:text-slate-400" 
-          />
-          <select 
-            value={limit.period} 
-            onChange={e => updateLimitField(res.key, "period", e.target.value, isEdit)} 
-            disabled={tIsLimited} // Lock period if tenant is limited, so they can't bypass with a shorter period
-            className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold appearance-none cursor-pointer disabled:bg-slate-100 disabled:text-slate-400"
-          >
-            {/* If tenant is limited, only show their period. Otherwise show all options */}
-            {tIsLimited 
-              ? PERIOD_OPTIONS.filter(opt => opt.value === tLimit.period).map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)
-              : PERIOD_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)
-            }
-          </select>
-        </div>
+      <div className="min-h-screen bg-slate-50">
+        <Sidebar />
+        <main className="md:ml-64 p-6 lg:p-10">
+          <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
+            <Users className="mx-auto mb-3 text-slate-300" size={32} />
+            <p className="font-semibold text-slate-900">Only the main account can manage users.</p>
+            <p className="mt-1 text-sm text-slate-500">If you&apos;re viewing a sub-user&apos;s dashboard, go back to your main account first.</p>
+          </div>
+        </main>
       </div>
     );
-  };
+  }
+
+  const atMax = users.length >= maxUsers;
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
+      <ToastContainer position="top-right" autoClose={3000} />
       <Sidebar />
-      <div className="md:ml-64 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
-        
-        <PageHeader
-          className="mb-6"
-          icon={UserCog}
-          title="Team Members"
-          description="Create, manage and monitor your sub-users."
-          actions={
-            <button onClick={() => { setShowCreateModal(true); setShowCreatePass(false); }} className={headerBtn.primary}>
-              <UserPlus size={16} /> Create Sub-User
-            </button>
-          }
-        >
-          <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-            <div className="flex w-full items-center gap-3">
-              <div className="rounded-xl bg-emerald-50 p-2.5">
-                <Users className="h-5 w-5 text-emerald-600" />
+      <main className="md:ml-64 min-h-screen">
+        <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:p-10">
+          <PageHeader
+            icon={Users}
+            title="Users"
+            description="Create users for your team and choose what each one can open and how much they can use."
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`rounded-xl border px-3 py-2 text-xs font-bold ${atMax ? "border-red-200 bg-red-50 text-red-700" : "border-slate-200 bg-white text-slate-600"}`}>
+                  {users.length}/{maxUsers} users
+                </span>
+                <button onClick={() => setCreating(true)} disabled={atMax} title={atMax ? "Ask the admin for more user slots" : undefined} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
+                  <UserPlus size={16} /> Add user
+                </button>
               </div>
-              <div className="flex-1">
-                <p className="text-sm font-bold text-slate-900">Sub-user capacity</p>
-                <p className="text-xs text-slate-500">
-                  {tenantLimitsState.current} created out of {tenantLimitsState.max === 0 ? "unlimited" : tenantLimitsState.max} allowed
-                </p>
-              </div>
-            </div>
-            {tenantLimitsState.max > 0 && (
-              <div className="w-full sm:w-1/2">
-                <div className="mb-1 flex justify-between">
-                  <span className="text-[11px] font-bold text-emerald-700">{capacityPct}% used</span>
-                  <span className="text-[11px] font-semibold text-slate-400">{tenantLimitsState.max - tenantLimitsState.current} remaining</span>
-                </div>
-                <div className="h-2.5 w-full rounded-full bg-slate-100">
-                  <div className="h-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500" style={{ width: `${capacityPct}%` }} />
-                </div>
-              </div>
-            )}
-          </div>
-        </PageHeader>
+            }
+          />
 
-        {loading ? (
-          <div className="flex items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-emerald-500" /></div>
-        ) : users.length === 0 ? (
-          <div className="text-center py-20 bg-white rounded-2xl border border-dashed border-slate-200 text-slate-400">
-            <Users className="w-12 h-12 mx-auto mb-3 text-slate-200" />
-            <p className="font-medium text-slate-500">No sub-users created yet</p>
+          {users.length > 0 && (
+            <div className="relative max-w-sm">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search users…" className={`${inputCls} pl-9`} />
+            </div>
+          )}
+
+          {users.length === 0 ? (
+            <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white py-16 text-center">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-500"><Users size={24} /></div>
+              <p className="text-lg font-bold text-slate-900">No users yet</p>
+              <p className="mt-1 max-w-sm text-sm text-slate-500">
+                {maxUsers > 0 ? `You can add up to ${maxUsers} users. Each gets their own login, limits and sidebar.` : "Your plan doesn't include extra users yet. Ask the admin to add user slots."}
+              </p>
+              {maxUsers > 0 && (
+                <button onClick={() => setCreating(true)} className={`${btn} mt-5 bg-emerald-500 text-white hover:bg-emerald-600`}><UserPlus size={16} /> Add your first user</button>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {filtered.map((u) => {
+                const limited = Object.values(u.limits || {}).filter((l) => !isUnlimited(l)).length;
+                const restricted = u.sidebar.disabled.length + u.sidebar.removed.length;
+                const suspended = u.accountStatus === "suspended";
+                return (
+                  <div key={u._id} className={`rounded-2xl border bg-white p-4 shadow-sm ${suspended ? "border-red-200" : "border-slate-200"}`}>
+                    <div className="flex items-start gap-3">
+                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold ${suspended ? "bg-red-100 text-red-600" : "bg-sky-100 text-sky-700"}`}>
+                        {u.name.slice(0, 2).toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate font-bold text-slate-900">{u.name}</p>
+                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${suspended ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>{suspended ? "Suspended" : "Active"}</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                          <span className="flex items-center gap-1"><Phone size={11} /> {u.numbers} number{u.numbers === 1 ? "" : "s"}</span>
+                          <span className="flex items-center gap-1"><Gauge size={11} /> {limited ? `${limited} limits set` : "No limits"}</span>
+                          <span className="flex items-center gap-1"><LayoutGrid size={11} /> {restricted ? `${restricted} links off` : "Full sidebar"}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button onClick={() => setManaging(u)} className={`${btn} !py-1.5 border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>Manage</button>
+                      <button
+                        onClick={() => openDashboard(u)}
+                        disabled={suspended || !!switching}
+                        title={suspended ? "Reactivate the user first" : "Open this user's dashboard without logging in"}
+                        className={`${btn} !py-1.5 border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100`}
+                      >
+                        {switching === u._id ? <Loader2 size={14} className="animate-spin" /> : <ArrowLeftRight size={14} />} Open dashboard
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </main>
+
+      {creating && (
+        <UserDialog
+          mode="create"
+          myLimits={myLimits}
+          mySidebar={mySidebar}
+          onClose={() => setCreating(false)}
+          onDone={async () => {
+            setCreating(false);
+            await load();
+          }}
+        />
+      )}
+      {managing && (
+        <UserDialog
+          mode="manage"
+          user={managing}
+          myLimits={myLimits}
+          mySidebar={mySidebar}
+          onClose={() => setManaging(null)}
+          onDone={async (close) => {
+            const list = await load();
+            if (close) setManaging(null);
+            else setManaging(list.find((x) => x._id === managing._id) || null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function UserDialog({
+  mode,
+  user,
+  myLimits,
+  mySidebar,
+  onClose,
+  onDone,
+}: {
+  mode: "create" | "manage";
+  user?: SubUser;
+  myLimits: Record<string, Limit>;
+  mySidebar: SidebarLists;
+  onClose: () => void;
+  onDone: (close?: boolean) => void | Promise<void>;
+}) {
+  const isNew = mode === "create";
+  const [tab, setTab] = useState<Tab>("account");
+  const [name, setName] = useState(user?.name || "");
+  const [password, setPassword] = useState(isNew ? makePassword() : "");
+  const [showPass, setShowPass] = useState(isNew);
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [limits, setLimits] = useState<Record<string, Limit>>(() =>
+    isNew ? sameAsMine(myLimits) : Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, user!.limits?.[d.key] || { max: -1, period: "unlimited" }]))
+  );
+  const [sidebar, setSidebar] = useState<SidebarLists>(user?.sidebar || { disabled: [], removed: [] });
+  const [saving, setSaving] = useState<string | null>(null);
+
+  // Locked for this user: what the admin turned off for you, plus what the admin set on this user
+  const locked: SidebarLists = {
+    disabled: [...mySidebar.disabled, ...(user?.adminSidebar.disabled || [])],
+    removed: [...mySidebar.removed, ...(user?.adminSidebar.removed || [])],
+  };
+
+  const put = async (action: string, body: any, okMsg: string, close = false) => {
+    setSaving(action);
+    try {
+      const d = await fetch("/api/tenant/users", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: user!._id, action, ...body }) }).then((r) => r.json());
+      if (!d.success) throw new Error(d.error || "Save failed");
+      toast.success(okMsg);
+      await onDone(close);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const create = async () => {
+    setSaving("create");
+    try {
+      const d = await fetch("/api/tenant/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, password, limits, sidebar }) }).then((r) => r.json());
+      if (!d.success) throw new Error(d.error || "Couldn't create the user");
+      toast.success(`User "${name}" created`);
+      await onDone(true);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!user || !confirm(`Delete "${user.name}"? They won't be able to log in again. This can't be undone.`)) return;
+    setSaving("delete");
+    try {
+      const d = await fetch(`/api/tenant/users?userId=${user._id}`, { method: "DELETE" }).then((r) => r.json());
+      if (!d.success) throw new Error(d.error || "Delete failed");
+      toast.success("User deleted");
+      await onDone(true);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const copy = (text: string) => navigator.clipboard?.writeText(text).then(() => toast.success("Copied"));
+
+  const tabs: { id: Tab; label: string; icon: any }[] = [
+    { id: "account", label: "Account", icon: UserIcon },
+    { id: "limits", label: "Limits", icon: Gauge },
+    { id: "sidebar", label: "Sidebar", icon: LayoutGrid },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">{isNew ? "Add user" : `Manage ${user!.name}`}</h2>
+            <p className="text-xs text-slate-500">{isNew ? "Set their login, then their limits and sidebar." : "Changes apply the next time they open a page."}</p>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {users.map((user) => (
-              <div key={user._id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all flex flex-col">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-sm font-bold bg-gradient-to-br from-slate-400 to-slate-500">
-                    {user.name?.charAt(0).toUpperCase()}
+          <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Close"><X size={18} /></button>
+        </div>
+
+        <div className="flex gap-1 border-b border-slate-100 px-5 pt-2">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${tab === t.id ? "border-emerald-500 text-emerald-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            >
+              <t.icon size={14} /> {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {tab === "account" && (
+            <div className="space-y-4">
+              <label className="block text-xs font-semibold text-slate-600">
+                Username (used to log in)
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. rahul.sales" className={`${inputCls} mt-1`} />
+              </label>
+
+              {!isNew && user?.password && (
+                <div className="text-xs font-semibold text-slate-600">
+                  Current password
+                  <div className="mt-1 flex gap-2">
+                    <input readOnly value={showCurrent ? user.password : "••••••••"} className={`${inputCls} bg-slate-50 font-mono`} />
+                    <button type="button" onClick={() => setShowCurrent((v) => !v)} className={`${btn} border border-slate-200`} aria-label="Show password">{showCurrent ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                    <button type="button" onClick={() => copy(user.password!)} className={`${btn} border border-slate-200`} aria-label="Copy password"><Copy size={15} /></button>
                   </div>
-                  <span className={`px-2 py-1 rounded-full text-[10px] font-bold border flex items-center gap-1 ${user.accountStatus === 'active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
-                    <ShieldCheck size={9} /> {user.accountStatus?.toUpperCase()}
-                  </span>
                 </div>
-                <h3 className="text-lg font-bold text-gray-900">{user.name}</h3>
-                <div className="mt-2 flex items-center gap-4 text-xs text-slate-500">
-                  <span className="flex items-center gap-1"><Clock size={12} className="text-slate-400" /> {formatDate(user.createdAt)}</span>
-                </div>
-                
-                <div className="mt-4 pt-4 border-t border-slate-100 flex justify-between items-center mt-auto">
-                  <button onClick={() => { setViewingUser(user); setShowViewModal(true); setShowPassword(false); }} className="flex items-center gap-1 text-xs font-bold text-emerald-600 hover:text-emerald-800 transition-colors">
-                    <Eye size={14} /> View Data
-                  </button>
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => openEditModal(user)} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Manage User">
-                      <KeyRound size={14} />
-                    </button>
-                    <button onClick={() => handleDelete(user._id, user.name)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
+              )}
+
+              <div className="text-xs font-semibold text-slate-600">
+                {isNew ? "Password" : "New password (leave empty to keep it)"}
+                <div className="mt-1 flex gap-2">
+                  <input type={showPass ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" className={`${inputCls} font-mono`} />
+                  <button type="button" onClick={() => setShowPass((v) => !v)} className={`${btn} border border-slate-200`} aria-label="Show password">{showPass ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                  <button type="button" onClick={() => { setPassword(makePassword()); setShowPass(true); }} title="Generate a password" className={`${btn} border border-slate-200`}><Wand2 size={15} /></button>
+                  {password && <button type="button" onClick={() => copy(password)} className={`${btn} border border-slate-200`} aria-label="Copy password"><Copy size={15} /></button>}
                 </div>
               </div>
-            ))}
-          </div>
+
+              {!isNew && (
+                <>
+                  <div className="flex justify-end">
+                    <button
+                      onClick={() => put("credentials", { name, password }, "Login details saved")}
+                      disabled={!!saving || (!password && name.trim() === user!.name)}
+                      className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}
+                    >
+                      {saving === "credentials" ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} Save login details
+                    </button>
+                  </div>
+                  <div className="space-y-2 rounded-xl border border-slate-200 p-4">
+                    <p className="text-sm font-semibold text-slate-900">Account</p>
+                    {user!.accountStatus === "suspended" ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-red-600">Suspended{user!.suspendedReason ? `: ${user!.suspendedReason}` : ""}. They can&apos;t log in.</p>
+                        <button onClick={() => put("status", { suspend: false }, "User reactivated")} disabled={!!saving} className={`${btn} !py-1.5 border border-emerald-200 bg-emerald-50 text-emerald-700`}><Play size={14} /> Reactivate</button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-slate-500">Suspending stops them from logging in. Their data stays.</p>
+                        <button
+                          onClick={() => {
+                            const reason = prompt("Reason (optional, shown to them)") ?? null;
+                            if (reason !== null) put("status", { suspend: true, suspendReason: reason }, "User suspended");
+                          }}
+                          disabled={!!saving}
+                          className={`${btn} !py-1.5 border border-amber-200 bg-amber-50 text-amber-700`}
+                        >
+                          <Ban size={14} /> Suspend
+                        </button>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                      <p className="text-xs text-slate-500">Deleting removes their login for good.</p>
+                      <button onClick={remove} disabled={!!saving} className={`${btn} !py-1.5 border border-red-200 bg-red-50 text-red-600`}><Trash2 size={14} /> Delete user</button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === "limits" && (
+            <LimitsEditor
+              limits={limits}
+              onChange={setLimits}
+              myLimits={myLimits}
+              usage={user?.usage}
+              onResetUsage={user ? (key) => put("resetUsage", { resource: key }, "Usage reset") : undefined}
+            />
+          )}
+
+          {tab === "sidebar" && (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500">
+                <b>Show</b> = normal, <b>Disable</b> = greyed out with a lock, <b>Hide</b> = gone from their sidebar. Pages switched off
+                for your own account are locked here (<span className="font-semibold">Set by admin</span>) and stay off for your users.
+              </p>
+              <SidebarAccessEditor value={sidebar} onChange={setSidebar} locked={locked} maxHeight="max-h-[50vh]" />
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3">
+          <button onClick={onClose} className={`${btn} border border-slate-200 text-slate-700`}>{isNew ? "Cancel" : "Close"}</button>
+          {isNew ? (
+            <button onClick={create} disabled={!!saving || !name.trim() || password.length < 6} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
+              {saving === "create" ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} Create user
+            </button>
+          ) : tab === "limits" ? (
+            <button onClick={() => put("limits", { limits }, "Limits saved")} disabled={!!saving} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
+              {saving === "limits" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save limits
+            </button>
+          ) : tab === "sidebar" ? (
+            <button onClick={() => put("sidebar", { sidebar }, "Sidebar saved")} disabled={!!saving} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
+              {saving === "sidebar" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save sidebar
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LimitsEditor({
+  limits,
+  onChange,
+  myLimits,
+  usage,
+  onResetUsage,
+}: {
+  limits: Record<string, Limit>;
+  onChange: (l: Record<string, Limit>) => void;
+  myLimits: Record<string, Limit>;
+  usage?: SubUser["usage"];
+  onResetUsage?: (key: string) => void;
+}) {
+  const set = (key: string, patch: Partial<Limit>) => {
+    const cur = limits[key] || { max: -1, period: "unlimited" };
+    const next = { ...cur, ...patch };
+    if (next.period === "unlimited") next.max = -1;
+    else if (next.max < 0) next.max = 0;
+    onChange({ ...limits, [key]: next });
+  };
+  const canBeUnlimited = (key: string) => isUnlimited(myLimits[key]);
+  const allUnlimitedAllowed = LIMIT_RESOURCE_DEFS.every((d) => canBeUnlimited(d.key));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-xs text-slate-500">You can&apos;t give a user more than your own limit for anything you&apos;re limited on.</p>
+        <button type="button" onClick={() => onChange(sameAsMine(myLimits))} className={`${btn} !py-1.5 border border-slate-200 text-xs text-slate-700`}><Copy size={12} /> Same as mine</button>
+        {allUnlimitedAllowed && (
+          <button
+            type="button"
+            onClick={() => onChange(Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, { max: -1, period: "unlimited" }])))}
+            className={`${btn} !py-1.5 border border-slate-200 text-xs text-slate-700`}
+          >
+            <InfinityIcon size={12} /> All unlimited
+          </button>
         )}
       </div>
 
-      {/* Create User Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowCreateModal(false)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 relative" onClick={e => e.stopPropagation()}>
-            <button onClick={() => setShowCreateModal(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X size={20} /></button>
-            <h2 className="text-xl font-bold mb-1">Create New Sub-User</h2>
-            <p className="text-sm text-slate-500 mb-6">Limits cannot exceed your own tenant limits.</p>
-            
-            <form onSubmit={handleCreateUser} className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Username</label>
-                  <input type="text" value={newUser.name} onChange={e => setNewUser({ ...newUser, name: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Password</label>
-                  <div className="relative">
-                    <input
-                      type={showCreatePass ? "text" : "password"}
-                      value={newUser.password}
-                      onChange={e => setNewUser({ ...newUser, password: e.target.value })}
-                      required
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCreatePass(!showCreatePass)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
-                      tabIndex={-1}
-                    >
-                      {showCreatePass ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
+      {GROUPS.map((group) => (
+        <div key={group} className="rounded-xl border border-slate-200">
+          <p className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">{group}</p>
+          <div className="divide-y divide-slate-100">
+            {LIMIT_RESOURCE_DEFS.filter((d) => d.group === group).map((d) => {
+              const l = limits[d.key] || { max: -1, period: "unlimited" };
+              const mine = myLimits[d.key];
+              const capped = !isUnlimited(mine);
+              const over = capped && (isUnlimited(l) || l.max > mine.max);
+              const used = usage?.[d.key]?.count || 0;
+              return (
+                <div key={d.key} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+                  <div className="min-w-[150px] flex-1">
+                    <p className="text-sm font-medium text-slate-800">{d.label}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {capped ? `Your limit: ${mine.max} ${periodLabel(mine.period)}` : "You're unlimited"}
+                      {usage ? ` · Used ${used}` : ""}
+                      {usage && used > 0 && onResetUsage && (
+                        <button type="button" onClick={() => onResetUsage(d.key)} className="ml-1 inline-flex items-center gap-0.5 text-slate-500 underline hover:text-slate-800">
+                          <RotateCcw size={9} /> reset
+                        </button>
+                      )}
+                    </p>
                   </div>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={l.period === "unlimited"}
+                    value={l.period === "unlimited" ? "" : l.max}
+                    placeholder="∞"
+                    onChange={(e) => set(d.key, { max: Math.max(0, Number(e.target.value) || 0) })}
+                    className={`w-24 rounded-lg border px-2 py-1.5 text-sm disabled:bg-slate-50 ${over ? "border-red-300 bg-red-50" : "border-slate-200"}`}
+                    aria-label={`${d.label} limit`}
+                  />
+                  <select
+                    value={l.period}
+                    onChange={(e) => set(d.key, { period: e.target.value, max: e.target.value === "unlimited" ? -1 : l.max < 0 ? (capped ? mine.max : 10) : l.max })}
+                    className={`rounded-lg border px-2 py-1.5 text-sm ${over ? "border-red-300" : "border-slate-200"}`}
+                    aria-label={`${d.label} period`}
+                  >
+                    {PERIODS.filter((p) => p.value !== "unlimited" || !capped).map((p) => (
+                      <option key={p.value} value={p.value}>{p.label}</option>
+                    ))}
+                  </select>
+                  {over && <p className="w-full text-[11px] text-red-600">More than your own limit of {mine.max}.</p>}
                 </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-bold text-slate-500 uppercase mb-3 flex items-center gap-1.5"><Gauge size={12} /> Set Resource Limits</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {LIMIT_RESOURCES_CONFIG.map(res => renderLimitInputs(res, false))}
-                </div>
-              </div>
-
-              <button type="submit" disabled={actionLoading} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">
-                {actionLoading ? <Loader2 size={18} className="animate-spin" /> : <UserPlus size={18} />} Create User
-              </button>
-            </form>
+              );
+            })}
           </div>
         </div>
-      )}
-
-      {/* View User Data Modal */}
-      {showViewModal && viewingUser && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowViewModal(false)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto relative" onClick={e => e.stopPropagation()}>
-            <div className="sticky top-0 bg-white border-b border-slate-100 p-6 flex items-start justify-between z-10">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-xl flex items-center justify-center text-white text-lg font-bold bg-gradient-to-br from-emerald-500 to-teal-500">{viewingUser.name?.charAt(0).toUpperCase()}</div>
-                <div>
-                  <h2 className="text-2xl font-bold">{viewingUser.name}</h2>
-                  <p className="text-sm text-slate-500">Joined {formatDate(viewingUser.createdAt)}</p>
-                </div>
-              </div>
-              <button onClick={() => setShowViewModal(false)} className="p-2 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors"><X size={20} /></button>
-            </div>
-
-            <div className="p-6 space-y-6">
-              {/* Login Credentials */}
-              <div>
-                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><KeyRound size={12} /> Login Credentials</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Username</p>
-                    <p className="text-sm font-bold text-gray-800 font-mono">{viewingUser.name}</p>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Password</p>
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-bold text-gray-800 font-mono">{showPassword ? viewingUser.password : "••••••••"}</p>
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="text-slate-400 hover:text-emerald-600 ml-2 transition-colors"
-                        tabIndex={-1}
-                      >
-                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Activity size={12} /> Account Overview</h3>
-                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Wallet Balance (Shared)</p>
-                  <p className="text-lg font-extrabold text-emerald-600">Uses Parent Tenant Wallet</p>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Gauge size={12} /> Resource Usage & Data Created</h3>
-                <div className="space-y-2">
-                  {viewingUser.limits && Object.entries(viewingUser.limits).map(([key, limitData]: [string, any]) => {
-                    const usageData = viewingUser.usage?.[key];
-                    const isUnlimited = limitData.period === "unlimited" || limitData.max === -1;
-                    const usedCount = usageData?.count || 0;
-                    const maxCount = limitData.max;
-                    const pct = isUnlimited ? 0 : Math.min(100, Math.round((usedCount / maxCount) * 100));
-
-                    return (
-                      <div key={key} className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <div className="flex-1 capitalize text-sm font-medium text-gray-700">{key.replace(/([A-Z])/g, ' $1').trim()}</div>
-                        <div className="flex-1 px-4">
-                          {isUnlimited ? (
-                            <span className="flex items-center gap-1 text-xs font-bold text-emerald-600"><InfinityIcon size={12} /> Unlimited</span>
-                          ) : (
-                            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                              <div className={`h-full rounded-full ${pct >= 90 ? 'bg-red-500' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex-1 text-right text-xs font-bold text-slate-600">
-                          {isUnlimited ? `${usedCount} used` : `${usedCount} / ${maxCount}`}
-                          {!isUnlimited && limitData.period !== "total" && <span className="text-slate-400 font-normal"> / {limitData.period}</span>}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit User Modal */}
-      {showEditModal && editingUser && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowEditModal(false)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto relative" onClick={e => e.stopPropagation()}>
-            <div className="sticky top-0 bg-white border-b border-slate-100 px-6 pt-4 z-10">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold">Manage {editingUser.name}</h2>
-                <button onClick={() => setShowEditModal(false)} className="p-2 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors"><X size={20} /></button>
-              </div>
-              <div className="flex border-b border-slate-200">
-                {[{id:"limits", label:"Limits", icon: Gauge}, {id:"credentials", label:"Credentials", icon: KeyRound}, {id:"account", label:"Account", icon: User}].map(t => (
-                  <button key={t.id} onClick={() => setEditTab(t.id as any)} className={`flex items-center gap-2 px-4 py-2 text-sm font-bold border-b-2 transition-all ${editTab === t.id ? "border-emerald-500 text-emerald-700" : "border-transparent text-slate-400 hover:text-slate-600"}`}>
-                    <t.icon size={14} /> {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-6 space-y-6">
-              {editTab === "limits" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {LIMIT_RESOURCES_CONFIG.map(res => renderLimitInputs(res, true))}
-                </div>
-              )}
-
-              {editTab === "credentials" && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Username</label>
-                    <input 
-                      type="text" 
-                      value={editName} 
-                      onChange={e => setEditName(e.target.value)} 
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all font-mono" 
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Current Password</label>
-                    <div className="relative">
-                      <input
-                        type={showEditCurrentPass ? "text" : "password"}
-                        value={editingUser.password || ""}
-                        readOnly
-                        className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-gray-700 font-mono focus:outline-none pr-10"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowEditCurrentPass(!showEditCurrentPass)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
-                        tabIndex={-1}
-                      >
-                        {showEditCurrentPass ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase mb-2 block">Set New Password</label>
-                    <div className="relative">
-                      <input
-                        type={showEditNewPass ? "text" : "password"}
-                        value={editPass}
-                        onChange={e => setEditPass(e.target.value)}
-                        placeholder="Leave blank to keep current"
-                        className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all pr-10"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowEditNewPass(!showEditNewPass)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-600 transition-colors"
-                        tabIndex={-1}
-                      >
-                        {showEditNewPass ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {editTab === "account" && (
-                <div className="space-y-4">
-                  <p className="text-sm text-slate-600">Current Status: <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${editingUser.accountStatus === 'active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{editingUser.accountStatus?.toUpperCase()}</span></p>
-                  {editingUser.accountStatus === "active" ? (
-                    <button onClick={() => handleStatusChange(editingUser, true)} className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-red-500 text-white font-bold rounded-xl hover:bg-red-600 transition-all">
-                      <Ban size={16} /> Suspend Account
-                    </button>
-                  ) : (
-                    <button onClick={() => handleStatusChange(editingUser, false)} className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-500 text-white font-bold rounded-xl hover:bg-emerald-600 transition-all">
-                      <Play size={16} /> Reactivate Account
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {editTab !== "account" && (
-                <button onClick={saveEdit} disabled={actionLoading} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">
-                  {actionLoading ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} Save Changes
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
+      ))}
     </div>
   );
 }

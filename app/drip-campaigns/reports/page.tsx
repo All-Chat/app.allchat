@@ -12,6 +12,7 @@
 
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import ReportViewSwitch, { ReportTabs } from "@/components/reports/ReportViewSwitch";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
@@ -266,6 +267,7 @@ function ReportsInner() {
             <div>
               <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2"><BarChart3 className="text-emerald-600" /> Drip Campaign Reports</h1>
               <p className="text-sm text-slate-500 mt-1">Delivery, reads, replies and per-contact progress.</p>
+              <ReportTabs active="single" className="mt-3" />
             </div>
             {campaigns.length > 0 && (
               <select value={selected} onChange={(e) => router.replace(`/drip-campaigns/reports?id=${e.target.value}`)}
@@ -596,7 +598,7 @@ function ReportsInner() {
 export default function DripReportsPage() {
   return (
     <Suspense fallback={<PageLoader />}>
-      <ReportsInner />
+      <ReportViewSwitch type="drip" single={<ReportsInner />} />
     </Suspense>
   );
 }

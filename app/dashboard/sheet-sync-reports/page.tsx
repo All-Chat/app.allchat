@@ -17,6 +17,8 @@ import PageLoader from "@/components/ui/PageLoader";
 import { StatCard, AreaChart, DonutChart, ChartCard, bucketByDay } from "@/components/ui/Charts";
 
 import Link from "next/link";
+import ReportViewSwitch, { ReportTabs } from "@/components/reports/ReportViewSwitch";
+import SheetReportPicker, { SheetCampaignSelect } from "@/components/reports/SheetReportPicker";
 
 import {
 
@@ -638,6 +640,10 @@ const exportToExcel = () => {
                   <Database className="w-7 h-7 text-blue-600" /> Campaign Report
 
                 </h1>
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <ReportTabs active="single" />
+                  {campaignId && <SheetCampaignSelect currentId={campaignId} />}
+                </div>
 
                 <p className="text-blue-700/80 text-xs sm:text-sm mt-2 font-medium">
 
@@ -1033,13 +1039,19 @@ const exportToExcel = () => {
 
 
 
+/** No campaign picked: show the list of sheet campaigns. */
+function SheetReportRoute() {
+  const id = useSearchParams().get("id");
+  return id ? <ReportContent /> : <SheetReportPicker />;
+}
+
 export default function ReportPage() {
 
   return (
 
     <Suspense fallback={<PageLoader />}>
 
-      <ReportContent />
+      <ReportViewSwitch type="sheet" single={<SheetReportRoute />} />
 
     </Suspense>
 

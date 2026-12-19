@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { effectiveSidebar } from "@/lib/sidebar-access";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import SettingsRequest from "@/models/SettingsRequest";
@@ -39,8 +40,7 @@ export async function GET() {
         googleSheetId: user.googleSheetId || null,
         hideIntegrations: user.hideIntegrations || false,
         enabledCountries: user.enabledCountries || [], 
-        hiddenSidebarLinks: user.hiddenSidebarLinks || [],
-        removedSidebarLinks: (user as any).removedSidebarLinks || [],
+        ...effectiveSidebar(user, user.parentTenantId ? billingUser : null),
       },
     });
   } catch (error) {
