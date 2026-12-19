@@ -10,6 +10,7 @@ import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-reac
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, type NavLink, type NavCategory } from "./navConfig";
 import { useBrand } from "./BrandProvider";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 import { useHiddenLinks, isLinkDisabled as linkDisabled, isPathDisabled } from "./useHiddenLinks";
 
 export default function Sidebar() {
@@ -50,7 +51,7 @@ export default function Sidebar() {
       let items = cat.items.filter((item) => !isRemoved(item.href));
       if (cat.title === "Team") {
         items = items.filter((item) => {
-          if (item.name === "Users") return isTenant;
+          if (item.href === "/tenant/users") return isTenant;
           if (item.name === "Team Inbox") return hasTeamAccess;
           return true;
         });
@@ -135,7 +136,7 @@ export default function Sidebar() {
     });
   };
 
-  const isTRLAdmin = session?.user?.email === "TRL" || session?.user?.name === "TRL";
+  const isTRLAdmin = isPlatformAdmin(session?.user?.name);
 
   if (!mounted) return null;
 
