@@ -72,7 +72,7 @@ const fromServer = (w: any): WL => ({
 const cleanDomain = (v: string) =>
   v.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split(/[/?#\s]/)[0].replace(/^www\./, "");
 
-export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: string; adminKey: string; onClose: () => void }) {
+export default function WhiteLabelTab({ userId, onClose }: { userId: string; onClose: () => void }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -97,7 +97,7 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/whitelabel?userId=${encodeURIComponent(userId)}`, { headers: { "x-admin-key": adminKey }, cache: "no-store" });
+      const res = await fetch(`/api/admin/whitelabel?userId=${encodeURIComponent(userId)}`, { cache: "no-store" });
       const d = await res.json();
       if (!d.success) throw new Error(d.message);
       apply(d);
@@ -106,7 +106,7 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
     } finally {
       setLoading(false);
     }
-  }, [userId, adminKey, apply]);
+  }, [userId, apply]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
@@ -164,7 +164,7 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
   const post = async (body: any) => {
     const res = await fetch("/api/admin/whitelabel", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId, ...body }),
     });
     return res.json();
@@ -371,8 +371,8 @@ export default function WhiteLabelTab({ userId, adminKey, onClose }: { userId: s
 
           <Card icon={ImageIcon} title="Logo & icon" subtitle="Upload an image (PNG, JPG, WEBP, SVG, max 2 MB) or paste an https link.">
             <div className="grid gap-4 sm:grid-cols-2">
-              <ImageField label="Logo" hint="Wide logo for the top bar and login page." value={form.logoUrl} onChange={(v) => set("logoUrl", v)} onUploaded={onLogoUploaded} adminKey={adminKey} wide />
-              <ImageField label="Favicon / square icon" hint="Browser tab icon. Uses the logo if empty." value={form.faviconUrl} onChange={(v) => set("faviconUrl", v)} adminKey={adminKey} />
+              <ImageField label="Logo" hint="Wide logo for the top bar and login page." value={form.logoUrl} onChange={(v) => set("logoUrl", v)} onUploaded={onLogoUploaded} wide />
+              <ImageField label="Favicon / square icon" hint="Browser tab icon. Uses the logo if empty." value={form.faviconUrl} onChange={(v) => set("faviconUrl", v)} />
             </div>
           </Card>
 
@@ -633,7 +633,6 @@ function ImageField({
   value,
   onChange,
   onUploaded,
-  adminKey,
   wide,
 }: {
   label: string;
@@ -641,7 +640,6 @@ function ImageField({
   value: string;
   onChange: (v: string) => void;
   onUploaded?: (url: string) => void;
-  adminKey: string;
   wide?: boolean;
 }) {
   const [brokenUrl, setBrokenUrl] = useState("");
@@ -656,7 +654,7 @@ function ImageField({
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch("/api/admin/whitelabel/upload", { method: "POST", headers: { "x-admin-key": adminKey }, body: fd });
+      const res = await fetch("/api/admin/whitelabel/upload", { method: "POST", body: fd });
       const d = await res.json();
       if (!d.success) throw new Error(d.message);
       if (onUploaded) onUploaded(d.url);

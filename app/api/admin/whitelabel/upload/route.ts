@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import { saveBrandAsset } from "@/lib/brand-assets";
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET_KEY || "admin123";
 
 /** POST /api/admin/whitelabel/upload (multipart "file") -> { url } for a logo or favicon */
 export async function POST(req: Request) {
-  if (req.headers.get("x-admin-key") !== ADMIN_SECRET) {
+  if (!(await isAdminRequest())) {
     return NextResponse.json({ success: false, message: "Admin access required" }, { status: 403 });
   }
   try {

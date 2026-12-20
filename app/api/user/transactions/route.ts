@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { currentReseller } from "@/lib/reseller";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import { canAccessUser } from "@/lib/admin-users";
 import { connectDB } from "@/lib/mongodb";
 import mongoose from "mongoose";
@@ -10,7 +11,6 @@ import Campaign from "@/models/Campaign";
 import User from "@/models/User";
 import Transaction from "@/models/Transaction";
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET_KEY || "admin123";
 
 // ✅ NEW: Outgoing message charge description patterns
 // These match what the webhook writes in chargeOutgoingMessage() descriptions
@@ -43,27 +43,20 @@ export async function GET(req: Request) {
     const search = searchParams.get("search") || "";
     const skip = (page - 1) * limit;
 
-    // Check if the request is coming from an admin managing a specific user
-    const adminKey = req.headers.get("x-admin-key");
     const requestedUserId = searchParams.get("userId");
-
     let targetUserId: string | undefined = session?.user?.id;
 
-    // If admin key and userId are provided, verify admin and override targetUserId
-    if (adminKey && requestedUserId) {
-      if (adminKey !== ADMIN_SECRET) {
-        return NextResponse.json({ success: false, message: "Invalid Admin Key" }, { status: 403 });
+    // Another account's logs: the AllChat admin may read anyone's; a reseller only its own customers'
+    if (requestedUserId && requestedUserId !== session?.user?.id) {
+      if (await isAdminRequest()) {
+        targetUserId = requestedUserId;
+      } else {
+        const reseller = await currentReseller();
+        if (!reseller || !(await canAccessUser({ kind: "reseller", reseller }, requestedUserId))) {
+          return NextResponse.json({ success: false, message: "Not allowed" }, { status: 403 });
+        }
+        targetUserId = requestedUserId;
       }
-      targetUserId = requestedUserId;
-    }
-
-    // A reseller may read the logs of its own customers (and their sub-users) only
-    if (!adminKey && requestedUserId && requestedUserId !== session?.user?.id) {
-      const reseller = await currentReseller();
-      if (!reseller || !(await canAccessUser({ kind: "reseller", reseller }, requestedUserId))) {
-        return NextResponse.json({ success: false, message: "Not allowed" }, { status: 403 });
-      }
-      targetUserId = requestedUserId;
     }
 
     if (!targetUserId) {

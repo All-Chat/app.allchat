@@ -14,8 +14,8 @@ import {
   Search, Filter, Clock, Phone, Building2, KeyRound,
   Ban, Play, ExternalLink, CalendarDays, X,
   Zap, CreditCard, UserCog,
-  Timer, Infinity as InfinityIcon, AlertTriangle, BadgeCheck,
-  User, Lock, Megaphone, Wrench, ShieldCheck,
+  AlertTriangle, BadgeCheck,
+  User, Lock, Megaphone, 
   Tag, GitBranch, FileText, Send, UserPlus, ClipboardList,
   RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
   History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
@@ -96,16 +96,13 @@ function getLimitColor(color: string) {
 export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "reseller" }) {
   const isReseller = mode === "reseller";
   const API = isReseller ? "/api/reseller/users" : "/api/admin/billing";
-  const [adminKey, setAdminKey] = useState("");
-  const authHeaders: Record<string, string> = isReseller ? {} : { "x-admin-key": adminKey };
-  const [isVerified, setIsVerified] = useState(isReseller);
+  // Both panels use the signed-in account (no admin key): AllChat for "admin", the reseller for "reseller"
+  const authHeaders: Record<string, string> = {};
   // The reseller's own prices and allowances (reseller mode only)
   const [resellerInfo, setResellerInfo] = useState<any>(null);
   const [notAllowed, setNotAllowed] = useState(false);
   const [editIsReseller, setEditIsReseller] = useState(false);
   const [editMaxCustomers, setEditMaxCustomers] = useState("0");
-  const [verifying, setVerifying] = useState(false);
-  const [showKey, setShowKey] = useState(false);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -186,21 +183,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const getActiveLimitsCount = (limits: any) => !limits ? 0 : Object.values(limits).filter((l: any) => l.period !== "unlimited").length;
   const getUsagePercent = (usage: any, limit: any) => (!usage || !limit || limit.period === "unlimited" || limit.max <= 0) ? 0 : Math.min(100, Math.round(((usage.count || 0) / limit.max) * 100));
 
-  const handleVerify = async () => {
-    if (!adminKey.trim()) { toast.error("Please enter the admin key"); return; }
-    setVerifying(true);
-    try {
-      const res = await fetch("/api/admin/billing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: adminKey }) });
-      const data = await res.json();
-      if (data.success) { setIsVerified(true); toast.success("Admin verified!"); fetchUsers(); fetchRequests(); } else toast.error("Invalid admin key");
-    } catch { toast.error("Verification failed"); } finally { setVerifying(false); }
-  };
-
   const fetchUsers = async () => {
     setLoading(true);
     try {
       const res = await fetch(API, { headers: authHeaders, cache: "no-store" });
-      if (isReseller && (res.status === 403 || res.status === 401)) { setNotAllowed(true); return; }
+      if (res.status === 403 || res.status === 401) { setNotAllowed(true); return; }
       const data = await res.json();
       if (data.success) {
         setUsers(data.users);
@@ -212,7 +199,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const fetchRequests = async () => {
     if (isReseller) return;
     try {
-      const res = await fetch("/api/admin/requests", { headers: { "x-admin-key": adminKey } });
+      const res = await fetch("/api/admin/requests", { cache: "no-store" });
       const data = await res.json();
       if (data.success) setRequests(data.requests);
     } catch { console.error("Error fetching requests"); }
@@ -241,9 +228,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     }
   };
 
-  // The reseller panel needs no admin key: load straight away
+  // Load straight away: access is checked on the server from the signed-in account
   useEffect(() => {
-    if (isReseller) fetchUsers();
+    fetchUsers();
+    fetchRequests();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReseller]);
 
@@ -291,7 +279,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     try {
       const res = await fetch("/api/admin/requests", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId: reqId, action }),
       });
       const data = await res.json();
@@ -495,15 +483,15 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const activeCount = users.filter(u => u.accountStatus === "active").length;
   const expiredCount = users.filter(u => u.accountStatus === "expired").length;
 
-  if (isReseller && notAllowed) {
+  if (notAllowed) {
     return (
       <div className="min-h-screen bg-slate-50">
         <Sidebar />
         <main className="md:ml-64 p-6 lg:p-10">
           <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <Shield className="mx-auto mb-3 text-slate-300" size={32} />
-            <p className="font-semibold text-slate-900">This Admin Panel is only for reseller accounts.</p>
-            <p className="mt-1 text-sm text-slate-500">If you think you should have access, ask your provider to turn on Reseller for your account.</p>
+            <p className="font-semibold text-slate-900">{isReseller ? "This Admin Panel is only for reseller accounts." : "The Admin Panel is only for the AllChat account."}</p>
+            <p className="mt-1 text-sm text-slate-500">{isReseller ? "If you think you should have access, ask your provider to turn on Reseller for your account." : "Log in as AllChat to open it."}</p>
             <Link href="/dashboard" className="mt-4 inline-block text-sm font-semibold text-emerald-600 hover:underline">Back to dashboard</Link>
           </div>
         </main>
@@ -511,79 +499,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     );
   }
 
-  if (!isVerified) {
-    return (
-      <div className="relative h-[calc(100dvh-4rem)] overflow-hidden bg-gradient-to-b from-amber-50/70 via-white to-slate-50 flex items-center justify-center px-4 py-6">
-        <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[640px] -translate-x-1/2 rounded-full bg-amber-300/25 blur-[120px]" />
-        <div className="pointer-events-none absolute -bottom-40 -right-24 h-[340px] w-[340px] rounded-full bg-orange-200/30 blur-[110px]" />
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.5]"
-          style={{
-            backgroundImage: "linear-gradient(rgba(148,163,184,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.18) 1px, transparent 1px)",
-            backgroundSize: "40px 40px",
-            maskImage: "radial-gradient(ellipse at center, black 20%, transparent 70%)",
-            WebkitMaskImage: "radial-gradient(ellipse at center, black 20%, transparent 70%)",
-          }}
-        />
-
-        <div className="relative w-full max-w-[420px]">
-          <div className="rounded-3xl border border-slate-200/80 bg-white/90 p-7 sm:p-9 shadow-[0_24px_60px_-20px_rgba(15,23,42,0.18)] backdrop-blur-xl">
-            <div className="flex items-center gap-3">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg shadow-amber-500/25">
-                <ShieldCheck className="h-6 w-6 text-white" strokeWidth={2.4} />
-              </span>
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-600">All Chat</p>
-                <h1 className="text-xl font-bold tracking-tight text-slate-900">Admin Console</h1>
-              </div>
-            </div>
-            <p className="mt-5 text-sm leading-relaxed text-slate-500">
-              Manage users, billing, plans, limits and sidebar access. Enter the admin secret key to continue.
-            </p>
-
-            <form onSubmit={e => { e.preventDefault(); handleVerify(); }} className="mt-6 space-y-4">
-              <div>
-                <label htmlFor="admin-key" className="mb-1.5 block text-[13px] font-semibold text-slate-700">Admin secret key</label>
-                <div className="group flex items-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 transition-all focus-within:border-amber-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-400/15 hover:border-slate-300">
-                  <KeyRound className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-amber-500" />
-                  <input
-                    id="admin-key"
-                    type={showKey ? "text" : "password"}
-                    autoComplete="current-password"
-                    autoFocus
-                    value={adminKey}
-                    onChange={e => setAdminKey(e.target.value)}
-                    placeholder="Enter admin secret key"
-                    className="w-full border-0 bg-transparent px-3 py-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 !shadow-none focus:!ring-0"
-                  />
-                  <button type="button" onClick={() => setShowKey(!showKey)} aria-label={showKey ? "Hide key" : "Show key"} className="rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700">
-                    {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={verifying || !adminKey.trim()}
-                className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-amber-500/25 transition-all hover:from-amber-600 hover:to-orange-600 hover:shadow-xl active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {verifying ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />}
-                {verifying ? "Verifying…" : "Unlock admin console"}
-              </button>
-            </form>
-
-            <div className="mt-6 flex items-center gap-2 border-t border-slate-100 pt-5 text-xs text-slate-500">
-              <Lock size={13} className="shrink-0" />
-              Restricted area for All Chat administrators only.
-            </div>
-          </div>
-          <p className="mt-5 text-center text-xs text-slate-500">
-            Not an admin? <Link href="/dashboard" className="font-semibold text-slate-700 hover:text-slate-900">Back to dashboard</Link>
-          </p>
-        </div>
-        <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
-      </div>
-    );
-  }
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
       <Sidebar />
@@ -1295,7 +1210,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                           </div>
                         )}
                         {!isReseller && editTab === "whitelabel" && (
-                          <WhiteLabelTab userId={user._id} adminKey={adminKey} onClose={cancelEdit} />
+                          <WhiteLabelTab userId={user._id} onClose={cancelEdit} />
                         )}
                         {/* ==================== LOGS TAB ==================== */}
                         {editTab === "logs" && (

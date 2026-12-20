@@ -3,23 +3,14 @@
  * GET /api/admin/reseller-reports                 -> all resellers with totals
  * GET /api/admin/reseller-reports?resellerId=...  -> timeline + accounts for one reseller
  *     (&category=&status=&userId=&q=&from=&to=&page=&limit=)
- * Only for the AllChat admin account (or a request with the admin key).
+ * Only for the AllChat admin account.
  */
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { isPlatformAdmin } from "@/lib/platform-admin";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import { listResellers, resellerReport } from "@/lib/reseller-reports";
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET_KEY || "admin123";
-
-async function allowed(req: Request) {
-  if (req.headers.get("x-admin-key") === ADMIN_SECRET) return true;
-  const session: any = await getServerSession(authOptions);
-  const u = session?.user;
-  // The account that really logged in must be the AllChat admin (not a switched-into dashboard)
-  return !!u && isPlatformAdmin(u.originalName || u.name) && (!u.originalId || String(u.originalId) === String(u.id));
-}
+// The account that really logged in must be the AllChat admin (no admin key)
+const allowed = (req: Request) => (void req, isAdminRequest());
 
 export async function GET(req: Request) {
   try {
