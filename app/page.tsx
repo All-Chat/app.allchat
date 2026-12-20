@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   User,
   Lock,
@@ -21,6 +21,7 @@ import { useBrand } from "@/components/BrandProvider";
 
 const SUSPENDED = "Your account has been suspended. Contact your administrator.";
 const EXPIRED = "Your subscription plan has expired. Contact your administrator to renew.";
+const LOCKED = "Too many wrong tries. Please wait for the timer: even the correct username and password won't work until it ends. Each further wrong try doubles the wait.";
 const WRONG_DOMAIN = "This account can't sign in on this website. Use the website your provider gave you.";
 
 const FEATURES = [
@@ -37,20 +38,82 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showForgot, setShowForgot] = useState(false);
+  // Second step for accounts with two-factor authentication
+  const [needOtp, setNeedOtp] = useState(false);
+  const [otp, setOtp] = useState("");
+  // Lock after too many wrong tries: fields stay disabled until this time (kept across refreshes)
+  const [lockUntil, setLockUntil] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [attemptsLeft, setAttemptsLeft] = useState<number | null>(null);
+  const LOCK_KEY = "login-lock-until";
+  const MAX_ATTEMPTS = 5;
+
+  useEffect(() => {
+    const saved = Number(localStorage.getItem(LOCK_KEY) || 0);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the saved lock once after load
+    if (saved > Date.now()) setLockUntil(saved);
+  }, []);
+  useEffect(() => {
+    if (lockUntil <= Date.now()) return;
+    const t = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= lockUntil) {
+        setLockUntil(0);
+        setAttemptsLeft(null);
+        setError("");
+        localStorage.removeItem(LOCK_KEY);
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [lockUntil]);
+  const locked = lockUntil > now;
+  const secsLeft = Math.max(0, Math.ceil((lockUntil - now) / 1000));
+  const countdown = `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, "0")}`;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (locked) return;
     setLoading(true);
     setError("");
 
     try {
-      const result = await signIn("credentials", { name, password, redirect: false });
+      const result = await signIn("credentials", { name, password, ...(needOtp ? { otp } : {}), redirect: false });
 
+      if (result?.error === "OTP_REQUIRED") {
+        setNeedOtp(true);
+        setLoading(false);
+        return;
+      }
       if (result?.error) {
+        const [code, extra] = result.error.split(":");
+        if (code === "TOO_MANY_ATTEMPTS") {
+          const until = Date.now() + (Number(extra) || 15) * 1000;
+          localStorage.setItem(LOCK_KEY, String(until));
+          setLockUntil(until);
+          setNow(Date.now());
+          setAttemptsLeft(0);
+          setPassword("");
+          setOtp("");
+          setError(LOCKED);
+          setLoading(false);
+          return;
+        }
+        if (code === "WRONG_CREDENTIALS" || code === "OTP_INVALID") {
+          const left = Number(extra);
+          setAttemptsLeft(Number.isFinite(left) ? left : null);
+          setError(
+            code === "OTP_INVALID"
+              ? `That code didn't work. ${left} of ${MAX_ATTEMPTS} attempts left.`
+              : `Wrong username or password. ${left} of ${MAX_ATTEMPTS} attempts left.`
+          );
+          setLoading(false);
+          return;
+        }
         let errorMessage = "Invalid name or password";
         if (result.error === "ACCOUNT_SUSPENDED" || result.status === 403) errorMessage = SUSPENDED;
         else if (result.error === "PLAN_EXPIRED") errorMessage = EXPIRED;
         else if (result.error === "WRONG_DOMAIN") errorMessage = WRONG_DOMAIN;
+        else if (result.error === "OTP_INVALID") errorMessage = "That code didn't work. Use the newest 6-digit code from your authenticator app, or a recovery code.";
         else if (result.error !== "CredentialsSignin") errorMessage = result.error;
         setError(errorMessage);
         setLoading(false);
@@ -65,7 +128,7 @@ export default function SignInPage() {
     }
   };
 
-  const errorTitle = error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "Plan expired" : error === WRONG_DOMAIN ? "Wrong website" : "Sign-in failed";
+  const errorTitle = error === LOCKED ? "Too many wrong attempts" : error.startsWith("Wrong username") ? "Sign-in failed" : error.startsWith("That code") ? "Wrong code" : error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "Plan expired" : error === WRONG_DOMAIN ? "Wrong website" : error.startsWith("Too many") ? "Temporarily locked" : "Sign-in failed";
   const clearError = () => error && setError("");
 
   return (
@@ -177,12 +240,20 @@ export default function SignInPage() {
           <h1 className="text-[1.9rem] font-bold tracking-tight text-slate-900">Welcome back</h1>
           <p className="mt-1.5 text-sm text-slate-500">{brand.loginTagline}</p>
 
-          {error && (
+          {(error || locked) && (
             <div role="alert" className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5">
               <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-red-500" />
               <div>
-                <p className="text-sm font-semibold text-red-800">{errorTitle}</p>
-                <p className="mt-0.5 text-xs text-red-600">{error}</p>
+                <p className="text-sm font-semibold text-red-800">{locked ? "Too many wrong attempts" : errorTitle}</p>
+                <p className="mt-0.5 text-xs text-red-600">{error || LOCKED}</p>
+                {locked && <p className="mt-1.5 font-mono text-lg font-bold text-red-700">{countdown}</p>}
+                {attemptsLeft !== null && (
+                  <div className="mt-2 flex items-center gap-1" aria-label={`${attemptsLeft} of ${MAX_ATTEMPTS} attempts left`}>
+                    {Array.from({ length: MAX_ATTEMPTS }, (_, i) => (
+                      <span key={i} className={`h-1.5 w-6 rounded-full ${i < attemptsLeft ? "bg-red-300" : "bg-red-600"}`} />
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -196,6 +267,7 @@ export default function SignInPage() {
                 <User className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[var(--brand,#00CE6D)]" />
                 <input
                   id="login-name"
+                  disabled={locked}
                   type="text"
                   autoComplete="username"
                   autoFocus
@@ -228,6 +300,7 @@ export default function SignInPage() {
                 <Lock className="h-[18px] w-[18px] text-slate-400 transition-colors group-focus-within:text-[var(--brand,#00CE6D)]" />
                 <input
                   id="login-password"
+                  disabled={locked}
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   value={password}
@@ -259,12 +332,41 @@ export default function SignInPage() {
               )}
             </div>
 
+            {needOtp && (
+              <div className="rounded-xl border border-[var(--brand,#00CE6D)]/30 bg-[var(--brand,#00CE6D)]/5 p-3.5">
+                <label htmlFor="login-otp" className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-slate-700">
+                  <ShieldCheck className="h-4 w-4 text-[var(--brand,#00CE6D)]" /> Two-factor code
+                </label>
+                <input
+                  id="login-otp"
+                  disabled={locked}
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={otp}
+                  onChange={(e) => {
+                    setOtp(e.target.value.slice(0, 20));
+                    clearError();
+                  }}
+                  placeholder="6-digit code"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-center font-mono text-lg tracking-[0.3em] text-slate-900 outline-none focus:border-[var(--brand,#00CE6D)]"
+                  required
+                />
+                <p className="mt-1.5 text-[11px] text-slate-500">Open your authenticator app. Lost your phone? Enter one of your recovery codes.</p>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || locked}
               className="group flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand,#00CE6D)] py-3.5 text-sm font-bold text-white shadow-lg shadow-[var(--brand,#00CE6D)]/25 transition-all duration-200 hover:bg-[var(--brand-dark,#00bb63)] hover:shadow-xl hover:shadow-[var(--brand,#00CE6D)]/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {loading ? (
+              {locked ? (
+                <>
+                  <Lock className="h-4 w-4" />
+                  Locked. Try again in {countdown}
+                </>
+              ) : loading ? (
                 <>
                   <Loader2 className="h-[18px] w-[18px] animate-spin" />
                   Signing in…

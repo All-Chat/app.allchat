@@ -8,6 +8,8 @@ import Contact from "@/models/Contact";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, incrementUsage } from "@/lib/limits";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 
 export async function POST(req: Request) {
   try {
@@ -52,9 +54,13 @@ export async function POST(req: Request) {
       body.languageCode = (formData.get("languageCode") as string) || "en";
       body.scheduledAt = JSON.parse((formData.get("scheduledAt") as string) || "null");
       mediaFile = formData.get("file") as File | null;
+      body.legalConsent = formData.get("legalConsent");
     } else {
       body = await req.json();
     }
+
+    // The sender must tick the legal confirmations (consent, law, responsibility)
+    if (!consentGiven(body.legalConsent, "bulk")) return consentMissing("bulk");
 
     const { name, templateName, templateCategory, variables, mappedVariables, generateOtp, otpLength, phoneNumbers, names, mediaUrl, mediaType, languageCode, scheduledAt, additionalFields, additionalFieldsData } = body;
 
@@ -105,8 +111,11 @@ export async function POST(req: Request) {
       sentCount: 0, failedCount: 0, reportData,
       // ✅ NEW: Save additional fields
       additionalFields: additionalFields || [],
-      additionalFieldsData: additionalFieldsData || []
+      additionalFieldsData: additionalFieldsData || [],
+      // The save button only works after ticking the consent boxes: keep proof of that
+      consent: consentRecord(req, "bulk"),
     });
+    logActivity({ userId: String(userId), type: "campaign_consent", status: "success", message: `Confirmed consent and responsibility for campaign ${name.trim()} (${phoneNumbers.length} contacts)` });
 
     if (scheduledAt) {
       await ScheduledTrigger.create({ userId, tenantId, campaignId: newCampaign._id, expireAt: new Date(scheduledAt), processed: false });

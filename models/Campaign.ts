@@ -47,6 +47,14 @@ const CampaignSchema = new mongoose.Schema({
   reportSpreadsheetId: { type: String, default: null },
 
   createdAt: { type: Date, default: Date.now },
+  /** The sender's consent / responsibility confirmation (who, when, from where) */
+  consent: {
+    confirmedAt: { type: Date, default: null },
+    ip: { type: String, default: "" },
+    userAgent: { type: String, default: "" },
+    text: { type: String, default: "" },
+    version: { type: String, default: "" },
+  },
 });
 
 export default mongoose.models.Campaign || mongoose.model("Campaign", CampaignSchema);

@@ -26,7 +26,7 @@ type Limit = { max: number; period: string };
 type SubUser = {
   _id: string;
   name: string;
-  password?: string;
+
   accountStatus: string;
   suspendedReason?: string | null;
   limits: Record<string, Limit>;
@@ -346,7 +346,6 @@ function UserDialog({
   const [name, setName] = useState(user?.name || "");
   const [password, setPassword] = useState(isNew ? makePassword() : "");
   const [showPass, setShowPass] = useState(isNew);
-  const [showCurrent, setShowCurrent] = useState(false);
   const [limits, setLimits] = useState<Record<string, Limit>>(() =>
     isNew ? sameAsMine(myLimits) : Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, user!.limits?.[d.key] || { max: -1, period: "unlimited" }]))
   );
@@ -447,21 +446,10 @@ function UserDialog({
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. rahul.sales" className={`${inputCls} mt-1`} />
               </label>
 
-              {!isNew && user?.password && (
-                <div className="text-xs font-semibold text-slate-600">
-                  Current password
-                  <div className="mt-1 flex gap-2">
-                    <input readOnly value={showCurrent ? user.password : "••••••••"} className={`${inputCls} bg-slate-50 font-mono`} />
-                    <button type="button" onClick={() => setShowCurrent((v) => !v)} className={`${btn} border border-slate-200`} aria-label="Show password">{showCurrent ? <EyeOff size={15} /> : <Eye size={15} />}</button>
-                    <button type="button" onClick={() => copy(user.password!)} className={`${btn} border border-slate-200`} aria-label="Copy password"><Copy size={15} /></button>
-                  </div>
-                </div>
-              )}
-
               <div className="text-xs font-semibold text-slate-600">
                 {isNew ? "Password" : "New password (leave empty to keep it)"}
                 <div className="mt-1 flex gap-2">
-                  <input type={showPass ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" className={`${inputCls} font-mono`} />
+                  <input type={showPass ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className={`${inputCls} font-mono`} />
                   <button type="button" onClick={() => setShowPass((v) => !v)} className={`${btn} border border-slate-200`} aria-label="Show password">{showPass ? <EyeOff size={15} /> : <Eye size={15} />}</button>
                   <button type="button" onClick={() => { setPassword(makePassword()); setShowPass(true); }} title="Generate a password" className={`${btn} border border-slate-200`}><Wand2 size={15} /></button>
                   {password && <button type="button" onClick={() => copy(password)} className={`${btn} border border-slate-200`} aria-label="Copy password"><Copy size={15} /></button>}
@@ -631,7 +619,7 @@ function UserDialog({
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3">
           <button onClick={onClose} className={`${btn} border border-slate-200 text-slate-700`}>{isNew ? "Cancel" : "Close"}</button>
           {isNew ? (
-            <button onClick={create} disabled={!!saving || !name.trim() || password.length < 6} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
+            <button onClick={create} disabled={!!saving || !name.trim() || password.length < 8} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
               {saving === "create" ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} Create user
             </button>
           ) : tab === "limits" ? (

@@ -1,13 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { cronAuthorized } from "@/lib/cron-auth";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 
 export async function GET(request: Request) {
   try {
     // Simple security key so random people can't trigger it
-    const { searchParams } = new URL(request.url);
-    if (searchParams.get("key") !== "sync-now") {
+    if (!cronAuthorized(request)) {
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
     }
 

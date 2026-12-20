@@ -8,7 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles, BarChart3 } from "lucide-react";
 import { useSession } from "next-auth/react";
-import { topLinks, categories, bottomLinks, type NavLink, type NavCategory } from "./navConfig";
+import { topLinks, categories, bottomLinks, allNavLinks, type NavLink, type NavCategory } from "./navConfig";
 import { useBrand } from "./BrandProvider";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { useHiddenLinks, isLinkDisabled as linkDisabled, isPathDisabled } from "./useHiddenLinks";
@@ -36,7 +36,11 @@ export default function Sidebar() {
   const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks, removedLinks, blockedLinks, isReseller } = useHiddenLinks(pathname);
+  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending } = useHiddenLinks(pathname);
+  // Until the Terms are accepted, every page except Settings is locked
+  const termsLocked = termsPending ? allNavLinks.map((l) => l.href).filter((h) => h !== "/settings") : [];
+  const hiddenLinks = termsLocked.length ? [...adminHidden, ...termsLocked] : adminHidden;
+  const blockedLinks = termsLocked.length ? [...adminBlocked, ...termsLocked] : adminBlocked;
   const pageLocked = isPathDisabled(blockedLinks, pathname);
 
   // Hidden (removed) links and sections disappear from the sidebar completely.
@@ -202,13 +206,17 @@ export default function Sidebar() {
             <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
               <Lock className="h-5 w-5" />
             </span>
-            <p className="text-base font-bold text-slate-900">This page is disabled</p>
-            <p className="mt-1 text-sm text-slate-500">Your admin has turned off access to this page for your account. Contact them if you need it.</p>
+            <p className="text-base font-bold text-slate-900">{termsPending ? "Accept the Terms to continue" : "This page is disabled"}</p>
+            <p className="mt-1 text-sm text-slate-500">
+              {termsPending
+                ? "Please read and accept the Terms of Service in Settings → Legal. Everything unlocks right after."
+                : "Your admin has turned off access to this page for your account. Contact them if you need it."}
+            </p>
             <Link
-              href={homeHref}
+              href={termsPending ? "/settings#legal" : homeHref}
               className="mt-4 inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
             >
-              Go back
+              {termsPending ? "Go to Settings → Legal" : "Go back"}
             </Link>
           </div>
         </div>
@@ -263,6 +271,12 @@ export default function Sidebar() {
           onScroll={handleScroll}
           className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
+          {termsPending && (
+            <Link href="/settings#legal" className="mb-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[12px] font-semibold text-amber-800 hover:bg-amber-100">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>Accept the Terms in Settings → Legal to unlock everything.</span>
+            </Link>
+          )}
           {!q && (
             <div className="space-y-1 mb-1">
               {visibleTopLinks.map((item, i) => (

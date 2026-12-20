@@ -2,6 +2,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import LegalConfirm from "@/components/legal/LegalConfirm";
+import { consentToken } from "@/lib/consent-text";
 import { useState, useMemo, useEffect, useRef } from "react";
 import Sidebar from "@/components/Sidebar";
 import { renderWhatsApp } from "@/components/WhatsAppText";
@@ -25,6 +27,7 @@ const uid = () => Math.random().toString(36).substr(2, 9);
 export default function TemplatesPage() {
   const { data: session, status } = useSession();
   const [name, setName] = useState("");
+  const [legalOk, setLegalOk] = useState(false);
   const [category, setCategory] = useState("MARKETING");
   const [language, setLanguage] = useState("en");
   const [submitting, setSubmitting] = useState(false);
@@ -411,6 +414,7 @@ export default function TemplatesPage() {
       }
 
       const formData = new FormData();
+      formData.append("legalConsent", consentToken("template"));
       formData.append("name", name);
       formData.append("category", category);
       formData.append("language", language);
@@ -910,10 +914,11 @@ export default function TemplatesPage() {
                 </div>
               </div>
 
+              <LegalConfirm kind="template" onChange={setLegalOk} className="mt-2" />
               <div className="flex justify-center sm:justify-end pt-2 pb-12">
                 <button
                   onClick={createTemplate}
-                  disabled={submitting || isAtLimit || nameStatus === "taken"}
+                  disabled={submitting || isAtLimit || nameStatus === "taken" || !legalOk}
                   className={`w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-3 font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm ${
                     isAtLimit || nameStatus === "taken"
                       ? "bg-slate-400 text-white cursor-not-allowed"

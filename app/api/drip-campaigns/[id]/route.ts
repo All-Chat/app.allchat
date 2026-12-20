@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { getServerSession } from "next-auth";
@@ -163,6 +165,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     const bad = (message: string) => NextResponse.json({ success: false, message }, { status: 400 });
     const userId = String(campaign.userId);
     const body = await req.json();
+    // Editing a drip campaign (contacts or messages) needs the legal confirmations again
+    if (!consentGiven(body.legalConsent, "bulk")) return consentMissing("bulk");
 
     const name = String(body.name || "").trim();
     if (!name) return bad("Campaign name is required");

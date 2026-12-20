@@ -3,6 +3,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import LegalConfirm from "@/components/legal/LegalConfirm";
+import { consentToken } from "@/lib/consent-text";
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
@@ -23,6 +25,7 @@ export default function CreateSheetCampaign() {
   const [templates, setTemplates] = useState<any[]>([]);
   
   const [name, setName] = useState("");
+  const [legalOk, setLegalOk] = useState(false);
   const [selectedConfigId, setSelectedConfigId] = useState("");
   const [selectedConfig, setSelectedConfig] = useState<any>(null);
   
@@ -141,6 +144,7 @@ export default function CreateSheetCampaign() {
     setSaving(true);
     try {
       const formData = new FormData();
+      formData.append("legalConsent", consentToken("bulk"));
       formData.append("name", name);
       formData.append("sheetConfigId", selectedConfigId);
       formData.append("templateName", selectedTemplate.name);
@@ -406,17 +410,18 @@ export default function CreateSheetCampaign() {
                   className="w-full px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 focus:bg-white transition-all text-sm font-medium"
                 />
               </div>
+              <LegalConfirm kind="bulk" onChange={setLegalOk} className="mb-4" />
               <div className="flex flex-col sm:flex-row gap-3">
                 <button
                   onClick={() => handleSave(false)}
-                  disabled={saving}
+                  disabled={saving || !legalOk}
                   className="flex-1 sm:flex-none px-6 sm:px-8 py-3 sm:py-3.5 bg-slate-100 border border-slate-200 rounded-xl font-bold hover:bg-slate-200 flex items-center justify-center gap-2 text-sm transition-colors text-slate-700 shadow-sm disabled:opacity-40"
                 >
                   <Save size={16} /> Save Draft
                 </button>
                 <button
                   onClick={() => handleSave(true)}
-                  disabled={saving || !scheduleDate}
+                  disabled={saving || !scheduleDate || !legalOk}
                   className="flex-1 sm:flex-none px-6 sm:px-8 py-3 sm:py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-600 flex items-center justify-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md"
                 >
                   {saving ? <Loader2 size={16} className="animate-spin" /> : <Clock size={16} />} Schedule Campaign
