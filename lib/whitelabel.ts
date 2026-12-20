@@ -140,21 +140,39 @@ export async function findBrandOwnerForUser(userId: string): Promise<any | null>
   if (hit && Date.now() - hit.at < TTL_MS) return hit.owner;
   await connectDB();
   let owner: any = null;
-  const user: any = await User.findById(userId).select(`${OWNER_FIELDS} parentTenantId`).lean().catch(() => null);
+  const user: any = await User.findById(userId).select(`${OWNER_FIELDS} parentTenantId resellerId`).lean().catch(() => null);
+  // Chain: own brand -> main account's brand -> reseller's brand (for a reseller's customers and their sub-users)
+  let parent: any = null;
+  if (user?.parentTenantId) parent = await User.findOne({ tenantId: user.parentTenantId, isTenant: true }).select(`${OWNER_FIELDS} resellerId`).lean();
   if (user?.whiteLabel?.enabled) owner = user;
-  else if (user?.parentTenantId) {
-    const parent: any = await User.findOne({ tenantId: user.parentTenantId, isTenant: true }).select(OWNER_FIELDS).lean();
-    if (parent?.whiteLabel?.enabled) owner = parent;
+  else if (parent?.whiteLabel?.enabled) owner = parent;
+  else {
+    const rid = user?.resellerId || parent?.resellerId;
+    if (rid) {
+      const reseller: any = await User.findById(rid).select(OWNER_FIELDS).lean().catch(() => null);
+      if (reseller?.whiteLabel?.enabled) owner = reseller;
+    }
   }
   userCache.set(userId, { at: Date.now(), owner });
   return owner;
 }
 
-/** True when this user may sign in on the brand owner's domain. */
-export function userBelongsToOwner(user: any, owner: any): boolean {
+/**
+ * True when this user may sign in on the brand owner's domain: the owner itself, its own
+ * sub-users, its reseller customers, and those customers' sub-users.
+ */
+export async function userBelongsToOwner(user: any, owner: any): Promise<boolean> {
   if (!user || !owner) return false;
-  if (String(user._id) === String(owner._id)) return true;
-  return !!owner.tenantId && user.parentTenantId === owner.tenantId;
+  const ownerId = String(owner._id);
+  if (String(user._id) === ownerId) return true;
+  if (owner.tenantId && user.parentTenantId === owner.tenantId) return true;
+  if (user.resellerId && String(user.resellerId) === ownerId) return true;
+  if (user.parentTenantId) {
+    await connectDB();
+    const parent: any = await User.findOne({ tenantId: user.parentTenantId, isTenant: true }).select("resellerId").lean();
+    if (parent?.resellerId && String(parent.resellerId) === ownerId) return true;
+  }
+  return false;
 }
 
 /**

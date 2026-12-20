@@ -36,7 +36,7 @@ export default function Sidebar() {
   const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks, removedLinks, blockedLinks } = useHiddenLinks(pathname);
+  const { hiddenLinks, removedLinks, blockedLinks, isReseller } = useHiddenLinks(pathname);
   const pageLocked = isPathDisabled(blockedLinks, pathname);
 
   // Hidden (removed) links and sections disappear from the sidebar completely.
@@ -353,13 +353,13 @@ export default function Sidebar() {
           </div>
         )}
 
-        {/* A client (tenant) gets its own Admin Panel here: only its own users */}
-        {!isTRLAdmin && isTenant && !isRemoved("/tenant/users") && (
+        {/* A reseller gets its own Admin Panel here: only its own customers */}
+        {!isTRLAdmin && isReseller && (
           <div className="px-3 pb-2">
             <Link
-              href="/tenant/users"
+              href="/reseller"
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border ${
-                pathname === "/tenant/users"
+                pathname === "/reseller"
                   ? "bg-emerald-50 text-emerald-700 font-semibold border-emerald-200"
                   : "bg-white text-emerald-600 hover:bg-emerald-50 border-slate-100"
               }`}

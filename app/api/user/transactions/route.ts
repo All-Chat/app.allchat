@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { currentReseller } from "@/lib/reseller";
+import { canAccessUser } from "@/lib/admin-users";
 import { connectDB } from "@/lib/mongodb";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
@@ -51,6 +53,15 @@ export async function GET(req: Request) {
     if (adminKey && requestedUserId) {
       if (adminKey !== ADMIN_SECRET) {
         return NextResponse.json({ success: false, message: "Invalid Admin Key" }, { status: 403 });
+      }
+      targetUserId = requestedUserId;
+    }
+
+    // A reseller may read the logs of its own customers (and their sub-users) only
+    if (!adminKey && requestedUserId && requestedUserId !== session?.user?.id) {
+      const reseller = await currentReseller();
+      if (!reseller || !(await canAccessUser({ kind: "reseller", reseller }, requestedUserId))) {
+        return NextResponse.json({ success: false, message: "Not allowed" }, { status: 403 });
       }
       targetUserId = requestedUserId;
     }

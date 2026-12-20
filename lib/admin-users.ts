@@ -1,0 +1,608 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * User management shared by two admin panels:
+ *   - AllChat admin (scope "admin"): every user in the database.
+ *   - Reseller (scope "reseller"): only the reseller's own customers and their sub-users.
+ *
+ * Reseller rules (enforced here, on the server):
+ *   - Prices can't go below the price AllChat set for the reseller (per category, per country,
+ *     and per outgoing message).
+ *   - Recharging a customer takes the same amount out of the reseller's own wallet.
+ *   - Limits, plan length, free messages and permissions can't exceed the reseller's own.
+ *   - Can't touch white label, reseller settings, or anyone outside its scope.
+ */
+import mongoose from "mongoose";
+import { connectDB } from "@/lib/mongodb";
+import User from "@/models/User";
+import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
+import { getPriceForCategory } from "@/lib/billing";
+import { effectiveSidebar } from "@/lib/sidebar-access";
+
+export type Scope = { kind: "admin" } | { kind: "reseller"; reseller: any };
+
+export class AdminUsersError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+const fail = (message: string, status = 400): never => {
+  throw new AdminUsersError(message, status);
+};
+
+// ---------------------------------------------------------------------------
+// Transaction log (same shape as the webhook & history routes)
+// ---------------------------------------------------------------------------
+const TransactionSchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  type: String,
+  amount: Number,
+  description: String,
+  status: String,
+  createdAt: { type: Date, default: Date.now },
+  metadata: Object,
+});
+const Transaction = mongoose.models.Transaction || mongoose.model("Transaction", TransactionSchema);
+
+const LIMITS = LIMIT_RESOURCES as string[];
+const DEFAULT_LIMITS: Record<string, { max: number; period: string }> = defaultLimits();
+const DEFAULT_USAGE: Record<string, { count: number; resetAt: null }> = defaultUsage();
+const round2 = (n: any) => Math.round(Number(n) * 100) / 100;
+const isUnlimited = (l: any) => !l || l.period === "unlimited" || Number(l.max) === -1;
+
+/** "1mo", "2w", "30d", "12h", "1y" -> future date; null for unknown/unlimited. */
+export function parseDuration(duration: string): Date | null {
+  if (!duration || duration === "unlimited") return null;
+  const match = duration.match(/^(\d+)\s*(s|m|h|d|w|mo|y)$/i);
+  if (!match) return null;
+  const value = parseInt(match[1]);
+  const unit = match[2].toLowerCase();
+  const now = new Date();
+  switch (unit) {
+    case "s": now.setSeconds(now.getSeconds() + value); break;
+    case "m": now.setMinutes(now.getMinutes() + value); break;
+    case "h": now.setHours(now.getHours() + value); break;
+    case "d": now.setDate(now.getDate() + value); break;
+    case "w": now.setDate(now.getDate() + value * 7); break;
+    case "mo": now.setMonth(now.getMonth() + value); break;
+    case "y": now.setFullYear(now.getFullYear() + value); break;
+    default: return null;
+  }
+  return now;
+}
+
+// ---------------------------------------------------------------------------
+// Scope
+// ---------------------------------------------------------------------------
+
+/** Mongo filter for the users a scope may see. */
+async function scopeFilter(scope: Scope): Promise<any> {
+  if (scope.kind === "admin") return {};
+  const rid = String(scope.reseller._id);
+  const tenants: any[] = await User.find({ resellerId: rid, isTenant: true, tenantId: { $ne: null } }).select("tenantId").lean();
+  const tenantIds = tenants.map((t) => t.tenantId);
+  return { _id: { $ne: scope.reseller._id }, $or: [{ resellerId: rid }, ...(tenantIds.length ? [{ parentTenantId: { $in: tenantIds } }] : [])] };
+}
+
+/** Loads a user the scope is allowed to manage, or throws 404. */
+async function loadInScope(scope: Scope, userId: string, select?: string): Promise<any> {
+  if (!userId || !mongoose.isValidObjectId(userId)) fail("User ID is required");
+  const filter = { ...(await scopeFilter(scope)), _id: userId };
+  if (scope.kind === "reseller" && String(userId) === String(scope.reseller._id)) fail("User not found", 404);
+  const q = User.findOne(filter);
+  if (select) q.select(select);
+  const user = await q;
+  if (!user) fail("User not found", 404);
+  return user;
+}
+
+/** The reseller's own floors and allowances, shown in its panel. */
+export function resellerAllowances(r: any) {
+  return {
+    name: r.name,
+    balance: r.balance || 0,
+    maxCustomers: r.maxResellerCustomers || 0,
+    priceMarketing: getPriceForCategory(r, "MARKETING"),
+    priceUtility: getPriceForCategory(r, "UTILITY"),
+    priceAuthentication: getPriceForCategory(r, "AUTHENTICATION"),
+    enabledCountries: r.enabledCountries || [],
+    maxEnabledCountries: r.maxEnabledCountries || 0,
+    outgoingMessageBillingEnabled: r.outgoingMessageBillingEnabled === true,
+    pricePerOutgoingMessage: Number(r.pricePerOutgoingMessage ?? 0.5),
+    freeOutgoingMessages: Number(r.freeOutgoingMessages ?? 0),
+    planExpiry: r.planExpiry || null,
+    limits: { ...DEFAULT_LIMITS, ...(r.limits || {}) },
+    hideIntegrations: !!r.hideIntegrations,
+    hiddenReportActions: Array.isArray(r.hiddenReportActions) ? r.hiddenReportActions : [],
+    sidebar: (() => {
+      const e = effectiveSidebar(r);
+      return { hidden: e.hiddenSidebarLinks, removed: e.removedSidebarLinks };
+    })(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// List
+// ---------------------------------------------------------------------------
+export async function listUsers(scope: Scope) {
+  await connectDB();
+  // Auto-expire any active user whose plan has elapsed
+  await User.updateMany({ accountStatus: "active", planExpiry: { $ne: null, $lt: new Date() } }, { accountStatus: "expired" });
+
+  const users: any[] = await User.find(await scopeFilter(scope)).select("+password +whatsappAccessToken").sort({ createdAt: -1 }).lean();
+
+  // Tenant wallets (sub-users share their tenant's wallet)
+  const tenantBalances: Record<string, { balance: number; totalRecharged: number }> = {};
+  for (const u of users) if (u.isTenant && u.tenantId) tenantBalances[u.tenantId] = { balance: u.balance || 0, totalRecharged: u.totalRecharged || 0 };
+
+  // Names of resellers, so the AllChat admin can see whose customer a user is
+  const resellerNames: Record<string, string> = {};
+  if (scope.kind === "admin") {
+    const ids = [...new Set(users.map((u) => u.resellerId).filter(Boolean))];
+    if (ids.length) {
+      const rs: any[] = await User.find({ _id: { $in: ids } }).select("name").lean();
+      for (const r of rs) resellerNames[String(r._id)] = r.name;
+    }
+  }
+  const customerCounts: Record<string, number> = {};
+  if (scope.kind === "admin") {
+    const agg = await User.aggregate([{ $match: { resellerId: { $ne: null } } }, { $group: { _id: "$resellerId", n: { $sum: 1 } } }]);
+    for (const a of agg) customerCounts[String(a._id)] = a.n;
+  }
+
+  const mapped = [];
+  for (const u of users) {
+    const userLimits = u.limits || {};
+    const userUsage = u.usage || {};
+    const limits: Record<string, any> = {};
+    const usage: Record<string, any> = {};
+    for (const resource of LIMITS) {
+      limits[resource] = userLimits[resource] || DEFAULT_LIMITS[resource];
+      const u0 = userUsage[resource] || DEFAULT_USAGE[resource];
+      // A periodic window that has already passed shows as 0 until the next use resets it in the DB.
+      usage[resource] = u0.resetAt && new Date() > new Date(u0.resetAt) ? { count: 0, resetAt: null } : u0;
+    }
+
+    let subUsersList: { id: string; name: string }[] = [];
+    if (u.isTenant && u.tenantId) {
+      const subs: any[] = await User.find({ parentTenantId: u.tenantId }).select("name").lean();
+      subUsersList = subs.map((s) => ({ id: s._id.toString(), name: s.name }));
+    }
+
+    const sharedWallet = u.parentTenantId ? tenantBalances[u.parentTenantId] : null;
+
+    mapped.push({
+      _id: u._id.toString(),
+      name: u.name,
+      wabaId: u.wabaId || "",
+      whatsappPhoneNumberId: u.whatsappPhoneNumberId || "",
+      password: u.password || "",
+      whatsappAccessToken: u.whatsappAccessToken || "",
+      hasRealToken: !!u.whatsappAccessToken,
+      balance: sharedWallet ? sharedWallet.balance : u.balance || 0,
+      totalRecharged: sharedWallet ? sharedWallet.totalRecharged : u.totalRecharged || 0,
+      pricePerMessage: u.pricePerMessage || 0.9,
+      priceMarketing: u.priceMarketing ?? u.pricePerMessage ?? 0.9,
+      priceUtility: u.priceUtility ?? 0.5,
+      priceAuthentication: u.priceAuthentication ?? 0.3,
+      outgoingMessageBillingEnabled: u.outgoingMessageBillingEnabled === true,
+      pricePerOutgoingMessage: Number(u.pricePerOutgoingMessage ?? 0.5),
+      freeOutgoingMessages: Number(u.freeOutgoingMessages ?? 0),
+      outgoingMessagesSent: Number(u.outgoingMessagesSent ?? 0),
+      accountStatus: u.accountStatus || "active",
+      planExpiry: u.planExpiry,
+      planDuration: u.planDuration || "",
+      planActivatedAt: u.planActivatedAt,
+      suspendedAt: u.suspendedAt,
+      suspendedReason: u.suspendedReason || "",
+      createdAt: u.createdAt,
+      limits,
+      usage,
+      isTenant: u.isTenant || false,
+      tenantId: u.tenantId || null,
+      parentTenantId: u.parentTenantId || null,
+      maxSubUsers: u.maxSubUsers || 0,
+      subUsersList,
+      whiteLabel: u.whiteLabel?.enabled ? { enabled: true, appName: u.whiteLabel.appName || "", brandUrl: u.whiteLabel.brandUrl || "" } : null,
+      isReseller: !!u.isReseller,
+      maxResellerCustomers: u.maxResellerCustomers || 0,
+      resellerCustomers: customerCounts[u._id.toString()] || 0,
+      resellerId: u.resellerId || null,
+      resellerName: u.resellerId ? resellerNames[u.resellerId] || null : null,
+      googleSheetId: u.googleSheetId || null,
+      hideIntegrations: u.hideIntegrations || false,
+      maxEnabledCountries: u.maxEnabledCountries || 0,
+      enabledCountries: u.enabledCountries || [],
+      hiddenSidebarLinks: u.hiddenSidebarLinks || [],
+      removedSidebarLinks: u.removedSidebarLinks || [],
+      hiddenReportActions: u.hiddenReportActions || [],
+    });
+  }
+
+  return {
+    users: mapped,
+    ...(scope.kind === "reseller"
+      ? { reseller: { ...resellerAllowances(scope.reseller), customers: await User.countDocuments({ resellerId: String(scope.reseller._id) }) } }
+      : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
+export async function createUser(scope: Scope, body: any) {
+  await connectDB();
+  const name = String(body?.name || "").trim();
+  const password = String(body?.password || "");
+  if (!name || !password) fail("Username and password are required");
+  if (await User.findOne({ name })) fail("Username already exists");
+
+  if (scope.kind === "admin") {
+    const newUser = await User.create({ name, password });
+    return { _id: newUser._id.toString(), name: newUser.name };
+  }
+
+  const r = scope.reseller;
+  const count = await User.countDocuments({ resellerId: String(r._id) });
+  if (count >= (r.maxResellerCustomers || 0)) fail(`You can create up to ${r.maxResellerCustomers || 0} customers. Ask AllChat for more.`);
+  if (password.length < 6) fail("Password must be at least 6 characters");
+
+  const a = resellerAllowances(r);
+  // A new customer starts with the reseller's own prices and allowances
+  const newUser = await User.create({
+    name,
+    password,
+    resellerId: String(r._id),
+    priceMarketing: a.priceMarketing,
+    priceUtility: a.priceUtility,
+    priceAuthentication: a.priceAuthentication,
+    enabledCountries: a.enabledCountries,
+    maxEnabledCountries: a.maxEnabledCountries,
+    outgoingMessageBillingEnabled: a.outgoingMessageBillingEnabled,
+    pricePerOutgoingMessage: a.pricePerOutgoingMessage,
+    freeOutgoingMessages: 0,
+    planExpiry: a.planExpiry,
+    limits: a.limits,
+    hideIntegrations: a.hideIntegrations,
+    hiddenReportActions: a.hiddenReportActions,
+    hiddenSidebarLinks: a.sidebar.hidden,
+    removedSidebarLinks: a.sidebar.removed,
+  });
+  return { _id: newUser._id.toString(), name: newUser.name };
+}
+
+// ---------------------------------------------------------------------------
+// Reseller checks
+// ---------------------------------------------------------------------------
+export function checkPriceFloors(body: any, r: any) {
+  const a = resellerAllowances(r);
+  const floors: [string, number, string][] = [
+    ["priceMarketing", a.priceMarketing, "Marketing"],
+    ["priceUtility", a.priceUtility, "Utility"],
+    ["priceAuthentication", a.priceAuthentication, "Authentication"],
+    ["pricePerMessage", a.priceMarketing, "Default"],
+  ];
+  for (const [key, floor, label] of floors) {
+    if (body[key] === undefined || body[key] === null) continue;
+    if (round2(body[key]) < round2(floor)) fail(`${label} price can't be lower than your price of ₹${round2(floor).toFixed(2)}.`);
+  }
+
+  if (body.maxEnabledCountries !== undefined && Number(body.maxEnabledCountries) > a.maxEnabledCountries) {
+    fail(`You can allow at most ${a.maxEnabledCountries} countries.`);
+  }
+  if (Array.isArray(body.enabledCountries)) {
+    const mine: any[] = a.enabledCountries;
+    for (const c of body.enabledCountries) {
+      const code = String(c.code || "").replace(/\D/g, "");
+      const own = mine.find((m: any) => String(m.code || "").replace(/\D/g, "") === code);
+      if (mine.length && !own) fail(`Country code +${code} isn't enabled for your account.`);
+      const f = {
+        priceMarketing: own ? Number(own.priceMarketing) || 0 : a.priceMarketing,
+        priceUtility: own ? Number(own.priceUtility) || 0 : a.priceUtility,
+        priceAuthentication: own ? Number(own.priceAuthentication) || 0 : a.priceAuthentication,
+      };
+      for (const k of ["priceMarketing", "priceUtility", "priceAuthentication"] as const) {
+        if (round2(c[k] || 0) < round2(f[k])) fail(`${c.name || "+" + code}: ${k.replace("price", "")} price can't be lower than your ₹${round2(f[k]).toFixed(2)}.`);
+      }
+    }
+  }
+}
+
+export function checkLimitsAgainst(requested: any, mine: any) {
+  for (const key of LIMITS) {
+    const req = requested?.[key];
+    if (!req) continue;
+    const own = mine?.[key];
+    if (isUnlimited(own)) continue;
+    const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
+    if (req.period === "unlimited" || Number(req.max) === -1) fail(`${label}: can't be Unlimited because your own limit is ${own.max} (${own.period}).`);
+    if (Number(req.max) > Number(own.max)) fail(`${label}: can't be more than your own limit of ${own.max}.`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+export async function updateUser(scope: Scope, body: any) {
+  await connectDB();
+  const { userId, action } = body || {};
+  const user: any = await loadInScope(scope, String(userId || ""));
+  const reseller = scope.kind === "reseller" ? scope.reseller : null;
+  const a = reseller ? resellerAllowances(reseller) : null;
+
+  // ---------- Reseller-only guards (before anything is changed) ----------
+  if (reseller && a) {
+    if (action === "billing") checkPriceFloors(body, reseller);
+    if (body.limits && typeof body.limits === "object") checkLimitsAgainst(body.limits, a.limits);
+    if (action === "msgBilling") {
+      if (a.outgoingMessageBillingEnabled && body.outgoingMessageBillingEnabled === false) {
+        fail("Message billing is on for your account, so it must stay on for your customers.");
+      }
+      if (body.pricePerOutgoingMessage !== undefined && a.outgoingMessageBillingEnabled && round2(body.pricePerOutgoingMessage) < round2(a.pricePerOutgoingMessage)) {
+        fail(`Price per message can't be lower than your price of ₹${round2(a.pricePerOutgoingMessage).toFixed(2)}.`);
+      }
+      if (body.freeOutgoingMessages !== undefined && Number(body.freeOutgoingMessages) > a.freeOutgoingMessages) {
+        fail(`Free messages can't be more than your own ${a.freeOutgoingMessages}.`);
+      }
+      if (body.resetOutgoingMessagesSent === true) fail("Only AllChat can reset the sent message counter.");
+    }
+    if (body.rechargeAmount !== undefined && Number(body.rechargeAmount) > 0 && user.parentTenantId) {
+      fail("This is a sub-user: they share their main account's wallet. Recharge the main account instead.");
+    }
+  }
+
+  // -------------------- Integrations visibility --------------------
+  if (action === "integrations" || body.hideIntegrations !== undefined) {
+    user.hideIntegrations = a?.hideIntegrations ? true : body.hideIntegrations;
+    user.markModified("hideIntegrations");
+  }
+
+  // -------------------- Sidebar visibility --------------------
+  if (action === "sidebar" || body.hiddenSidebarLinks !== undefined || body.removedSidebarLinks !== undefined) {
+    const clean = (v: any) => (Array.isArray(v) ? Array.from(new Set(v.filter((x: any) => typeof x === "string" && x))) : []) as string[];
+    // Pages AllChat turned off for the reseller stay off for its customers
+    const removed = Array.from(new Set([...clean(body.removedSidebarLinks), ...(a?.sidebar.removed || [])]));
+    user.hiddenSidebarLinks = Array.from(new Set([...clean(body.hiddenSidebarLinks), ...(a?.sidebar.hidden || [])])).filter((l) => !removed.includes(l));
+    user.removedSidebarLinks = removed;
+    user.markModified("hiddenSidebarLinks");
+    user.markModified("removedSidebarLinks");
+  }
+
+  // -------------------- Report actions visibility --------------------
+  if (action === "reports" || body.hiddenReportActions !== undefined) {
+    const wanted = Array.isArray(body.hiddenReportActions) ? body.hiddenReportActions : [];
+    user.hiddenReportActions = Array.from(new Set([...wanted, ...(a?.hiddenReportActions || [])]));
+    user.markModified("hiddenReportActions");
+  }
+
+  // -------------------- Message billing (price + free quota) --------------------
+  if (action === "msgBilling") {
+    if (body.outgoingMessageBillingEnabled !== undefined) {
+      user.outgoingMessageBillingEnabled = Boolean(body.outgoingMessageBillingEnabled);
+      user.markModified("outgoingMessageBillingEnabled");
+    }
+    if (body.pricePerOutgoingMessage !== undefined && body.pricePerOutgoingMessage !== null) {
+      user.pricePerOutgoingMessage = Math.max(0, round2(body.pricePerOutgoingMessage) || 0);
+      user.markModified("pricePerOutgoingMessage");
+    }
+    if (body.freeOutgoingMessages !== undefined && body.freeOutgoingMessages !== null && body.freeOutgoingMessages !== "") {
+      user.freeOutgoingMessages = Math.max(0, parseInt(String(body.freeOutgoingMessages)) || 0);
+      user.markModified("freeOutgoingMessages");
+    }
+    if (body.resetOutgoingMessagesSent === true) {
+      user.outgoingMessagesSent = 0;
+      user.markModified("outgoingMessagesSent");
+    }
+  }
+
+  // -------------------- Google disconnect --------------------
+  if (action === "disconnectGoogle" || body.disconnectGoogle === true) {
+    user.googleSheetId = undefined;
+    user.googleTokens = undefined;
+    user.markModified("googleSheetId");
+    user.markModified("googleTokens");
+  }
+
+  // -------------------- Tenancy --------------------
+  if (body.isTenant !== undefined) {
+    if (reseller && user.parentTenantId) fail("A sub-user can't become a main account.");
+    user.isTenant = body.isTenant;
+    if (body.isTenant && !user.tenantId) user.tenantId = new mongoose.Types.ObjectId().toString();
+    user.markModified("isTenant");
+  }
+  if (body.maxSubUsers !== undefined) user.maxSubUsers = Math.max(0, Number(body.maxSubUsers) || 0);
+
+  // -------------------- Reseller settings (AllChat admin only) --------------------
+  if (scope.kind === "admin" && action === "reseller") {
+    user.isReseller = !!body.isReseller;
+    user.maxResellerCustomers = Math.max(0, Number(body.maxResellerCustomers) || 0);
+  }
+
+  // -------------------- Billing (prices + recharge + country pricing) --------------------
+  let rechargeAppliedAmount = 0;
+  if (action === "billing") {
+    if (body.priceMarketing !== undefined && body.priceMarketing !== null) user.priceMarketing = round2(body.priceMarketing);
+    if (body.priceUtility !== undefined && body.priceUtility !== null) user.priceUtility = round2(body.priceUtility);
+    if (body.priceAuthentication !== undefined && body.priceAuthentication !== null) user.priceAuthentication = round2(body.priceAuthentication);
+    if (body.pricePerMessage !== undefined && body.pricePerMessage !== null) user.pricePerMessage = round2(body.pricePerMessage);
+
+    if (body.rechargeAmount !== undefined && body.rechargeAmount !== null && Number(body.rechargeAmount) > 0) {
+      const amount = round2(body.rechargeAmount);
+      if (reseller) {
+        // Take the same amount from the reseller's wallet, only if it has enough (atomic)
+        const paid = await User.findOneAndUpdate(
+          { _id: reseller._id, balance: { $gte: amount } },
+          { $inc: { balance: -amount } },
+          { new: true }
+        );
+        if (!paid) fail(`Not enough balance in your wallet. You have ₹${round2(reseller.balance || 0).toFixed(2)}.`);
+        reseller.balance = paid.balance;
+        await Transaction.create({
+          userId: reseller._id,
+          type: "debit",
+          amount,
+          description: `Recharged customer ${user.name}`,
+          status: "success",
+          metadata: { method: "reseller", customerId: String(user._id), newBalance: paid.balance },
+        }).catch((e: any) => console.error("Failed to log reseller debit:", e));
+      }
+      user.balance = round2((user.balance || 0) + amount);
+      user.totalRecharged = round2((user.totalRecharged || 0) + amount);
+      rechargeAppliedAmount = amount;
+    }
+
+    if (body.maxEnabledCountries !== undefined) user.maxEnabledCountries = Number(body.maxEnabledCountries) || 0;
+    if (body.enabledCountries !== undefined && Array.isArray(body.enabledCountries)) {
+      user.enabledCountries = body.enabledCountries.map((c: any) => ({
+        name: String(c.name || ""),
+        code: String(c.code || "").replace(/\D/g, ""),
+        priceMarketing: Number(c.priceMarketing) || 0,
+        priceUtility: Number(c.priceUtility) || 0,
+        priceAuthentication: Number(c.priceAuthentication) || 0,
+      }));
+      user.markModified("enabledCountries");
+    }
+  }
+
+  // -------------------- Plan activation/clear --------------------
+  const planCap: Date | null = a?.planExpiry ? new Date(a.planExpiry) : null;
+  if (body.activatePlan && body.planDuration) {
+    let expiry = parseDuration(body.planDuration);
+    if (reseller && planCap && (!expiry || expiry > planCap)) expiry = planCap; // can't outlast the reseller's plan
+    user.planDuration = body.planDuration;
+    user.planActivatedAt = new Date();
+    user.planExpiry = expiry;
+    user.accountStatus = expiry && expiry < new Date() ? "expired" : "active";
+    user.suspendedAt = null;
+    user.suspendedReason = null;
+  }
+  if (body.clearPlan) {
+    user.planDuration = null;
+    user.planActivatedAt = null;
+    user.planExpiry = reseller && planCap ? planCap : null;
+    user.accountStatus = "active";
+  }
+
+  // -------------------- Credentials --------------------
+  if (body.name !== undefined && body.name !== null && body.name !== "" && body.name !== user.name) {
+    if (await User.exists({ name: body.name, _id: { $ne: user._id } })) fail("That username is already taken");
+    user.name = body.name;
+  }
+  if (body.password !== undefined && body.password !== null && body.password !== "") user.password = body.password;
+  if (body.whatsappAccessToken !== undefined && body.whatsappAccessToken !== null && body.whatsappAccessToken !== "") user.whatsappAccessToken = body.whatsappAccessToken;
+  if (body.whatsappPhoneNumberId !== undefined) user.whatsappPhoneNumberId = body.whatsappPhoneNumberId?.trim() || null;
+  if (body.wabaId !== undefined) user.wabaId = body.wabaId?.trim() || null;
+
+  // -------------------- Account status --------------------
+  if (body.suspendAccount) {
+    user.accountStatus = "suspended";
+    user.suspendedAt = new Date();
+    user.suspendedReason = body.suspendReason || (reseller ? `Suspended by ${reseller.name}` : "Suspended by admin");
+  }
+  if (body.reactivateAccount) {
+    user.accountStatus = "active";
+    user.suspendedAt = null;
+    user.suspendedReason = null;
+  }
+
+  // -------------------- Resource limits --------------------
+  if (body.limits && typeof body.limits === "object") {
+    const currentLimits = user.limits || {};
+    const newLimits: any = {};
+    for (const resource of LIMITS) {
+      if (body.limits[resource] !== undefined) {
+        const { max, period } = body.limits[resource];
+        newLimits[resource] = {
+          max: period === "unlimited" ? -1 : Math.max(0, Number(max) || 0),
+          period: ["day", "month", "year", "total", "unlimited"].includes(period) ? period : "unlimited",
+        };
+      } else {
+        newLimits[resource] = currentLimits[resource] || DEFAULT_LIMITS[resource];
+      }
+    }
+    user.limits = newLimits;
+    user.markModified("limits");
+
+    // When a limit's period changes, restart its window so the reset date matches the new period.
+    const usageNow = user.usage || {};
+    let usageChanged = false;
+    for (const resource of LIMITS) {
+      const oldPeriod = currentLimits[resource]?.period;
+      const newPeriod = newLimits[resource]?.period;
+      if (oldPeriod !== newPeriod) {
+        usageNow[resource] = { count: usageNow[resource]?.count || 0, resetAt: getNextResetDate(newPeriod) };
+        usageChanged = true;
+      }
+    }
+    if (usageChanged) {
+      user.usage = usageNow;
+      user.markModified("usage");
+    }
+  }
+
+  // -------------------- Reset usage --------------------
+  if (body.resetUsage && typeof body.resetUsage === "object") {
+    const currentUsage = user.usage || {};
+    const currentLimits = user.limits || {};
+    const newUsage: any = {};
+    for (const resource of LIMITS) newUsage[resource] = currentUsage[resource] || DEFAULT_USAGE[resource];
+    for (const resource of Object.keys(body.resetUsage)) {
+      if (body.resetUsage[resource] && LIMITS.includes(resource)) {
+        newUsage[resource] = { count: 0, resetAt: getNextResetDate(currentLimits[resource]?.period || "unlimited") };
+      }
+    }
+    user.usage = newUsage;
+    user.markModified("usage");
+  }
+  if (body.resetAllUsage) {
+    const currentLimits = user.limits || {};
+    const newUsage: any = {};
+    for (const resource of LIMITS) newUsage[resource] = { count: 0, resetAt: getNextResetDate(currentLimits[resource]?.period || "unlimited") };
+    user.usage = newUsage;
+    user.markModified("usage");
+  }
+
+  try {
+    await user.save();
+  } catch (e) {
+    // Saving failed after the reseller paid: give the money back
+    if (reseller && rechargeAppliedAmount > 0) {
+      await User.updateOne({ _id: reseller._id }, { $inc: { balance: rechargeAppliedAmount } }).catch(() => {});
+    }
+    throw e;
+  }
+
+  if (rechargeAppliedAmount > 0) {
+    await Transaction.create({
+      userId: user._id,
+      type: "recharge",
+      amount: rechargeAppliedAmount,
+      description: reseller ? `Wallet recharge by ${reseller.name}` : "Wallet recharge by admin",
+      status: "success",
+      createdAt: new Date(),
+      metadata: { method: reseller ? "reseller" : "admin", newBalance: user.balance },
+    }).catch((e: any) => console.error("Failed to log recharge transaction:", e));
+  }
+
+  return { user: user.toObject(), resellerBalance: reseller ? reseller.balance || 0 : undefined };
+}
+
+// ---------------------------------------------------------------------------
+// Delete
+// ---------------------------------------------------------------------------
+export async function deleteUser(scope: Scope, userId: string) {
+  await connectDB();
+  await loadInScope(scope, userId, "_id");
+  await User.findByIdAndDelete(userId);
+}
+
+/** True when the scope may see this user's logs. */
+export async function canAccessUser(scope: Scope, userId: string): Promise<boolean> {
+  try {
+    await loadInScope(scope, userId, "_id");
+    return true;
+  } catch {
+    return false;
+  }
+}
