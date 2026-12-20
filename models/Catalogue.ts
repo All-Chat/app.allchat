@@ -9,8 +9,9 @@ const CatalogueSchema = new Schema(
       index: true,
     },
 
+    // Text (new) or ObjectId (older catalogues); see lib/catalogue-owner.ts
     tenantId: {
-      type: Schema.Types.ObjectId,
+      type: Schema.Types.Mixed,
       default: null,
       index: true,
     },

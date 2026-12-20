@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { NextRequest, NextResponse } from "next/server";
+import { catalogueOwnerFilter } from "@/lib/catalogue-owner";
 import { getServerSession } from "next-auth";
 import mongoose from "mongoose";
 
@@ -20,14 +21,7 @@ type SessionLike = {
 } | null;
 
 function getOwnerFilter(userId: string, tenantId: string) {
-  if (tenantId) {
-    return { userId, tenantId };
-  }
-
-  return {
-    userId,
-    $or: [{ tenantId: null }, { tenantId: "" }],
-  };
+  return catalogueOwnerFilter(userId, tenantId);
 }
 
 export async function GET(

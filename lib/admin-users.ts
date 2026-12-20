@@ -19,6 +19,7 @@ import { getPriceForCategory } from "@/lib/billing";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
 import { maskToken } from "@/lib/mask";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 
 const actorOf = (scope: Scope) => (scope.kind === "reseller" ? scope.reseller.name : "AllChat admin");
@@ -388,6 +389,13 @@ export async function updateUser(scope: Scope, body: any) {
   const reseller = scope.kind === "reseller" ? scope.reseller : null;
   const a = reseller ? resellerAllowances(reseller) : null;
 
+  // The AllChat owner account can't be locked out by mistake
+  if (isPlatformAdmin(user.name)) {
+    if (body.suspendAccount) fail("The AllChat account can't be suspended.");
+    if (body.activatePlan || action === "plan") fail("The AllChat account can't have a plan end date.");
+    if (body.name !== undefined && body.name !== null && body.name !== "" && body.name !== user.name) fail("The AllChat account can't be renamed (admin access is tied to its name).");
+  }
+
   // ---------- Reseller-only guards (before anything is changed) ----------
   if (reseller && a) {
     if (action === "billing") checkPriceFloors(body, reseller);
@@ -693,6 +701,7 @@ export async function updateUser(scope: Scope, body: any) {
 export async function deleteUser(scope: Scope, userId: string) {
   await connectDB();
   const target: any = await loadInScope(scope, userId, "_id name");
+  if (isPlatformAdmin(target.name)) fail("The AllChat account can't be deleted.");
   // Logged before deleting, so the event is still linked to the right reseller
   await logActivity({ userId, type: "user_deleted", status: "info", actorName: actorOf(scope), message: `Account ${target.name} deleted by ${actorOf(scope)}` });
   await User.findByIdAndDelete(userId);
