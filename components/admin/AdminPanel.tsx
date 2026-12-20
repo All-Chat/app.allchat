@@ -5,6 +5,7 @@
 import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
+import { signOut } from "next-auth/react";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
@@ -101,7 +102,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   // The reseller's own prices and allowances (reseller mode only)
   const [resellerInfo, setResellerInfo] = useState<any>(null);
   const [notAllowed, setNotAllowed] = useState(false);
+  const [denyCode, setDenyCode] = useState<string>("");
   const [editIsReseller, setEditIsReseller] = useState(false);
+  const EMPTY_KYC = { businessName: "", gstin: "", contactName: "", contactPhone: "", contactEmail: "", address: "", notes: "", verified: false };
+  const [editKyc, setEditKyc] = useState<any>(EMPTY_KYC);
   const [editMaxCustomers, setEditMaxCustomers] = useState("0");
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -187,7 +191,12 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setLoading(true);
     try {
       const res = await fetch(API, { headers: authHeaders, cache: "no-store" });
-      if (res.status === 403 || res.status === 401) { setNotAllowed(true); return; }
+      if (res.status === 403 || res.status === 401) {
+        const d = await res.json().catch(() => ({}));
+        setDenyCode(d?.code || "");
+        setNotAllowed(true);
+        return;
+      }
       const data = await res.json();
       if (data.success) {
         setUsers(data.users);
@@ -309,8 +318,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setEditEnabledCountries(user.enabledCountries || []);
 
     setEditRecharge(""); setEditPlanDuration(user.planDuration || "1mo"); setEditCustomDuration(""); setEditSuspendReason("");
-    setEditName(user.name || ""); setEditPassword(user.password || ""); setEditPhoneNumberId(user.whatsappPhoneNumberId || "");
-    setEditWabaId(user.wabaId || ""); setEditAccessToken(user.whatsappAccessToken || "");
+    setEditName(user.name || ""); setEditPassword(""); setEditPhoneNumberId(user.whatsappPhoneNumberId || "");
+    setEditWabaId(user.wabaId || ""); setEditAccessToken("");
     setShowPassword(false); setShowAccessToken(false);
     setEditIsTenant(user.isTenant || false); setEditMaxSubUsers(user.maxSubUsers?.toString() || "0");
     setEditHideIntegrations(user.hideIntegrations || false);
@@ -318,6 +327,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setEditRemovedLinks(user.removedSidebarLinks || []);
     setEditHiddenReports(user.hiddenReportActions || []);
     setEditIsReseller(!!user.isReseller);
+    setEditKyc({ ...EMPTY_KYC, ...(user.kyc || {}) });
     setEditMaxCustomers(String(user.maxResellerCustomers || 0));
 
     const userLimits: Record<string, LimitValue> = {};
@@ -376,6 +386,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       }
       if (action === "limits") body.limits = editLimits;
       if (action === "tenancy") { body.isTenant = editIsTenant; body.maxSubUsers = Number(editMaxSubUsers); }
+      if (action === "kyc") { body.kyc = editKyc; }
       if (action === "reseller") { body.isReseller = editIsReseller; body.maxResellerCustomers = Number(editMaxCustomers) || 0; }
 
       // ✅ Handle msgBilling action — now also sends free quota
@@ -400,7 +411,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         toast.success(`Updated ${data.user.name}`); fetchUsers();
         if (action === "disconnectGoogle") {
           toast.success("Google account disconnected for this user.");
-        } else if (action !== "integrations" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage") {
+        } else if (action !== "integrations" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage" && action !== "kyc" && action !== "reset2fa") {
           cancelEdit();
         }
       } else { toast.error(data.message || "Failed to update"); }
@@ -490,9 +501,25 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         <main className="md:ml-64 p-6 lg:p-10">
           <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <Shield className="mx-auto mb-3 text-slate-300" size={32} />
-            <p className="font-semibold text-slate-900">{isReseller ? "This Admin Panel is only for reseller accounts." : "The Admin Panel is only for the AllChat account."}</p>
-            <p className="mt-1 text-sm text-slate-500">{isReseller ? "If you think you should have access, ask your provider to turn on Reseller for your account." : "Log in as AllChat to open it."}</p>
-            <Link href="/dashboard" className="mt-4 inline-block text-sm font-semibold text-emerald-600 hover:underline">Back to dashboard</Link>
+            <p className="font-semibold text-slate-900">
+              {isReseller ? "This Admin Panel is only for reseller accounts." : denyCode === "2fa" ? "Turn on two-factor authentication first" : denyCode === "relogin" ? "Please log in again" : "The Admin Panel is only for the AllChat account."}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {isReseller
+                ? "If you think you should have access, ask your provider to turn on Reseller for your account."
+                : denyCode === "2fa"
+                  ? "For safety, the Admin Panel needs a code from your phone at login. Set it up in Settings → Security (takes a minute)."
+                  : denyCode === "relogin"
+                    ? "Admin logins last 12 hours. Log out and log in again to continue."
+                    : "Log in as AllChat to open it."}
+            </p>
+            {!isReseller && denyCode === "2fa" ? (
+              <Link href="/settings#security" className="mt-4 inline-block rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white">Set up two-factor authentication</Link>
+            ) : !isReseller && denyCode === "relogin" ? (
+              <button onClick={() => signOut({ callbackUrl: "/" })} className="mt-4 inline-block rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white">Log out and log in again</button>
+            ) : (
+              <Link href="/dashboard" className="mt-4 inline-block text-sm font-semibold text-emerald-600 hover:underline">Back to dashboard</Link>
+            )}
           </div>
         </main>
       </div>
@@ -639,6 +666,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${sc.bg} ${sc.text} ${sc.border} flex items-center gap-1 shrink-0`}><span className={`w-1.5 h-1.5 rounded-full ${sc.dot}`} />{user.accountStatus?.toUpperCase()}</span>
                             {user.planDuration && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0"><Clock size={9} /> {planLabel}</span>}
                             {user.isTenant && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shrink-0"><Building2 size={9} /> Tenant</span>}
+                            {user.kyc?.verified ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shrink-0" title={user.kyc.businessName}><BadgeCheck size={9} /> Verified</span> : <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-50 text-slate-400 border border-slate-200 shrink-0">Not verified</span>}
                             {!isReseller && user.isReseller && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shrink-0"><Boxes size={9} /> Reseller · {user.resellerCustomers}/{user.maxResellerCustomers}</span>}
                             {!isReseller && user.resellerName && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 shrink-0"><Boxes size={9} /> Customer of {user.resellerName}</span>}
                             {user.whiteLabel?.enabled && <span title={user.whiteLabel?.brandUrl || ""} className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0"><Sparkles size={9} /> {user.whiteLabel?.appName || "White Label"}</span>}
@@ -848,6 +876,49 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {editTab === "account" && (
                           <div className="max-w-2xl space-y-5">
                             <div className="p-4 bg-white rounded-xl border border-slate-200"><div className="flex justify-between items-center"><div><p className="text-sm font-bold text-gray-900">Account Status</p><p className="text-xs text-slate-400 mt-0.5">{user.accountStatus === "active" ? "Account is active." : "Needs attention."}</p></div><span className={`px-3 py-1.5 rounded-full text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{user.accountStatus?.toUpperCase()}</span></div></div>
+                            {/* Business details (know your customer) */}
+                            <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
+                              <div className="flex items-center justify-between gap-3">
+                                <div>
+                                  <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5"><Building2 size={14} /> Business details</p>
+                                  <p className="text-xs text-slate-400 mt-0.5">Who this account belongs to. Check documents before marking verified.</p>
+                                </div>
+                                <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                                  <input type="checkbox" checked={!!editKyc.verified} onChange={e => setEditKyc({ ...editKyc, verified: e.target.checked })} className="h-4 w-4 accent-emerald-600" /> Verified
+                                </label>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {[
+                                  ["businessName", "Business / legal name"],
+                                  ["gstin", "GSTIN or ID number"],
+                                  ["contactName", "Contact person"],
+                                  ["contactPhone", "Contact phone"],
+                                  ["contactEmail", "Contact email"],
+                                ].map(([k, label]) => (
+                                  <label key={k} className="block">
+                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{label}</span>
+                                    <input value={editKyc[k] || ""} onChange={e => setEditKyc({ ...editKyc, [k]: e.target.value })} className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" />
+                                  </label>
+                                ))}
+                                <label className="block sm:col-span-2">
+                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Address</span>
+                                  <textarea value={editKyc.address || ""} onChange={e => setEditKyc({ ...editKyc, address: e.target.value })} rows={2} className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" />
+                                </label>
+                                <label className="block sm:col-span-2">
+                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Notes (documents checked, etc.)</span>
+                                  <textarea value={editKyc.notes || ""} onChange={e => setEditKyc({ ...editKyc, notes: e.target.value })} rows={2} className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" />
+                                </label>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <p className="text-[11px] text-slate-400">
+                                  {user.kyc?.verified ? `Verified by ${user.kyc.verifiedBy || "—"} on ${formatDate(user.kyc.verifiedAt)}` : "Not verified yet"}
+                                  {" · "}{user.termsAcceptedAt ? `Terms accepted ${formatDate(user.termsAcceptedAt)}` : "Terms not accepted yet"}
+                                </p>
+                                <button onClick={() => saveUser(user._id, "kyc")} disabled={saving === user._id + "kyc"} className="flex items-center gap-2 px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold disabled:opacity-50">
+                                  {saving === user._id + "kyc" ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save business details
+                                </button>
+                              </div>
+                            </div>
                             {user.accountStatus === "active" && (
                               <div className="p-4 bg-red-50 border border-red-200 rounded-xl space-y-3">
                                 <p className="text-sm font-bold text-red-800 flex items-center gap-2"><Ban size={16} /> Suspend Account</p>
@@ -874,7 +945,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               <div>
                                 <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><Lock size={12} /> Password</label>
                                 <div className="relative">
-                                  <input type={showPassword ? "text" : "password"} value={editPassword} onChange={e => setEditPassword(e.target.value)} placeholder="Leave blank to keep current" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono pr-10" />
+                                  <input type={showPassword ? "text" : "password"} value={editPassword} onChange={e => setEditPassword(e.target.value)} placeholder="New password (min 8). Blank = keep" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono pr-10" />
                                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-slate-400 hover:text-gray-700 transition">
                                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                   </button>
@@ -894,12 +965,23 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             <div>
                               <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><KeyRound size={12} /> Access Token</label>
                               <div className="relative">
-                                <input type={showAccessToken ? "text" : "password"} value={editAccessToken} onChange={e => setEditAccessToken(e.target.value)} placeholder="Leave blank to keep existing" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono pr-10" />
+                                <input type={showAccessToken ? "text" : "password"} value={editAccessToken} onChange={e => setEditAccessToken(e.target.value)} placeholder={user.whatsappAccessToken ? `Current: ${user.whatsappAccessToken} (paste a new one to replace)` : "Paste an access token"} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono pr-10" />
                                 <button type="button" onClick={() => setShowAccessToken(!showAccessToken)} className="absolute right-3 top-3 text-slate-400 hover:text-gray-700 transition">
                                   {showAccessToken ? <EyeOff size={18} /> : <Eye size={18} />}
                                 </button>
                               </div>
                               <p className="text-[10px] text-slate-400 mt-1">Leave blank to keep the existing token unchanged.</p>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                              <div>
+                                <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5"><Lock size={13} /> Two-factor authentication: {user.twoFactorEnabled ? <span className="text-emerald-600">On</span> : <span className="text-slate-400">Off</span>}</p>
+                                <p className="text-xs text-slate-400 mt-0.5">If they lost their phone and recovery codes, reset it so they can log in with just their password and set it up again.</p>
+                              </div>
+                              {user.twoFactorEnabled && (
+                                <button onClick={() => { if (confirm(`Reset two-factor authentication for ${user.name}? They will log in with only their password until they set it up again.`)) saveUser(user._id, "reset2fa"); }} disabled={saving === user._id + "reset2fa"} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50">
+                                  {saving === user._id + "reset2fa" ? "Resetting…" : "Reset 2FA"}
+                                </button>
+                              )}
                             </div>
                             <div className="flex justify-end gap-3 pt-3">
                               <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>

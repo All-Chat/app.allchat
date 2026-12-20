@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable prefer-const */
 import { NextResponse } from "next/server";
+import { publicNumber } from "@/lib/mask";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb"; 
@@ -26,7 +27,7 @@ export async function GET() {
           if (n.whatsappPhoneNumberId && !seenPhoneIds.has(n.whatsappPhoneNumberId)) {
             seenPhoneIds.add(n.whatsappPhoneNumberId);
             const name = prefix ? `${prefix} - ${n.name}` : n.name;
-            allNumbers.push({ ...n, name });
+            allNumbers.push({ ...publicNumber(n), name });
           }
         });
       }

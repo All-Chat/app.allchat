@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { publicNumber } from "@/lib/mask";
+import { termsNeeded } from "@/lib/terms-status";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
@@ -33,7 +35,7 @@ export async function GET() {
         whatsappPhoneNumberId: user.whatsappPhoneNumberId || "",
         whatsappAccessToken: user.whatsappAccessToken ? `${user.whatsappAccessToken.substring(0, 5)}${"*".repeat(15)}${user.whatsappAccessToken.slice(-4)}` : "",
         hasRealToken: !!user.whatsappAccessToken,
-        whatsappNumbers: user.whatsappNumbers || [],
+        whatsappNumbers: (user.whatsappNumbers || []).map((n: any) => publicNumber(n)),
         balance: billingUser.balance || 0,
         totalRecharged: billingUser.totalRecharged || 0,
         pendingRequest: latestRequest ? { status: latestRequest.status, createdAt: latestRequest.createdAt } : null,
@@ -41,6 +43,14 @@ export async function GET() {
         hideIntegrations: user.hideIntegrations || false,
         enabledCountries: user.enabledCountries || [], 
         isReseller: !!(user as any).isReseller,
+        termsPending: await (async () => {
+          const originalId = (session.user as any).originalId;
+          const me: any = originalId && String(originalId) !== String(session.user.id)
+            ? await User.findById(originalId).select("name isReseller termsAccepted resellerTermsAccepted").lean()
+            : user;
+          const n = termsNeeded(me);
+          return n.terms || n.reseller;
+        })(),
         ...effectiveSidebar(user, user.parentTenantId ? billingUser : null),
       },
     });

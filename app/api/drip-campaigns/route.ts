@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { getServerSession } from "next-auth";
@@ -47,6 +49,8 @@ export async function POST(req: Request) {
     if (blocked) return blocked;
 
     const body = await req.json();
+    // The sender must tick the legal confirmations (consent, law, responsibility)
+    if (!consentGiven(body.legalConsent, "bulk")) return consentMissing("bulk");
     const name = String(body.name || "").trim();
     const senderPhoneId = String(body.senderPhoneId || "").trim();
     const includeTags: string[] = Array.isArray(body.includeTags) ? body.includeTags.map(String) : [];
@@ -84,6 +88,7 @@ export async function POST(req: Request) {
     // ---------- Create ----------
     const tenantId = (session.user as any)?.parentTenantId || (session.user as any)?.tenantId || null;
     const campaign: any = await DripCampaign.create({
+      consent: consentRecord(req, "bulk"),
       userId, tenantId, createdBy: userId, name, senderPhoneId, senderName: sender.senderName,
       status: "draft", steps, includeTags, excludeTags,
       uploadedFileName: String(body.uploadedFileName || ""),
@@ -107,6 +112,7 @@ export async function POST(req: Request) {
     await incrementUsage(userId, "dripCampaigns");
 
     return NextResponse.json({ success: true, campaign, enrolled: contacts.length, optedOut });
+    logActivity({ userId: String(userId), type: "campaign_consent", status: "success", message: `Confirmed consent and responsibility for drip campaign ${name}` });
   } catch (error: any) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }

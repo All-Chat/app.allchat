@@ -11,6 +11,8 @@
    ============================================================================ */
 
 import { NextRequest, NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 import { getServerSession } from "next-auth";
 
 import { connectDB } from "@/lib/mongodb";
@@ -181,6 +183,8 @@ export async function POST(request: NextRequest) {
     }
 
     const form = await request.formData();
+    // Template content must be confirmed as lawful and policy-compliant
+    if (!consentGiven(form.get("legalConsent"), "template")) return consentMissing("template");
     let payload: CreatePayload;
     try {
       payload = JSON.parse(String(form.get("payload") || ""));
@@ -563,6 +567,7 @@ export async function POST(request: NextRequest) {
     }
 
     const template = await Template.create({
+      consent: consentRecord(request, "template"),
       userId: ctx.userId,
       tenantId: ctx.tenantId,
       createdBy: ctx.userId,

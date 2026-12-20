@@ -38,6 +38,8 @@ const DripStepSchema = new mongoose.Schema(
 );
 
 const DripCampaignSchema = new mongoose.Schema({
+  /** Legal confirmation the user ticked (who saw what, when, from where) */
+  consent: { type: Object, default: null },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
   tenantId: { type: String, default: null, index: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
@@ -111,6 +113,7 @@ if (
   cachedDripCampaign &&
   (!(cachedDripCampaign.schema.path("status") as any)?.enumValues?.includes("draft") ||
     !cachedDripCampaign.schema.path("sheetSource.autoSync") ||
+    !cachedDripCampaign.schema.path("consent") ||
     !cachedDripCampaign.schema.path("segmentSource.autoAdd"))
 ) {
   mongoose.deleteModel("DripCampaign");

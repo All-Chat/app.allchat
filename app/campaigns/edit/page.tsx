@@ -4,6 +4,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import LegalConfirm from "@/components/legal/LegalConfirm";
+import { consentToken } from "@/lib/consent-text";
 import { useBrand } from "@/components/BrandProvider";
 import { useState, useEffect, useRef, Suspense } from "react";
 import Sidebar from "@/components/Sidebar";
@@ -707,6 +709,7 @@ function EditCampaignContent() {
       const isSchedule = pendingAction;
       const validAdditionalFields = additionalFields.filter(f => f && f !== "skip");
       const commonData = {
+        legalConsent: consentToken("bulk"),
         id: campaignId, name: campaignName,
         templateName: selectedTemplate.name,
         templateCategory: selectedTemplate.category,
@@ -722,6 +725,7 @@ function EditCampaignContent() {
 
       if (mediaInputType === "upload" && mediaFile) {
         const formData = new FormData();
+        formData.append("legalConsent", consentToken("bulk"));
         formData.append("id", campaignId || "");
         formData.append("name", campaignName);
         formData.append("templateName", selectedTemplate.name);
@@ -1124,21 +1128,7 @@ function EditCampaignContent() {
             </div>
 
             <div className="p-5 space-y-3 overflow-y-auto flex-1 overscroll-contain">
-              <label className="flex items-start gap-3 p-3.5 rounded-xl border-2 border-slate-100 hover:border-emerald-200 hover:bg-emerald-50/30 transition-all cursor-pointer group">
-                <div className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all duration-200 ${consentChecked ? 'bg-emerald-500 border-emerald-500' : 'bg-white border-2 border-slate-300 group-hover:border-emerald-400'}`}>
-                  {consentChecked && <CheckCircle2 className="w-4 h-4 text-white" />}
-                </div>
-                <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} className="hidden" />
-                <span className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">I confirm that all imported contacts were collected lawfully, have provided any required consent to receive messages, and that this campaign complies with applicable laws and WhatsApp Business policies.</span>
-              </label>
-
-              <label className="flex items-start gap-3 p-3.5 rounded-xl border-2 border-slate-100 hover:border-emerald-200 hover:bg-emerald-50/30 transition-all cursor-pointer group">
-                <div className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all duration-200 ${responsibilityChecked ? 'bg-emerald-500 border-emerald-500' : 'bg-white border-2 border-slate-300 group-hover:border-emerald-400'}`}>
-                  {responsibilityChecked && <CheckCircle2 className="w-4 h-4 text-white" />}
-                </div>
-                <input type="checkbox" checked={responsibilityChecked} onChange={(e) => setResponsibilityChecked(e.target.checked)} className="hidden" />
-                <span className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">I understand that I am solely responsible for all contacts, messages, campaigns, complaints, legal claims, and any policy violations resulting from my use of {brand.name}, and that violations may result in account suspension or termination.</span>
-              </label>
+              <LegalConfirm kind="bulk" onChange={(ok) => { setConsentChecked(ok); setResponsibilityChecked(ok); }} />
 
               <div className="bg-amber-50/80 border border-amber-200 text-amber-800 p-3 rounded-xl text-[11px] sm:text-xs font-medium flex items-start gap-2.5">
                 <div className="p-1 bg-amber-100 rounded-md shrink-0"><AlertCircle size={14} className="text-amber-600" /></div>

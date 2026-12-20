@@ -13,6 +13,10 @@ import Link from "next/link";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import Sidebar from "@/components/Sidebar";
+import SecurityCard from "@/components/SecurityCard";
+import BusinessDetailsCard from "@/components/BusinessDetailsCard";
+import LegalStatusCard from "@/components/LegalStatusCard";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 
@@ -591,6 +595,9 @@ const handleEmbeddedSignup = () => {
                 { href: "#billing", label: "Billing & Balance", icon: Wallet },
                 { href: "#numbers", label: "WhatsApp Numbers", icon: Phone },
                 { href: "#integrations", label: "Integrations", icon: Plug },
+                { href: "#business", label: "Business details", icon: Building2 },
+                { href: "#security", label: "Security", icon: ShieldCheck },
+                { href: "#legal", label: "Legal", icon: Info },
               ].map((l) => (
                 <a
                   key={l.href}
@@ -965,6 +972,33 @@ const handleEmbeddedSignup = () => {
     </div>
   </div>
 </div>
+
+          {/* BUSINESS DETAILS */}
+          <div id="business" className="mb-6 sm:mb-8 scroll-mt-24">
+            <div className="flex items-center gap-2 mb-4">
+              <div className="w-1.5 h-6 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">Business details</h2>
+            </div>
+            <BusinessDetailsCard />
+          </div>
+
+          {/* SECURITY */}
+          <div id="security" className="mb-6 sm:mb-8 scroll-mt-24">
+            <div className="flex items-center gap-2 mb-4">
+              <div className="w-1.5 h-6 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">Security</h2>
+            </div>
+            <SecurityCard required={isPlatformAdmin(String((session?.user as any)?.originalName || session?.user?.name || ""))} />
+          </div>
+
+          {/* LEGAL */}
+          <div id="legal" className="mb-6 sm:mb-8 scroll-mt-24">
+            <div className="flex items-center gap-2 mb-4">
+              <div className="w-1.5 h-6 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">Legal</h2>
+            </div>
+            <LegalStatusCard />
+          </div>
 
         </div>
       </div>

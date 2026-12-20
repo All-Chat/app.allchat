@@ -5,7 +5,7 @@
  */
 import { NextResponse } from "next/server";
 import { AdminUsersError, createUser, deleteUser, listUsers, updateUser, type Scope } from "@/lib/admin-users";
-import { isAdminRequest } from "@/lib/platform-admin-server";
+import { adminAccess, adminDenied, isAdminRequest } from "@/lib/platform-admin-server";
 
 const ADMIN: Scope = { kind: "admin" };
 const unauthorized = () => NextResponse.json({ success: false, message: "Only the AllChat admin account can do this." }, { status: 403 });
@@ -34,7 +34,8 @@ export async function POST(req: Request) {
 // GET — list all users with billing/limits/usage for the admin UI
 export async function GET() {
   try {
-    if (!(await isAdminRequest())) return unauthorized();
+    const access = await adminAccess();
+    if (access !== "ok") return NextResponse.json(adminDenied(access), { status: 403 });
     const data = await listUsers(ADMIN);
     return NextResponse.json({ success: true, ...data });
   } catch (error) {

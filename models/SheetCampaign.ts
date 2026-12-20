@@ -4,6 +4,9 @@ const SheetCampaignSchema = new mongoose.Schema(
   {
     userId: { type: String, required: true },
     tenantId: { type: String, default: null },
+    /** Legal confirmation the user ticked (who saw what, when, from where) */
+  consent: { type: Object, default: null },
+
     name: { type: String, required: true },
     sheetConfigId: { type: String, required: true },
     templateName: { type: String, required: true },

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 import ScheduledTrigger from "@/models/ScheduledTrigger";
@@ -56,9 +57,13 @@ export async function POST(req: Request) {
           ? null
           : (formData.get("scheduledAt") as string);
       mediaFile = formData.get("file") as File | null;
+      body.legalConsent = formData.get("legalConsent");
     } else {
       body = await req.json();
     }
+
+    // The sender must tick the legal confirmations (consent, law, responsibility)
+    if (!consentGiven(body.legalConsent, "bulk")) return consentMissing("bulk");
 
     const {
       id,
@@ -212,7 +217,7 @@ export async function POST(req: Request) {
     // ─── Update campaign ───
     const updatedCampaign = await Campaign.findOneAndUpdate(
       { _id: id, userId }, 
-      { $set: updateData },
+      { $set: { ...updateData, consent: consentRecord(req, "bulk") } },
       { new: true, runValidators: false }
     );
 

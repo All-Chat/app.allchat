@@ -10,6 +10,7 @@ import Providers from "@/components/Providers";
 import { BrandProvider } from "@/components/BrandProvider";
 import Chatbot from "@/components/Chatbot";
 import ReminderCenter from "@/components/ReminderCenter";
+import TermsGate from "@/components/TermsGate";
 import { RouteProgress, BackToTop, NetworkStatus } from "@/components/AppChrome";
 import { authOptions } from "@/lib/auth";
 import { brandCss } from "@/lib/brand";
@@ -64,6 +65,8 @@ export default async function RootLayout({
             {!(brand.isWhiteLabel && brand.hideChatbot) && <Chatbot />}
 
             <ReminderCenter />
+
+            <TermsGate />
 
             <BackToTop />
 

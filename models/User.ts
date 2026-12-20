@@ -155,6 +155,43 @@ const UserSchema = new mongoose.Schema(
     /** _id of the reseller that created this customer (null for AllChat's own users) */
     resellerId: { type: String, default: null, index: true },
 
+    /* Legal acceptance records (version, when, from where) */
+    termsAccepted: {
+      version: { type: String, default: null },
+      at: { type: Date, default: null },
+      ip: { type: String, default: "" },
+      userAgent: { type: String, default: "" },
+    },
+    resellerTermsAccepted: {
+      version: { type: String, default: null },
+      at: { type: Date, default: null },
+      ip: { type: String, default: "" },
+      userAgent: { type: String, default: "" },
+    },
+
+    /* Business details (know your customer) */
+    kyc: {
+      businessName: { type: String, default: "" },
+      gstin: { type: String, default: "" },
+      contactName: { type: String, default: "" },
+      contactPhone: { type: String, default: "" },
+      contactEmail: { type: String, default: "" },
+      address: { type: String, default: "" },
+      verified: { type: Boolean, default: false },
+      verifiedAt: { type: Date, default: null },
+      verifiedBy: { type: String, default: "" },
+      notes: { type: String, default: "" },
+    },
+
+    /* Two-factor authentication (TOTP). Secrets are encrypted; recovery codes are hashed. */
+    twoFactor: {
+      enabled: { type: Boolean, default: false },
+      secret: { type: String, default: null },
+      pendingSecret: { type: String, default: null },
+      recoveryCodes: { type: [String], default: [] },
+      enabledAt: { type: Date, default: null },
+    },
+
     /* WhatsApp details */
     wabaId: { type: String, default: null },
     whatsappPhoneNumberId: { type: String, default: null },

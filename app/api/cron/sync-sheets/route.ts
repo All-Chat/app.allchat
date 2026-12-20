@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { cronAuthorized } from "@/lib/cron-auth";
 import { connectDB } from "@/lib/mongodb";
 import SheetSyncConfig from "@/models/SheetSyncConfig";
 
@@ -13,9 +14,8 @@ const getMs = (value: number, unit: string) => {
 
 export async function GET(req: Request) {
   try {
-    // ✅ SECURE THIS ROUTE in production with a secret token (e.g., ?secret=YOUR_SECRET)
-    // const secret = new URL(req.url).searchParams.get("secret");
-    // if (secret !== process.env.CRON_SECRET) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    // Scheduled jobs only (the sheet worker already runs syncs on its own)
+    if (!cronAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     await connectDB();
     

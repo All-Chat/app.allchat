@@ -68,6 +68,7 @@ export default function ResellerReportsPage() {
   const [resellers, setResellers] = useState<Reseller[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [denied, setDenied] = useState(false);
+  const [denyCode, setDenyCode] = useState("");
   const [listQ, setListQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -89,7 +90,12 @@ export default function ResellerReportsPage() {
     setLoadingList(true);
     try {
       const res = await fetch("/api/admin/reseller-reports", { cache: "no-store" });
-      if (res.status === 403 || res.status === 401) { setDenied(true); return; }
+      if (res.status === 403 || res.status === 401) {
+        const d = await res.json().catch(() => ({}));
+        setDenyCode(d?.code || "");
+        setDenied(true);
+        return;
+      }
       const d = await res.json();
       if (d.success) {
         setResellers(d.resellers || []);
@@ -206,8 +212,14 @@ export default function ResellerReportsPage() {
         <main className="md:ml-64 p-6 lg:p-10">
           <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
             <Shield className="mx-auto mb-3 text-slate-300" size={32} />
-            <p className="font-semibold text-slate-900">Reseller Reports are only for the AllChat admin account.</p>
-            <Link href="/dashboard" className="mt-4 inline-block text-sm font-semibold text-emerald-600 hover:underline">Back to dashboard</Link>
+            <p className="font-semibold text-slate-900">
+              {denyCode === "2fa" ? "Turn on two-factor authentication first" : denyCode === "relogin" ? "Please log in again" : "Reseller Reports are only for the AllChat admin account."}
+            </p>
+            {denyCode === "2fa" && <p className="mt-1 text-sm text-slate-500">Set it up in Settings → Security, then come back.</p>}
+            {denyCode === "relogin" && <p className="mt-1 text-sm text-slate-500">Admin logins last 12 hours. Log out and log in again.</p>}
+            <Link href={denyCode === "2fa" ? "/settings#security" : "/dashboard"} className="mt-4 inline-block text-sm font-semibold text-emerald-600 hover:underline">
+              {denyCode === "2fa" ? "Go to Settings → Security" : "Back to dashboard"}
+            </Link>
           </div>
         </main>
       </div>

@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 import { connectDB } from "@/lib/mongodb";
 import SheetSyncConfig from "@/models/SheetSyncConfig";
 import User from "@/models/User";
@@ -74,7 +76,8 @@ export async function POST(req: Request) {
       if (parent) payer = parent;
     }
 
-    const { configId, templateName, languageCode, category, variableMappings, mediaUrl } = await req.json();
+    const { configId, templateName, languageCode, category, variableMappings, mediaUrl, legalConsent } = await req.json();
+    if (!consentGiven(legalConsent, "bulk")) return consentMissing("bulk");
 
     const config = await SheetSyncConfig.findOne({ _id: configId, userId: session.user.id });
     if (!config) return NextResponse.json({ error: "Sync config not found" }, { status: 404 });

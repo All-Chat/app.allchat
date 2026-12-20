@@ -2,6 +2,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import LegalConfirm from "@/components/legal/LegalConfirm";
+import { consentToken } from "@/lib/consent-text";
 /* ============================================================================
    CREATE DRIP CAMPAIGN
    Audience (include/exclude tags + typed numbers + uploaded sheet) → steps
@@ -134,6 +136,7 @@ function VariableInput({ index, value, columns, onChange, className }: {
 }
 
 function CreateDripCampaignInner() {
+  const [legalOk, setLegalOk] = useState(false);
   const { status } = useSession();
   const search = useSearchParams();
   const fromId = search.get("from");
@@ -509,6 +512,7 @@ function CreateDripCampaignInner() {
 
   // ---------- Submit ----------
   const submit = async () => {
+    if (!legalOk) return toast.error("Tick the three legal confirmations first");
     if (!name.trim()) return toast.error("Give the campaign a name");
     if (nameTaken) return toast.error("A drip campaign with this name already exists");
     if (!senderPhoneId) return toast.error("Choose the WhatsApp number to send from");
@@ -544,6 +548,7 @@ function CreateDripCampaignInner() {
     setSaving(true);
     try {
       const payload: any = {
+        legalConsent: consentToken("bulk"),
         name: name.trim(), senderPhoneId, steps: payloadSteps, includeTags, excludeTags,
         contacts: audience.list, fieldNames: usedColumns, uploadedFileName: usingSheet ? "" : fileName,
         sheetSource: usingSheet
@@ -1055,6 +1060,9 @@ function CreateDripCampaignInner() {
             </button>
           </section>
 
+          {/* Legal confirmations */}
+          <LegalConfirm kind="bulk" onChange={setLegalOk} className="mb-4" />
+
           {/* Submit */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-10">
             <p className="text-xs text-slate-500 flex items-center gap-1.5">
@@ -1063,7 +1071,7 @@ function CreateDripCampaignInner() {
                 ? editing.status === "draft" ? "Still a draft after saving — start it from the Drip Campaign List." : "Nothing is sent until you press Resume on the Drip Campaign List."
                 : "Nothing is sent yet: the campaign is saved as a draft. Start it (now or at a set time) from the Drip Campaign List."}
             </p>
-            <button onClick={submit} disabled={saving}
+            <button onClick={submit} disabled={saving || !legalOk}
               className="px-6 py-3 rounded-xl bg-emerald-500 text-white font-semibold hover:bg-emerald-600 flex items-center justify-center gap-2 disabled:opacity-60">
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
               {editing ? "Save changes" : "Save as draft"}

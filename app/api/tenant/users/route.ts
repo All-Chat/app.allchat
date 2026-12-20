@@ -13,6 +13,7 @@ import User from "@/models/User";
 import { LIMIT_RESOURCES, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
 import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
+import { hashPassword, passwordProblem } from "@/lib/passwords";
 
 type Limit = { max: number; period: string };
 
@@ -71,7 +72,7 @@ export async function GET() {
     const { tenant, tenantKey } = ctx;
 
     const subUsers: any[] = await User.find({ parentTenantId: tenantKey })
-      .select("name password accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt")
+      .select("name accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -80,7 +81,6 @@ export async function GET() {
       users: subUsers.map((s) => ({
         _id: String(s._id),
         name: s.name,
-        password: s.password,
         accountStatus: s.accountStatus || "active",
         suspendedReason: s.suspendedReason || null,
         limits: { ...defaultLimits(), ...(s.limits || {}) },
@@ -122,7 +122,8 @@ export async function POST(req: Request) {
     const name = String(body?.name || "").trim();
     const password = String(body?.password || "");
     if (!name || !password) return NextResponse.json({ error: "Username and password are required" }, { status: 400 });
-    if (password.length < 6) return NextResponse.json({ error: "Password must be at least 6 characters" }, { status: 400 });
+    const weak = passwordProblem(password);
+    if (weak) return NextResponse.json({ error: weak }, { status: 400 });
     if (await User.exists({ name })) return NextResponse.json({ error: "That username is already taken" }, { status: 400 });
 
     const count = await User.countDocuments({ parentTenantId: tenantKey });
@@ -136,7 +137,7 @@ export async function POST(req: Request) {
 
     const created = await User.create({
       name,
-      password,
+      password: await hashPassword(password),
       parentTenantId: tenantKey,
       isTenant: false,
       accountStatus: "active",
@@ -225,8 +226,9 @@ export async function PUT(req: Request) {
         subUser.name = name;
       }
       if (password) {
-        if (password.length < 6) return NextResponse.json({ error: "Password must be at least 6 characters" }, { status: 400 });
-        subUser.password = password;
+        const weak = passwordProblem(password);
+        if (weak) return NextResponse.json({ error: weak }, { status: 400 });
+        subUser.password = await hashPassword(password);
       }
     } else {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 });

@@ -2,6 +2,8 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/set-state-in-effect */
 'use client'
 
+import LegalConfirm from '@/components/legal/LegalConfirm'
+import { consentToken } from '@/lib/consent-text'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -166,6 +168,7 @@ export default function CommerceTemplatesPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [catalogues, setCatalogues] = useState<Catalogue[]>([])
   const [loading, setLoading] = useState(true)
+  const [legalOk, setLegalOk] = useState(false)
 
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -469,6 +472,7 @@ export default function CommerceTemplatesPage() {
       payload.sections = sections.map((s) => ({ title: s.title, productIds: s.productIds }))
     }
 
+    form.append('legalConsent', consentToken('template'))
     form.append('payload', JSON.stringify(payload))
 
     setSubmitting(true)
@@ -961,6 +965,7 @@ export default function CommerceTemplatesPage() {
                   </section>
                 )}
 
+                <LegalConfirm kind="template" onChange={setLegalOk} />
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-xs text-gray-500">
                     Commerce templates are submitted in the <b>Marketing</b> category. Meta usually reviews them within
@@ -968,7 +973,7 @@ export default function CommerceTemplatesPage() {
                   </p>
                   <button
                     onClick={submit}
-                    disabled={submitting}
+                    disabled={submitting || !legalOk}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                   >
                     {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

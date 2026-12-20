@@ -19,6 +19,8 @@ const TemplateSchema = new mongoose.Schema({
   // Holds the product, card and section setup used to fill parameters at send time.
   commerce: { type: Object, default: null },
   error: { type: Object },
+  /** Legal confirmation the user ticked (who saw what, when, from where) */
+  consent: { type: Object, default: null },
 }, { timestamps: true });
 
 // A dev server (or long-running worker) can hold a model compiled from an older

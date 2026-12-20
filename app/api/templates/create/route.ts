@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import Template from "@/models/Template";
@@ -208,6 +210,8 @@ async function handlePOST(req: Request) {
 
     // 4. PARSE FORM DATA (read first: an in-place edit doesn't count against the limit)
     const formData = await req.formData();
+    // Template content must be confirmed as lawful and policy-compliant
+    if (!consentGiven(formData.get("legalConsent"), "template")) return consentMissing("template");
 
     const name = String(formData.get("name") || "").trim();
     const category = String(formData.get("category") || "MARKETING").toUpperCase();
@@ -715,6 +719,7 @@ async function handlePOST(req: Request) {
       null;
 
     const template = await Template.create({
+      consent: consentRecord(req, "template"),
       userId,
       tenantId,
       createdBy: userId,

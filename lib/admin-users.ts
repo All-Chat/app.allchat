@@ -18,6 +18,8 @@ import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "
 import { getPriceForCategory } from "@/lib/billing";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
+import { maskToken } from "@/lib/mask";
+import { hashPassword, passwordProblem } from "@/lib/passwords";
 
 const actorOf = (scope: Scope) => (scope.kind === "reseller" ? scope.reseller.name : "AllChat admin");
 
@@ -43,6 +45,8 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "msgBilling": return `Message billing ${body.outgoingMessageBillingEnabled ? `on at ₹${body.pricePerOutgoingMessage}` : "off"}, ${body.freeOutgoingMessages || 0} free`;
     case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
     case "disconnectGoogle": return "Google account disconnected";
+    case "reset2fa": return "Two-factor authentication reset";
+    case "kyc": return body?.kyc?.verified ? "Business details saved and marked verified" : "Business details saved";
     case "resetUsage": case "resetAllUsage": return "Usage counters reset";
     default: return `Updated (${action || "settings"})`;
   }
@@ -160,7 +164,7 @@ export async function listUsers(scope: Scope) {
   // Auto-expire any active user whose plan has elapsed
   await User.updateMany({ accountStatus: "active", planExpiry: { $ne: null, $lt: new Date() } }, { accountStatus: "expired" });
 
-  const users: any[] = await User.find(await scopeFilter(scope)).select("+password +whatsappAccessToken").sort({ createdAt: -1 }).lean();
+  const users: any[] = await User.find(await scopeFilter(scope)).select("-password").sort({ createdAt: -1 }).lean();
 
   // Tenant wallets (sub-users share their tenant's wallet)
   const tenantBalances: Record<string, { balance: number; totalRecharged: number }> = {};
@@ -207,8 +211,8 @@ export async function listUsers(scope: Scope) {
       name: u.name,
       wabaId: u.wabaId || "",
       whatsappPhoneNumberId: u.whatsappPhoneNumberId || "",
-      password: u.password || "",
-      whatsappAccessToken: u.whatsappAccessToken || "",
+      // Never send the real token to the browser
+      whatsappAccessToken: maskToken(u.whatsappAccessToken),
       hasRealToken: !!u.whatsappAccessToken,
       balance: sharedWallet ? sharedWallet.balance : u.balance || 0,
       totalRecharged: sharedWallet ? sharedWallet.totalRecharged : u.totalRecharged || 0,
@@ -236,6 +240,21 @@ export async function listUsers(scope: Scope) {
       subUsersList,
       whiteLabel: u.whiteLabel?.enabled ? { enabled: true, appName: u.whiteLabel.appName || "", brandUrl: u.whiteLabel.brandUrl || "" } : null,
       isReseller: !!u.isReseller,
+      twoFactorEnabled: !!u.twoFactor?.enabled,
+      kyc: {
+        businessName: u.kyc?.businessName || "",
+        gstin: u.kyc?.gstin || "",
+        contactName: u.kyc?.contactName || "",
+        contactPhone: u.kyc?.contactPhone || "",
+        contactEmail: u.kyc?.contactEmail || "",
+        address: u.kyc?.address || "",
+        verified: !!u.kyc?.verified,
+        verifiedAt: u.kyc?.verifiedAt || null,
+        verifiedBy: u.kyc?.verifiedBy || "",
+        notes: u.kyc?.notes || "",
+      },
+      termsAcceptedAt: u.termsAccepted?.at || null,
+      termsVersion: u.termsAccepted?.version || null,
       maxResellerCustomers: u.maxResellerCustomers || 0,
       resellerCustomers: customerCounts[u._id.toString()] || 0,
       resellerId: u.resellerId || null,
@@ -268,8 +287,12 @@ export async function createUser(scope: Scope, body: any) {
   if (!name || !password) fail("Username and password are required");
   if (await User.findOne({ name })) fail("Username already exists");
 
+  const weak = passwordProblem(password);
+  if (weak) fail(weak);
+  const hashed = await hashPassword(password);
+
   if (scope.kind === "admin") {
-    const newUser = await User.create({ name, password });
+    const newUser = await User.create({ name, password: hashed });
     logActivity({ userId: newUser._id.toString(), type: "user_created", status: "success", actorName: actorOf(scope), message: `Account ${name} created by AllChat admin` });
     return { _id: newUser._id.toString(), name: newUser.name };
   }
@@ -277,13 +300,12 @@ export async function createUser(scope: Scope, body: any) {
   const r = scope.reseller;
   const count = await User.countDocuments({ resellerId: String(r._id) });
   if (count >= (r.maxResellerCustomers || 0)) fail(`You can create up to ${r.maxResellerCustomers || 0} customers. Ask AllChat for more.`);
-  if (password.length < 6) fail("Password must be at least 6 characters");
 
   const a = resellerAllowances(r);
   // A new customer starts with the reseller's own prices and allowances
   const newUser = await User.create({
     name,
-    password,
+    password: hashed,
     resellerId: String(r._id),
     priceMarketing: a.priceMarketing,
     priceUtility: a.priceUtility,
@@ -431,6 +453,31 @@ export async function updateUser(scope: Scope, body: any) {
     }
   }
 
+  // -------------------- Business details (know your customer) --------------------
+  if (action === "kyc") {
+    const k = body.kyc || {};
+    const str = (v: any, max = 200) => String(v ?? "").trim().slice(0, max);
+    const wasVerified = !!user.kyc?.verified;
+    const verified = !!k.verified;
+    user.set("kyc", {
+      businessName: str(k.businessName),
+      gstin: str(k.gstin, 30).toUpperCase(),
+      contactName: str(k.contactName),
+      contactPhone: str(k.contactPhone, 30),
+      contactEmail: str(k.contactEmail, 120),
+      address: str(k.address, 400),
+      notes: str(k.notes, 1000),
+      verified,
+      verifiedAt: verified ? (wasVerified ? user.kyc?.verifiedAt || new Date() : new Date()) : null,
+      verifiedBy: verified ? (wasVerified ? user.kyc?.verifiedBy || actorOf(scope) : actorOf(scope)) : "",
+    });
+  }
+
+  // -------------------- Reset two-factor authentication (lost phone) --------------------
+  if (action === "reset2fa") {
+    user.set("twoFactor", { enabled: false, secret: null, pendingSecret: null, recoveryCodes: [], enabledAt: null });
+  }
+
   // -------------------- Google disconnect --------------------
   if (action === "disconnectGoogle" || body.disconnectGoogle === true) {
     user.googleSheetId = undefined;
@@ -524,7 +571,11 @@ export async function updateUser(scope: Scope, body: any) {
     if (await User.exists({ name: body.name, _id: { $ne: user._id } })) fail("That username is already taken");
     user.name = body.name;
   }
-  if (body.password !== undefined && body.password !== null && body.password !== "") user.password = body.password;
+  if (body.password !== undefined && body.password !== null && body.password !== "") {
+    const weak = passwordProblem(String(body.password));
+    if (weak) fail(weak);
+    user.password = await hashPassword(String(body.password));
+  }
   if (body.whatsappAccessToken !== undefined && body.whatsappAccessToken !== null && body.whatsappAccessToken !== "") user.whatsappAccessToken = body.whatsappAccessToken;
   if (body.whatsappPhoneNumberId !== undefined) user.whatsappPhoneNumberId = body.whatsappPhoneNumberId?.trim() || null;
   if (body.wabaId !== undefined) user.wabaId = body.wabaId?.trim() || null;
@@ -628,7 +679,12 @@ export async function updateUser(scope: Scope, body: any) {
     message: `${describeChange(action, body, rechargeAppliedAmount)} (by ${actorOf(scope)})`,
   });
 
-  return { user: user.toObject(), resellerBalance: reseller ? reseller.balance || 0 : undefined };
+  const safe: any = user.toObject();
+  delete safe.password;
+  delete safe.twoFactor;
+  delete safe.googleTokens;
+  if (safe.whatsappAccessToken) safe.whatsappAccessToken = maskToken(safe.whatsappAccessToken);
+  return { user: safe, resellerBalance: reseller ? reseller.balance || 0 : undefined };
 }
 
 // ---------------------------------------------------------------------------

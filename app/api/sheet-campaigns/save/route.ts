@@ -1,6 +1,8 @@
  
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
+import { logActivity } from "@/lib/activity";
 import { connectDB } from "@/lib/mongodb";
 import SheetCampaign from "@/models/SheetCampaign";
 import SheetSyncConfig from "@/models/SheetSyncConfig";
@@ -27,7 +29,9 @@ export async function POST(req: Request) {
     if (blocked) return blocked;
 
     const formData = await req.formData();
-    
+    // The sender must tick the legal confirmations (consent, law, responsibility)
+    if (!consentGiven(formData.get("legalConsent"), "bulk")) return consentMissing("bulk");
+
     const name = cleanStr(formData.get("name"));
     const sheetConfigId = cleanStr(formData.get("sheetConfigId"));
     const templateName = cleanStr(formData.get("templateName"));
@@ -104,6 +108,7 @@ export async function POST(req: Request) {
     }
 
     const newCampaign = await SheetCampaign.create({
+      consent: consentRecord(req, "bulk"),
       userId: session.user.id,
       tenantId: (session.user as any)?.parentTenantId || (session.user as any)?.tenantId || null,
       name,
@@ -121,6 +126,7 @@ export async function POST(req: Request) {
 
     await incrementUsage(session.user.id, "sheetCampaigns");
 
+    logActivity({ userId: String(session.user.id), type: "campaign_consent", status: "success", message: `Confirmed consent and responsibility for sheet campaign ${name}` });
     return NextResponse.json({ success: true, campaign: newCampaign });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

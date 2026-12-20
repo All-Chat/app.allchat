@@ -7,6 +7,9 @@ import { resolveSwitchTarget, sessionFieldsFor } from "@/lib/account-switch";
 import { findBrandOwnerByHost, hostFromHeaders, userBelongsToOwner } from "@/lib/whitelabel";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { logActivity } from "@/lib/activity";
+import { hashPassword, verifyPassword } from "@/lib/passwords";
+import { clearFailures, clientIp, lockedSeconds, recordFailure } from "@/lib/login-throttle";
+import { decryptSecret, hashRecovery, verifyTotp } from "@/lib/totp";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -15,6 +18,7 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         name: { label: "Username", type: "text" },
         password: { label: "Password", type: "password" },
+        otp: { label: "Two-factor code", type: "text" },
       },
       async authorize(credentials, req) {
         if (!credentials?.name || !credentials?.password) {
@@ -22,16 +26,33 @@ export const authOptions: NextAuthOptions = {
         }
 
         await connectDB();
+        const ip = clientIp(req?.headers);
+        // Too many wrong passwords recently for this username or IP
+        // During a lock even the correct password is refused
+        const wait = await lockedSeconds(credentials.name, ip);
+        if (wait) throw new Error(`TOO_MANY_ATTEMPTS:${wait}`);
+        /** Wrong details: say how many tries are left, or lock when none are */
+        const wrong = async (code: string): Promise<never> => {
+          const { left, lockSeconds } = await recordFailure(credentials.name, ip);
+          throw new Error(lockSeconds > 0 ? `TOO_MANY_ATTEMPTS:${lockSeconds}` : `${code}:${left}`);
+        };
+
         const user = await User.findOne({ name: credentials.name });
-        if (!user) throw new Error("CredentialsSignin");
+        if (!user) await wrong("WRONG_CREDENTIALS");
 
         const host = hostFromHeaders(req?.headers as any);
         const loginFailed = (reason: string) =>
           logActivity({ userId: String(user._id), type: "login", status: "failed", message: `Login failed: ${reason}`, meta: { host } });
 
-        if (user.password !== credentials.password) {
+        const check = await verifyPassword(user.password, credentials.password);
+        if (!check.ok) {
           loginFailed("wrong password");
-          throw new Error("CredentialsSignin");
+          await wrong("WRONG_CREDENTIALS");
+        }
+        await clearFailures(credentials.name);
+        // Old plain-text password: store it as a hash from now on
+        if (check.needsUpgrade) {
+          await User.updateOne({ _id: user._id }, { $set: { password: await hashPassword(credentials.password) } }).catch(() => {});
         }
 
         if ((user as any).accountStatus === "suspended") {
@@ -53,7 +74,28 @@ export const authOptions: NextAuthOptions = {
           loginFailed(`not allowed on ${host}`);
           throw new Error("WRONG_DOMAIN");
         }
-        logActivity({ userId: String(user._id), type: "login", status: "success", message: `Logged in${host ? ` on ${host}` : ""}`, meta: { host } });
+        // Two-factor authentication: ask for the code after a correct password
+        if ((user as any).twoFactor?.enabled && (user as any).twoFactor?.secret) {
+          const otp = String((credentials as any).otp || "").trim();
+          if (!otp) throw new Error("OTP_REQUIRED");
+          let otpOk = verifyTotp(decryptSecret((user as any).twoFactor.secret), otp);
+          if (!otpOk) {
+            // A one-time recovery code also works (and is used up)
+            const h = hashRecovery(otp);
+            const codes: string[] = (user as any).twoFactor.recoveryCodes || [];
+            if (codes.includes(h)) {
+              otpOk = true;
+              await User.updateOne({ _id: user._id }, { $pull: { "twoFactor.recoveryCodes": h } });
+              logActivity({ userId: String(user._id), type: "security", status: "info", message: "Used a 2FA recovery code to log in" });
+            }
+          }
+          if (!otpOk) {
+            loginFailed("wrong two-factor code");
+            await wrong("OTP_INVALID");
+          }
+        }
+
+        logActivity({ userId: String(user._id), type: "login", status: "success", message: `Logged in${host ? ` on ${host}` : ""}`, meta: { host, ip } });
 
         let parentTenantName = null;
         if (user.parentTenantId) {
@@ -71,13 +113,6 @@ export const authOptions: NextAuthOptions = {
         } as any;
       },
     }),
-    {
-      id: "admin-impersonate",
-      name: "Admin Impersonate",
-      type: "credentials",
-      credentials: {},
-      async authorize() { return null; },
-    },
   ],
   callbacks: {
     // next-auth's client parses this with new URL(), so it must always be a full URL.
@@ -101,6 +136,8 @@ export const authOptions: NextAuthOptions = {
         t.parentTenantName = (user as any).parentTenantName;
         // The account that really logged in; only this server code sets it.
         t.originalId = user.id;
+        // When this login happened (the AllChat admin panel needs a recent login)
+        t.loginAt = Date.now();
         t.originalName = user.name;
       }
       // Sessions from before dashboard switching existed
@@ -134,6 +171,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).parentTenantName = (token as any).parentTenantName;
         (session.user as any).originalId = (token as any).originalId || token.id;
         (session.user as any).originalName = (token as any).originalName || token.name;
+        (session.user as any).loginAt = (token as any).loginAt || null;
       }
       return session;
     },
