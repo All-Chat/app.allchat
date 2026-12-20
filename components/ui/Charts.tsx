@@ -518,21 +518,20 @@ export function StatCard({
   };
   const t = tones[tone];
   return (
-    <div className="ac-card ac-card-hover p-5 relative overflow-hidden group">
-      <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full opacity-[0.07] transition-transform duration-500 group-hover:scale-150" style={{ background: t.hex }} />
-      <div className="flex items-start justify-between">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-            <CountUp value={value} format={format} />
-          </p>
-        </div>
+    <div className="ac-card ac-card-hover p-4 sm:p-5 relative overflow-hidden group">
+      <div className="absolute -right-6 -top-6 h-16 w-16 sm:h-20 sm:w-20 rounded-full opacity-[0.07] transition-transform duration-500 group-hover:scale-150" style={{ background: t.hex }} />
+      {/* Label and a small icon on one row; the number gets the full width below */}
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</p>
         {Icon && (
-          <div className={`h-11 w-11 shrink-0 rounded-xl ${t.bg} ${t.fg} flex items-center justify-center transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110`}>
-            <Icon className="h-5 w-5" />
+          <div className={`h-7 w-7 sm:h-8 sm:w-8 shrink-0 rounded-lg ${t.bg} ${t.fg} flex items-center justify-center transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110`}>
+            <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </div>
         )}
       </div>
+      <p className="mt-1.5 sm:mt-2 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums break-all leading-tight">
+        <CountUp value={value} format={format} />
+      </p>
       {(hint || trend !== undefined) && (
         <div className="mt-2 flex items-center gap-2 text-xs">
           {trend !== undefined && (
