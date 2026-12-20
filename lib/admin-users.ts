@@ -17,6 +17,36 @@ import User from "@/models/User";
 import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
 import { getPriceForCategory } from "@/lib/billing";
 import { effectiveSidebar } from "@/lib/sidebar-access";
+import { logActivity } from "@/lib/activity";
+
+const actorOf = (scope: Scope) => (scope.kind === "reseller" ? scope.reseller.name : "AllChat admin");
+
+/** Plain-language summary of a panel change, for Reseller Reports. */
+function describeChange(action: string, body: any, recharge: number): string {
+  switch (action) {
+    case "billing": {
+      const parts: string[] = [];
+      if (recharge > 0) parts.push(`recharged ₹${recharge.toFixed(2)}`);
+      if (Array.isArray(body.enabledCountries)) parts.push(`set prices for ${body.enabledCountries.length} countr${body.enabledCountries.length === 1 ? "y" : "ies"}`);
+      return parts.length ? `Billing: ${parts.join(", ")}` : "Billing settings saved";
+    }
+    case "plan": return `Plan set to ${body.planDuration}`;
+    case "clearPlan": return "Plan expiry cleared";
+    case "suspend": return `Account suspended${body.suspendReason ? `: ${body.suspendReason}` : ""}`;
+    case "reactivate": return "Account reactivated";
+    case "credentials": return "Login or WhatsApp credentials changed";
+    case "limits": return "Usage limits changed";
+    case "tenancy": return body.isTenant ? `Made a main account (max ${body.maxSubUsers} sub-users)` : "Tenancy turned off";
+    case "sidebar": return "Sidebar access changed";
+    case "reports": return "Report buttons changed";
+    case "integrations": return body.hideIntegrations ? "Integrations hidden" : "Integrations shown";
+    case "msgBilling": return `Message billing ${body.outgoingMessageBillingEnabled ? `on at ₹${body.pricePerOutgoingMessage}` : "off"}, ${body.freeOutgoingMessages || 0} free`;
+    case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
+    case "disconnectGoogle": return "Google account disconnected";
+    case "resetUsage": case "resetAllUsage": return "Usage counters reset";
+    default: return `Updated (${action || "settings"})`;
+  }
+}
 
 export type Scope = { kind: "admin" } | { kind: "reseller"; reseller: any };
 
@@ -240,6 +270,7 @@ export async function createUser(scope: Scope, body: any) {
 
   if (scope.kind === "admin") {
     const newUser = await User.create({ name, password });
+    logActivity({ userId: newUser._id.toString(), type: "user_created", status: "success", actorName: actorOf(scope), message: `Account ${name} created by AllChat admin` });
     return { _id: newUser._id.toString(), name: newUser.name };
   }
 
@@ -269,6 +300,7 @@ export async function createUser(scope: Scope, body: any) {
     hiddenSidebarLinks: a.sidebar.hidden,
     removedSidebarLinks: a.sidebar.removed,
   });
+  logActivity({ userId: newUser._id.toString(), type: "user_created", status: "success", actorName: r.name, message: `Customer ${name} created by ${r.name}` });
   return { _id: newUser._id.toString(), name: newUser.name };
 }
 
@@ -588,6 +620,14 @@ export async function updateUser(scope: Scope, body: any) {
     }).catch((e: any) => console.error("Failed to log recharge transaction:", e));
   }
 
+  logActivity({
+    userId: String(user._id),
+    type: action === "billing" && rechargeAppliedAmount > 0 ? "recharge" : "account_changed",
+    status: "success",
+    actorName: actorOf(scope),
+    message: `${describeChange(action, body, rechargeAppliedAmount)} (by ${actorOf(scope)})`,
+  });
+
   return { user: user.toObject(), resellerBalance: reseller ? reseller.balance || 0 : undefined };
 }
 
@@ -596,7 +636,9 @@ export async function updateUser(scope: Scope, body: any) {
 // ---------------------------------------------------------------------------
 export async function deleteUser(scope: Scope, userId: string) {
   await connectDB();
-  await loadInScope(scope, userId, "_id");
+  const target: any = await loadInScope(scope, userId, "_id name");
+  // Logged before deleting, so the event is still linked to the right reseller
+  await logActivity({ userId, type: "user_deleted", status: "info", actorName: actorOf(scope), message: `Account ${target.name} deleted by ${actorOf(scope)}` });
   await User.findByIdAndDelete(userId);
 }
 

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import Template from "@/models/Template";
 import { decrementUsage } from "@/lib/limits";
 import { META_GRAPH, findOwnTemplate, getMetaTemplateContext, metaErrorMessage } from "@/lib/meta-templates";
+import { withActivity } from "@/lib/activity-route";
 
 export const runtime = "nodejs";
 
@@ -10,7 +11,7 @@ export const runtime = "nodejs";
  * Delete one template (one language version) from Meta, then from our database.
  * Query: ?id=<Meta template id>&name=<template name>
  */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     const auth = await getMetaTemplateContext();
     if (!auth.ok) return NextResponse.json({ success: false, message: auth.message }, { status: auth.status });
@@ -50,3 +51,5 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ success: false, message: err?.message || "Internal server error" }, { status: 500 });
   }
 }
+
+export const DELETE = withActivity("template_deleted", (ok, data, req) => { const n = new URL(req.url).searchParams.get("name") || "a template"; return ok ? `Deleted template ${n}` : `Couldn't delete template ${n}: ${data?.message || data?.error || "error"}`; }, handleDELETE);
