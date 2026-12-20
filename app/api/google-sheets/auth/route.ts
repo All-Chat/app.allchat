@@ -14,10 +14,12 @@ export async function GET() {
     `${process.env.NEXTAUTH_URL}/api/google-sheets/callback`
   );
 
-  const scopes = [
-    "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/drive.file"
-  ];
+  // Only "drive.file": access to the sheets this app creates (report sheets) and nothing else.
+  // It's a non-sensitive scope, so Google doesn't show the "hasn't verified this app" warning.
+  // Every Google feature here works on app-created sheets; contact imports from a sheet link
+  // don't use the user's Google login. Don't add "spreadsheets" back: it's sensitive and needs
+  // Google's app verification.
+  const scopes = ["https://www.googleapis.com/auth/drive.file"];
 
   const url = oauth2Client.generateAuthUrl({
     access_type: "offline",
