@@ -288,8 +288,11 @@ export function checkPriceFloors(body: any, r: any) {
     if (round2(body[key]) < round2(floor)) fail(`${label} price can't be lower than your price of ₹${round2(floor).toFixed(2)}.`);
   }
 
-  if (body.maxEnabledCountries !== undefined && Number(body.maxEnabledCountries) > a.maxEnabledCountries) {
-    fail(`You can allow at most ${a.maxEnabledCountries} countries.`);
+  // 0 means "unlimited countries": only allowed when the reseller itself is unlimited
+  const ownMax = Number(a.maxEnabledCountries) || 0;
+  const custMax = Number(body.maxEnabledCountries) || 0;
+  if (body.maxEnabledCountries !== undefined && ownMax > 0 && (custMax === 0 || custMax > ownMax)) {
+    fail(`Max allowed countries must be between 1 and ${ownMax}.`);
   }
   if (Array.isArray(body.enabledCountries)) {
     const mine: any[] = a.enabledCountries;

@@ -421,6 +421,72 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     } catch { toast.error("Error updating user"); } finally { setSaving(null); }
   };
 
+  // ---------- Reseller guard rails (the server enforces the same rules) ----------
+  const r2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
+  const ownCountries: any[] = isReseller && resellerInfo ? resellerInfo.enabledCountries || [] : [];
+  const ownCountry = (code: string) => ownCountries.find((m: any) => String(m.code || "").replace(/\D/g, "") === String(code || "").replace(/\D/g, ""));
+  /** Lowest prices allowed for a country code in reseller mode */
+  const countryFloor = (code: string) => {
+    const own = ownCountry(code);
+    return {
+      priceMarketing: own ? Number(own.priceMarketing) || 0 : resellerInfo?.priceMarketing || 0,
+      priceUtility: own ? Number(own.priceUtility) || 0 : resellerInfo?.priceUtility || 0,
+      priceAuthentication: own ? Number(own.priceAuthentication) || 0 : resellerInfo?.priceAuthentication || 0,
+    };
+  };
+  const countryCodeAllowed = (code: string) => !code || ownCountries.length === 0 || !!ownCountry(code);
+
+  const billingErrors: string[] = [];
+  if (isReseller && resellerInfo) {
+    if (r2(editPriceMarketing) < r2(resellerInfo.priceMarketing)) billingErrors.push(`Marketing price must be at least ${formatINR(resellerInfo.priceMarketing)}.`);
+    if (r2(editPriceUtility) < r2(resellerInfo.priceUtility)) billingErrors.push(`Utility price must be at least ${formatINR(resellerInfo.priceUtility)}.`);
+    if (r2(editPriceAuthentication) < r2(resellerInfo.priceAuthentication)) billingErrors.push(`Authentication price must be at least ${formatINR(resellerInfo.priceAuthentication)}.`);
+    const ownMax = Number(resellerInfo.maxEnabledCountries) || 0;
+    const custMax = Number(editMaxCountries) || 0;
+    if (ownMax > 0 && (custMax === 0 || custMax > ownMax)) billingErrors.push(`Max allowed countries must be between 1 and ${ownMax}.`);
+    editEnabledCountries.forEach((c: any) => {
+      const label = c.name || (c.code ? `+${c.code}` : "A country");
+      if (!countryCodeAllowed(c.code)) billingErrors.push(`${label}: country code +${c.code} isn't enabled for your account.`);
+      const f = countryFloor(c.code);
+      if (r2(c.priceMarketing) < r2(f.priceMarketing)) billingErrors.push(`${label}: marketing price must be at least ${formatINR(f.priceMarketing)}.`);
+      if (r2(c.priceUtility) < r2(f.priceUtility)) billingErrors.push(`${label}: utility price must be at least ${formatINR(f.priceUtility)}.`);
+      if (r2(c.priceAuthentication) < r2(f.priceAuthentication)) billingErrors.push(`${label}: authentication price must be at least ${formatINR(f.priceAuthentication)}.`);
+    });
+  }
+
+  const msgBillingErrors: string[] = [];
+  if (isReseller && resellerInfo) {
+    if (resellerInfo.outgoingMessageBillingEnabled) {
+      if (!editMsgBillingEnabled) msgBillingErrors.push("Message billing is on for your account, so it must stay on.");
+      if (r2(editMsgPrice) < r2(resellerInfo.pricePerOutgoingMessage)) msgBillingErrors.push(`Price per message must be at least ${formatINR(resellerInfo.pricePerOutgoingMessage)}.`);
+    }
+    if ((Number(editFreeMsgCount) || 0) > (Number(resellerInfo.freeOutgoingMessages) || 0)) msgBillingErrors.push(`Free messages can't be more than your own ${resellerInfo.freeOutgoingMessages || 0}.`);
+  }
+
+  /** The reseller's own limit for a resource (null = unlimited) */
+  const ownLimit = (key: string) => {
+    const l = isReseller && resellerInfo ? resellerInfo.limits?.[key] : null;
+    return !l || l.period === "unlimited" || Number(l.max) === -1 ? null : l;
+  };
+  const limitErrors: string[] = [];
+  if (isReseller && resellerInfo) {
+    for (const res of LIMIT_RESOURCES_CONFIG) {
+      const own = ownLimit(res.key);
+      const l = editLimits[res.key];
+      if (!own || !l) continue;
+      if (l.period === "unlimited" || l.max === -1) limitErrors.push(`${res.label}: can't be Unlimited (your limit is ${own.max} ${own.period}).`);
+      else if (l.max > own.max) limitErrors.push(`${res.label}: can't be more than your ${own.max}.`);
+    }
+  }
+  const ErrorList = ({ items }: { items: string[] }) =>
+    items.length ? (
+      <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+        <p className="mb-1 font-bold flex items-center gap-1.5"><AlertCircle size={13} /> Fix these before saving:</p>
+        <ul className="list-disc space-y-0.5 pl-5">{items.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}</ul>
+        {items.length > 8 && <p className="mt-1">…and {items.length - 8} more.</p>}
+      </div>
+    ) : null;
+
   const toggleHideIntegrations = (userId: string) => {
     const newVal = !editHideIntegrations;
     setEditHideIntegrations(newVal);
@@ -773,9 +839,9 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             <div>
                               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><IndianRupee size={12} /> Category-Based Message Pricing (Global Default)</p>
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                                <div className="p-3 sm:p-4 bg-orange-50 border border-orange-200 rounded-xl"><label className="text-[10px] font-bold text-orange-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Megaphone size={12} /> Marketing</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceMarketing : 0} value={editPriceMarketing} onChange={e => setEditPriceMarketing(e.target.value)} className="w-full px-3 py-2.5 bg-white border border-orange-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 transition-all text-sm font-bold" /><p className="text-[9px] text-orange-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceMarketing)}` : "Promotional messages"}</p></div>
-                                <div className="p-3 sm:p-4 bg-blue-50 border border-blue-200 rounded-xl"><label className="text-[10px] font-bold text-blue-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Wrench size={12} /> Utility</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceUtility : 0} value={editPriceUtility} onChange={e => setEditPriceUtility(e.target.value)} className="w-full px-3 py-2.5 bg-white border border-blue-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all text-sm font-bold" /><p className="text-[9px] text-blue-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceUtility)}` : "Account updates, alerts"}</p></div>
-                                <div className="p-3 sm:p-4 bg-purple-50 border border-purple-200 rounded-xl"><label className="text-[10px] font-bold text-purple-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><ShieldCheck size={12} /> Authentication</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceAuthentication : 0} value={editPriceAuthentication} onChange={e => setEditPriceAuthentication(e.target.value)} className="w-full px-3 py-2.5 bg-white border border-purple-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-400 transition-all text-sm font-bold" /><p className="text-[9px] text-purple-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceAuthentication)}` : "OTP, verification codes"}</p></div>
+                                <div className="p-3 sm:p-4 bg-orange-50 border border-orange-200 rounded-xl"><label className="text-[10px] font-bold text-orange-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Megaphone size={12} /> Marketing</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceMarketing : 0} value={editPriceMarketing} onChange={e => setEditPriceMarketing(e.target.value)} className={`w-full px-3 py-2.5 bg-white border ${isReseller && resellerInfo && r2(editPriceMarketing) < r2(resellerInfo.priceMarketing) ? "border-red-400 text-red-700" : "border-orange-200"} rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 transition-all text-sm font-bold`} /><p className="text-[9px] text-orange-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceMarketing)}` : "Promotional messages"}</p></div>
+                                <div className="p-3 sm:p-4 bg-blue-50 border border-blue-200 rounded-xl"><label className="text-[10px] font-bold text-blue-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Wrench size={12} /> Utility</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceUtility : 0} value={editPriceUtility} onChange={e => setEditPriceUtility(e.target.value)} className={`w-full px-3 py-2.5 bg-white border ${isReseller && resellerInfo && r2(editPriceUtility) < r2(resellerInfo.priceUtility) ? "border-red-400 text-red-700" : "border-blue-200"} rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all text-sm font-bold`} /><p className="text-[9px] text-blue-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceUtility)}` : "Account updates, alerts"}</p></div>
+                                <div className="p-3 sm:p-4 bg-purple-50 border border-purple-200 rounded-xl"><label className="text-[10px] font-bold text-purple-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><ShieldCheck size={12} /> Authentication</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceAuthentication : 0} value={editPriceAuthentication} onChange={e => setEditPriceAuthentication(e.target.value)} className={`w-full px-3 py-2.5 bg-white border ${isReseller && resellerInfo && r2(editPriceAuthentication) < r2(resellerInfo.priceAuthentication) ? "border-red-400 text-red-700" : "border-purple-200"} rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-400 transition-all text-sm font-bold`} /><p className="text-[9px] text-purple-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceAuthentication)}` : "OTP, verification codes"}</p></div>
                               </div>
                             </div>
 
@@ -783,8 +849,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Globe size={12} /> Country-Specific Pricing</p>
                               <div className="mb-4">
                                 <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Allowed Countries</label>
-                                <input type="number" min="0" value={editMaxCountries} onChange={e => setEditMaxCountries(e.target.value)} className="w-36 px-3 py-2 bg-white border border-slate-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-bold" />
-                                <p className="text-[9px] text-slate-400 mt-1">Set 0 for unlimited countries (Global pricing applies).</p>
+                                <input type="number" min={isReseller && resellerInfo?.maxEnabledCountries ? 1 : 0} max={isReseller && resellerInfo?.maxEnabledCountries ? resellerInfo.maxEnabledCountries : undefined} value={editMaxCountries} onChange={e => setEditMaxCountries(e.target.value)} className="w-36 px-3 py-2 bg-white border border-slate-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-bold" />
+                                <p className="text-[9px] text-slate-400 mt-1">{isReseller && resellerInfo?.maxEnabledCountries ? `1 to ${resellerInfo.maxEnabledCountries} (your own limit).` : "Set 0 for unlimited countries (Global pricing applies)."}</p>
                               </div>
                               <div className="space-y-3">
                                 {editEnabledCountries.map((c, idx) => (
@@ -795,19 +861,23 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                     </div>
                                     <div className="sm:col-span-2">
                                       <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Code (e.g. 91)</label>
-                                      <input type="text" placeholder="91" value={c.code} onChange={e => { const n=[...editEnabledCountries]; n[idx].code=e.target.value.replace(/\D/g,''); setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
+                                      <input type="text" placeholder="91" value={c.code} onChange={e => { const n=[...editEnabledCountries]; n[idx].code=e.target.value.replace(/\D/g,''); setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && !countryCodeAllowed(c.code) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
+                                      {isReseller && !countryCodeAllowed(c.code) && <p className="text-[9px] text-red-600 mt-0.5">Not enabled for you</p>}
                                     </div>
                                     <div className="sm:col-span-2">
                                       <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Mkt ₹</label>
-                                      <input type="number" step="0.01" value={c.priceMarketing} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceMarketing=e.target.value; setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
+                                      <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceMarketing : undefined} value={c.priceMarketing} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceMarketing=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceMarketing) < r2(countryFloor(c.code).priceMarketing) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
+                                      {isReseller && resellerInfo && <p className="text-[9px] text-slate-400 mt-0.5">Min {formatINR(countryFloor(c.code).priceMarketing)}</p>}
                                     </div>
                                     <div className="sm:col-span-2">
                                       <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Util ₹</label>
-                                      <input type="number" step="0.01" value={c.priceUtility} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceUtility=e.target.value; setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
+                                      <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceUtility : undefined} value={c.priceUtility} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceUtility=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceUtility) < r2(countryFloor(c.code).priceUtility) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
+                                      {isReseller && resellerInfo && <p className="text-[9px] text-slate-400 mt-0.5">Min {formatINR(countryFloor(c.code).priceUtility)}</p>}
                                     </div>
                                     <div className="sm:col-span-2">
                                       <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Auth ₹</label>
-                                      <input type="number" step="0.01" value={c.priceAuthentication} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceAuthentication=e.target.value; setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
+                                      <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceAuthentication : undefined} value={c.priceAuthentication} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceAuthentication=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceAuthentication) < r2(countryFloor(c.code).priceAuthentication) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
+                                      {isReseller && resellerInfo && <p className="text-[9px] text-slate-400 mt-0.5">Min {formatINR(countryFloor(c.code).priceAuthentication)}</p>}
                                     </div>
                                     <div className="sm:col-span-1 flex justify-end">
                                       <button onClick={() => setEditEnabledCountries(editEnabledCountries.filter((_, i) => i !== idx))} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg h-9"><Trash2 size={14} /></button>
@@ -816,7 +886,24 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 ))}
                                 {editEnabledCountries.length === 0 && <p className="text-xs text-slate-400 text-center py-4">No countries added. Base pricing will apply globally.</p>}
                               </div>
-                              <button onClick={() => setEditEnabledCountries([...editEnabledCountries, { name: "", code: "", priceMarketing: "0.90", priceUtility: "0.50", priceAuthentication: "0.30" }])} className="mt-3 text-xs font-bold text-indigo-600 hover:bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200">+ Add Country</button>
+                              <button
+                                onClick={() => {
+                                  if (isReseller && resellerInfo) {
+                                    // Start from one of the reseller's own countries, at its prices
+                                    const next = ownCountries.find((m: any) => !editEnabledCountries.some((c: any) => String(c.code) === String(m.code)));
+                                    if (ownCountries.length && !next) { toast.info("All your countries are already added."); return; }
+                                    const base = next || { name: "", code: "" };
+                                    const f = countryFloor(base.code);
+                                    setEditEnabledCountries([...editEnabledCountries, { name: base.name, code: base.code, priceMarketing: String(f.priceMarketing), priceUtility: String(f.priceUtility), priceAuthentication: String(f.priceAuthentication) }]);
+                                  } else {
+                                    setEditEnabledCountries([...editEnabledCountries, { name: "", code: "", priceMarketing: "0.90", priceUtility: "0.50", priceAuthentication: "0.30" }]);
+                                  }
+                                }}
+                                className="mt-3 text-xs font-bold text-indigo-600 hover:bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200"
+                              >
+                                + Add Country
+                              </button>
+                              {isReseller && ownCountries.length > 0 && <p className="mt-1.5 text-[10px] text-slate-400">You can add: {ownCountries.map((m: any) => `${m.name || ""} +${m.code}`).join(", ")}</p>}
                             </div>
 
                             <div className="border-t border-slate-200 pt-4">
@@ -825,9 +912,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               <p className="text-[10px] text-slate-400 mt-1">{Number(editRecharge) > 0 ? <>New balance: <span className="text-emerald-600 font-bold">{formatINR((user.balance || 0) + Number(editRecharge))}</span></> : "Leave 0 to skip recharge"}</p>
                               {isReseller && resellerInfo && <p className="text-[10px] text-amber-600 mt-0.5">Taken from your wallet ({formatINR(resellerInfo.balance || 0)} available).{user.parentTenantId ? " Sub-users share their main account's wallet: recharge that instead." : ""}</p>}
                             </div>
+                            <ErrorList items={billingErrors} />
                             <div className="flex flex-col sm:flex-row justify-end gap-3 pt-3">
                               <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
-                              <button onClick={() => saveUser(user._id, "billing")} disabled={saving === user._id + "billing"} className="flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "billing" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Billing</button>
+                              <button onClick={() => saveUser(user._id, "billing")} disabled={saving === user._id + "billing" || billingErrors.length > 0} className="flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "billing" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Billing</button>
                             </div>
                           </div>
                         )}
@@ -909,7 +997,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {/* ==================== LIMITS TAB ==================== */}
                         {editTab === "limits" && (
                           <div className="space-y-5 sm:space-y-6 max-w-4xl">
-                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Package size={12} /> Quick Apply Preset</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-indigo-50 border-indigo-300 text-indigo-700 shadow-sm" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
+                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Package size={12} /> Quick Apply Preset</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{isReseller && resellerInfo && <button onClick={() => { const own: Record<string, LimitValue> = {}; for (const res of LIMIT_RESOURCES_CONFIG) own[res.key] = { ...(resellerInfo.limits?.[res.key] || { max: -1, period: "unlimited" }) }; setEditLimits(own); setSelectedPreset(""); toast.info("Limits set to your own"); }} className="px-3 py-2.5 rounded-xl text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100">Same as my limits</button>}{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-indigo-50 border-indigo-300 text-indigo-700 shadow-sm" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
                             <div className="space-y-5">
                               <div className="flex items-center justify-between gap-3">
                                 <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-1.5"><Gauge size={12} /> Resource Limits</p>
@@ -926,6 +1014,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                       const used = user.usage?.[res.key]?.count || 0;
                                       const resetAt = user.usage?.[res.key]?.resetAt;
                                       const pct = isUnlimited || limit.max <= 0 ? 0 : Math.min(100, Math.round((used / limit.max) * 100));
+                                      const own = ownLimit(res.key);
+                                      const over = !!own && (isUnlimited || limit.max > own.max);
                                       return (
                                         <div key={res.key} className={`p-4 ${colors.bg} border ${colors.border} rounded-xl transition-all`}>
                                           <div className="flex items-start gap-2 mb-3">
@@ -934,9 +1024,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                             <button title="Reset this usage counter" onClick={() => saveUser(user._id, "resetUsage", { resetUsage: { [res.key]: true } })} disabled={used === 0 || saving === user._id + "resetUsage"} className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent"><RotateCcw size={12} /></button>
                                           </div>
                                           <div className="flex items-center gap-3">
-                                            <div className="flex-1"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Limit</label><input type="number" min="0" value={isUnlimited ? "" : limit.max} onChange={e => updateLimitField(res.key, "max", parseInt(e.target.value) || 0)} disabled={isUnlimited} placeholder={isUnlimited ? "∞" : "0"} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-gray-900 focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all text-sm font-bold disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`} /></div>
-                                            <div className="w-36"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Period</label><select value={limit.period} onChange={e => updateLimitField(res.key, "period", e.target.value)} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-sm font-bold focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all appearance-none cursor-pointer`}>{PERIOD_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
+                                            <div className="flex-1"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Limit</label><input type="number" min="0" max={own ? own.max : undefined} value={isUnlimited ? "" : limit.max} onChange={e => updateLimitField(res.key, "max", parseInt(e.target.value) || 0)} disabled={isUnlimited} placeholder={isUnlimited ? "∞" : "0"} className={`w-full px-3 py-2 bg-white border ${over ? "border-red-400 text-red-700" : colors.inputBorder} rounded-lg text-gray-900 focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all text-sm font-bold disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`} /></div>
+                                            <div className="w-36"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Period</label><select value={limit.period} onChange={e => updateLimitField(res.key, "period", e.target.value)} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-sm font-bold focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all appearance-none cursor-pointer`}>{PERIOD_OPTIONS.filter(opt => !own || opt.value !== "unlimited" || isUnlimited).map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
                                           </div>
+                                          {isReseller && resellerInfo && <p className={`mt-1 text-[10px] font-semibold ${over ? "text-red-600" : "text-slate-400"}`}>{own ? `Your limit: ${own.max} (${own.period})` : "You're unlimited"}</p>}
                                           <div className="mt-3">
                                             <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500">
                                               <span>Used <span className="font-bold text-slate-800">{used}</span>{isUnlimited ? " times" : ` / ${limit.max}`}</span>
@@ -951,7 +1042,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 </div>
                               ))}
                             </div>
-                            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "limits")} disabled={saving === user._id + "limits"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-violet-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "limits" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Limits</button></div>
+                            <ErrorList items={limitErrors} />
+                            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "limits")} disabled={saving === user._id + "limits" || limitErrors.length > 0} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-violet-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "limits" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Limits</button></div>
                           </div>
                         )}
                         {/* ==================== TENANCY TAB ==================== */}
@@ -1087,7 +1179,9 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 </div>
                                 <button
                                   onClick={() => setEditMsgBillingEnabled(!editMsgBillingEnabled)}
-                                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editMsgBillingEnabled ? "bg-emerald-600" : "bg-gray-200"}`}
+                                  disabled={isReseller && !!resellerInfo?.outgoingMessageBillingEnabled && editMsgBillingEnabled}
+                                  title={isReseller && resellerInfo?.outgoingMessageBillingEnabled ? "On for your account, so it stays on for customers" : undefined}
+                                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-60 ${editMsgBillingEnabled ? "bg-emerald-600" : "bg-gray-200"}`}
                                 >
                                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editMsgBillingEnabled ? "translate-x-6" : "translate-x-1"}`} />
                                 </button>
@@ -1101,10 +1195,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                     <input
                                       type="number"
                                       step="0.01"
-                                      min="0"
+                                      min={isReseller && resellerInfo?.outgoingMessageBillingEnabled ? resellerInfo.pricePerOutgoingMessage : 0}
                                       value={editMsgPrice}
                                       onChange={e => setEditMsgPrice(e.target.value)}
-                                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm"
+                                      className={`w-full px-4 py-2.5 bg-slate-50 border ${isReseller && resellerInfo?.outgoingMessageBillingEnabled && r2(editMsgPrice) < r2(resellerInfo.pricePerOutgoingMessage) ? "border-red-400 text-red-700" : "border-slate-200"} rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm`}
                                     />
                                     <p className="text-[10px] text-slate-400 mt-1">This amount will be deducted for every Workflow, Form, AI, or Manual message sent.</p>
                                     {isReseller && resellerInfo?.outgoingMessageBillingEnabled && <p className="text-[10px] text-amber-600 mt-0.5">Lowest you can set: {formatINR(resellerInfo.pricePerOutgoingMessage)}. Message billing must stay on.</p>}
@@ -1124,10 +1218,12 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                       type="number"
                                       min="0"
                                       step="1"
+                                      max={isReseller && resellerInfo ? resellerInfo.freeOutgoingMessages || 0 : undefined}
                                       value={editFreeMsgCount}
                                       onChange={e => setEditFreeMsgCount(e.target.value)}
-                                      className="w-full px-4 py-2.5 bg-white border border-violet-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all text-sm font-bold"
+                                      className={`w-full px-4 py-2.5 bg-white border ${isReseller && resellerInfo && (Number(editFreeMsgCount) || 0) > (resellerInfo.freeOutgoingMessages || 0) ? "border-red-400 text-red-700" : "border-violet-200"} rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all text-sm font-bold`}
                                     />
+                                    {isReseller && resellerInfo && <p className="text-[10px] text-amber-600 mt-1">Most you can give: {resellerInfo.freeOutgoingMessages || 0} free messages.</p>}
                                     <p className="text-[10px] text-violet-500 mt-1.5">
                                       Set <code className="bg-violet-100 px-1 rounded">0</code> to disable free quota (charge from message #1).
                                       Set <code className="bg-violet-100 px-1 rounded">1000</code> for first 1000 messages free.
@@ -1164,11 +1260,12 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               )}
                             </div>
 
+                            <ErrorList items={msgBillingErrors} />
                             <div className="flex justify-end gap-3 pt-3">
                               <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
                               <button
                                 onClick={() => saveUser(user._id, "msgBilling")}
-                                disabled={saving === user._id + "msgBilling"}
+                                disabled={saving === user._id + "msgBilling" || msgBillingErrors.length > 0}
                                 className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm"
                               >
                                 {saving === user._id + "msgBilling" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Billing Settings
