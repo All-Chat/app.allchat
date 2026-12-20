@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { NextRequest, NextResponse } from "next/server";
-import { catalogueOwnerFilter } from "@/lib/catalogue-owner";
+import { catalogueOwnerFilter, ownedByUser } from "@/lib/catalogue-owner";
 import { getServerSession } from "next-auth";
 import mongoose from "mongoose";
 
@@ -242,8 +242,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (productIds.length) {
+      // Products belong to the user who created them (same rule as the Products page and sync).
+      // Don't reuse the catalogue filter here: Product.tenantId is a strict ObjectId and "" crashes.
       const ownedProducts = await Product.countDocuments({
-        ...ownerFilter,
+        ...ownedByUser(userId),
         _id: { $in: productIds },
       });
 

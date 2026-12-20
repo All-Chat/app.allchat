@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { NextRequest, NextResponse } from "next/server";
+import { ownedByUser } from "@/lib/catalogue-owner";
 import { getServerSession } from "next-auth";
 
 import { connectDB } from "@/lib/mongodb";
@@ -239,7 +240,7 @@ export async function POST(
 
     const products = await Product.find({
       _id: { $in: productIds },
-      userId,
+      ...ownedByUser(String(userId)), // matches userId stored as ObjectId or as text
     }).populate("categoryId", "name");
 
     if (products.length === 0) {

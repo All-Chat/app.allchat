@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { ownedByUser } from '@/lib/catalogue-owner'
 import mongoose from 'mongoose'
 import { getServerSession } from 'next-auth'
 
@@ -56,17 +57,9 @@ async function getUserContext() {
   }
 }
 
+/** This user's product, whether userId was stored as an ObjectId or as text (older products). */
 function getOwnerFilter(context: any, id: string) {
-  const filter: any = {
-    _id: id,
-    userId: context.user._id,
-  }
-
-  if (context.tenantId) {
-    filter.tenantId = context.tenantId
-  }
-
-  return filter
+  return { _id: id, ...ownedByUser(String(context.user._id)) }
 }
 
 function parseFormData(formData: FormData) {

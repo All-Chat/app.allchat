@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
+import { ownedByUser } from '@/lib/catalogue-owner'
 import mongoose from 'mongoose'
 import { getServerSession } from 'next-auth'
 
@@ -47,18 +48,8 @@ export async function GET(
       })
     }
 
-    const tenantId = user.isTenant
-      ? user.tenantId || user._id
-      : user.parentTenantId || null
-
-    const filter: any = {
-      _id: id,
-      userId: user._id,
-    }
-
-    if (tenantId) {
-      filter.tenantId = tenantId
-    }
+    // This user's product, whether userId was stored as an ObjectId or as text (older products)
+    const filter: any = { _id: id, ...ownedByUser(String(user._id)) }
 
     const product: any = await Product.findOne(filter)
       .select('images')

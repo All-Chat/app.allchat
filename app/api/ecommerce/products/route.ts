@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { ownedByUser } from '@/lib/catalogue-owner'
 import mongoose from 'mongoose'
 import { getServerSession } from 'next-auth'
 
@@ -253,13 +254,8 @@ export async function GET() {
       )
     }
 
-    const filter: any = {
-      userId: context.user._id,
-    }
-
-    if (context.tenantId) {
-      filter.tenantId = context.tenantId
-    }
+    // A user's own products, whether userId was stored as an ObjectId or as text (older products)
+    const filter: any = ownedByUser(String(context.user._id))
 
     const products = await Product.find(filter)
       .populate('categoryId', 'name')
