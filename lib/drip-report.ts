@@ -6,6 +6,7 @@
 // Used by the Drip Reports page filters, Excel download and Google Sheets.
 // ============================================================================
 import { google } from "googleapis";
+import { googleAppForUser, oauthClientFor } from "@/lib/google-oauth";
 import DripEnrollment from "@/models/DripEnrollment";
 import Message from "@/models/Message";
 import Template from "@/models/Template";
@@ -210,8 +211,9 @@ export function dripTable(campaign: any, rows: DripRow[]) {
 
 // ---------- Google Sheets ----------
 
-function oauthFor(user: any) {
-  const client = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, `${process.env.NEXTAUTH_URL}/api/google-sheets/callback`);
+// Uses the same Google app that made the user's connection (client's own or AllChat's)
+async function oauthFor(user: any) {
+  const client = oauthClientFor(await googleAppForUser(user));
   client.setCredentials({
     access_token: user.googleTokens.access_token,
     refresh_token: user.googleTokens.refresh_token,
@@ -261,7 +263,7 @@ export async function syncDripToCombinedSheet(userId: string, campaign: any, row
   if (!user?.googleSheetId) throw new Error("Connect a Google Sheet in Integrations first (the sheet used for “All Reports”).");
   if (!user?.googleTokens?.refresh_token) throw new Error("Google account not connected. Please reconnect it in Integrations.");
 
-  const sheets = google.sheets({ version: "v4", auth: oauthFor(user) as any });
+  const sheets = google.sheets({ version: "v4", auth: (await oauthFor(user)) as any });
   const spreadsheetId = user.googleSheetId;
   const title = tabName(campaign.name);
 
@@ -282,7 +284,7 @@ export async function syncDripToStandaloneSheet(userId: string, campaign: any, r
   const user: any = await User.findById(userId).lean();
   if (!user?.googleTokens?.refresh_token) throw new Error("Please connect your Google Account in Integrations first.");
 
-  const auth = oauthFor(user) as any;
+  const auth = (await oauthFor(user)) as any;
   const sheets = google.sheets({ version: "v4", auth, timeout: 60000 });
   const drive = google.drive({ version: "v3", auth, timeout: 60000 });
 

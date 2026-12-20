@@ -5,6 +5,8 @@ import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { logActivity } from "@/lib/activity";
 import { sessionUserId } from "@/lib/activity-route";
+import { googleAppForHost, oauthClientFor } from "@/lib/google-oauth";
+import { hostFromHeaders, resolveBrand } from "@/lib/whitelabel";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
@@ -32,13 +34,11 @@ export async function GET(req: Request) {
       return sendDebugHTML("No authorization code received from Google.");
     }
 
-    const redirectUri = `${process.env.NEXTAUTH_URL}/api/google-sheets/callback`;
-    
-    const oauth2Client = new google.auth.OAuth2(
-      process.env.GOOGLE_CLIENT_ID,
-      process.env.GOOGLE_CLIENT_SECRET,
-      redirectUri
-    );
+    // Same Google app the connect step used (the client's own on their domain, else AllChat's)
+    const host = hostFromHeaders(req.headers);
+    const app = await googleAppForHost(host);
+    const brand = await resolveBrand(host, session.user.id);
+    const oauth2Client = oauthClientFor(app);
 
     // 3. Try to exchange code for tokens
     const { tokens } = await oauth2Client.getToken(code);
@@ -49,7 +49,7 @@ export async function GET(req: Request) {
     // 4. Create Google Sheet
     const sheet = await drive.files.create({
       requestBody: {
-        name: "All Chat CRM - Campaign Reports",
+        name: `${brand.isWhiteLabel ? brand.name : "All Chat CRM"} - Campaign Reports`,
         mimeType: "application/vnd.google-apps.spreadsheet",
       },
     });
@@ -61,14 +61,17 @@ export async function GET(req: Request) {
         access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
         scope: tokens.scope,
-        expiry_date: tokens.expiry_date
+        expiry_date: tokens.expiry_date,
+        // Later sheet updates must use this same Google app
+        appOwnerId: app.ownerId,
       }
     });
 
     logActivity({ userId: session.user.id, type: "google_sheets", status: "success", message: "Connected Google Sheets" });
 
     // Success! Close popup and redirect main window
-    return sendPopupHTML(`${process.env.NEXTAUTH_URL}/settings?google_success=true`);
+    const base = app.host ? `https://${app.host}` : process.env.NEXTAUTH_URL;
+    return sendPopupHTML(`${base}/settings?google_success=true`);
 
   } catch (error: any) {
     console.error("❌ Google Callback Error:", error);

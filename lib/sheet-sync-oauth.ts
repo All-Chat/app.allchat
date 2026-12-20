@@ -1,14 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { google } from "googleapis";
+import { googleAppForUser, oauthClientFor } from "@/lib/google-oauth";
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
 
-function buildOAuthClient(user: any) {
-  const oauth2Client = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    `${process.env.NEXTAUTH_URL}/api/google-sheets/callback`
-  );
+// Uses the same Google app that made the user's connection (client's own or AllChat's)
+async function buildOAuthClient(user: any) {
+  const oauth2Client = oauthClientFor(await googleAppForUser(user));
   
   oauth2Client.setCredentials({
     access_token: user.googleTokens?.access_token,
@@ -43,7 +41,7 @@ export async function syncSheetCampaignToGoogleSheet(
     return { url: null, id: null };
   }
 
-  const oauth2Client = buildOAuthClient(user);
+  const oauth2Client = await buildOAuthClient(user);
   const sheets = google.sheets({ version: "v4", auth: oauth2Client });
 
   let spreadsheetId = campaign.reportSpreadsheetId;

@@ -1,18 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
-import { google } from "googleapis";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { googleAppForHost, oauthClientFor } from "@/lib/google-oauth";
+import { hostFromHeaders } from "@/lib/whitelabel";
 
 // GET: Generate Auth URL
-export async function GET() {
-  const oauth2Client = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    `${process.env.NEXTAUTH_URL}/api/google-sheets/callback`
-  );
+// On a white label domain with its own Google app, use theirs (their name on Google's screen,
+// back to their domain); otherwise use AllChat's.
+export async function GET(req: Request) {
+  const app = await googleAppForHost(hostFromHeaders(req.headers));
+  const oauth2Client = oauthClientFor(app);
 
   // Only "drive.file": access to the sheets this app creates (report sheets) and nothing else.
   // It's a non-sensitive scope, so Google doesn't show the "hasn't verified this app" warning.

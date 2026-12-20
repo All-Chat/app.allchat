@@ -1,15 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { google } from "googleapis";
+import { googleAppForUser, oauthClientFor } from "@/lib/google-oauth";
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
 
 // ─── SHARED: Build OAuth client ──────────────────────────────────────────────
-function buildOAuthClient(user: any) {
-  const oauth2Client = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    `${process.env.NEXTAUTH_URL}/api/google-sheets/callback`
-  );
+// Uses the same Google app that made the user's connection (client's own or AllChat's)
+async function buildOAuthClient(user: any) {
+  const oauth2Client = oauthClientFor(await googleAppForUser(user));
   oauth2Client.setCredentials({
     access_token: user.googleTokens.access_token,
     refresh_token: user.googleTokens.refresh_token,
@@ -84,7 +82,7 @@ export async function syncCampaignToGoogleSheet(userId: string, campaign: any) {
   if (!user?.googleSheetId) throw new Error("Google Sheet ID not found in user settings.");
   if (!user?.googleTokens?.refresh_token) throw new Error("Google refresh token not found. Please reconnect your Google Account.");
 
-  const oauth2Client = buildOAuthClient(user);
+  const oauth2Client = await buildOAuthClient(user);
   const sheets = google.sheets({ version: "v4", auth: oauth2Client });
   const spreadsheetId = user.googleSheetId;
 
@@ -180,7 +178,7 @@ export async function syncTestMessageToGoogleSheet(
   const user = await User.findById(userId);
   if (!user?.googleSheetId || !user?.googleTokens?.refresh_token) return;
 
-  const oauth2Client = buildOAuthClient(user);
+  const oauth2Client = await buildOAuthClient(user);
   const sheets = google.sheets({ version: "v4", auth: oauth2Client });
   const spreadsheetId = user.googleSheetId;
   const sheetName = "Test Messages";
@@ -285,7 +283,7 @@ export async function appendRowToGoogleSheet(
   const spreadsheetId = fromUrl || String(opts.spreadsheet || "").trim() || user.googleSheetId;
   if (!spreadsheetId) throw new Error("No Google Sheet selected");
 
-  const sheets = google.sheets({ version: "v4", auth: buildOAuthClient(user) });
+  const sheets = google.sheets({ version: "v4", auth: await buildOAuthClient(user) });
   const tab = sanitizeSheetName(opts.tab || "Workflow Leads");
   const meta = await sheets.spreadsheets.get({ spreadsheetId });
   const exists = meta.data.sheets?.some((s: any) => s.properties?.title === tab);

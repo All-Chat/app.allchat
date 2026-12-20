@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/platform-admin-server";
+import { encryptSecret } from "@/lib/totp";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import {
@@ -28,7 +29,11 @@ async function payloadFor(userId: string) {
   }
   return {
     user: { _id: String(user._id), name: user.name, isTenant: !!user.isTenant, subUsers, parentTenant },
-    whiteLabel: user.whiteLabel || {},
+    // Never send the (encrypted) Google secret to the browser: only whether one is saved
+    whiteLabel: (() => {
+      const { google: g, ...rest } = user.whiteLabel || {};
+      return { ...rest, google: { clientId: g?.clientId || "", secretSet: !!g?.clientSecretEnc } };
+    })(),
     dns: dnsTargets(),
   };
 }
@@ -75,6 +80,28 @@ export async function POST(req: Request) {
         sslStarted = (await provisionDomain(userId, domain)).started;
       }
       return NextResponse.json({ success: true, dnsCheck: check, sslStarted, ...(sslStarted ? await payloadFor(userId) : {}) });
+    }
+
+    // The client's own Google Cloud app for Google Sheets (optional)
+    if (body.action === "google") {
+      if (body.clear) {
+        await User.updateOne({ _id: userId }, { $set: { "whiteLabel.google": { clientId: "", clientSecretEnc: "" } } });
+        clearBrandCache();
+        return NextResponse.json({ success: true, message: "Removed. Google Sheets on this domain now uses AllChat's Google app.", ...(await payloadFor(userId)) });
+      }
+      const clientId = String(body.clientId || "").trim();
+      const clientSecret = String(body.clientSecret || "").trim();
+      if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) return fail("Client ID should end with .apps.googleusercontent.com");
+      const had: any = await User.findById(userId).select("whiteLabel.google").lean();
+      const keepSecret = !clientSecret && had?.whiteLabel?.google?.clientSecretEnc;
+      if (!clientSecret && !keepSecret) return fail("Paste the Client Secret");
+      if (clientSecret && clientSecret.length < 10) return fail("That Client Secret looks too short");
+      await User.updateOne(
+        { _id: userId },
+        { $set: { "whiteLabel.google": { clientId, clientSecretEnc: keepSecret ? had.whiteLabel.google.clientSecretEnc : encryptSecret(clientSecret) } } }
+      );
+      clearBrandCache();
+      return NextResponse.json({ success: true, message: "Saved. Google Sheets on this client's domain now uses their own Google app.", ...(await payloadFor(userId)) });
     }
 
     if (body.action === "provision") {

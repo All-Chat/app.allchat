@@ -292,6 +292,11 @@ const UserSchema = new mongoose.Schema(
       sslStatus: { type: String, default: "none" },
       sslMessage: { type: String, default: "" },
       sslUpdatedAt: { type: Date, default: null },
+      /** The client's own Google Cloud app for Google Sheets (optional). Secret is encrypted. */
+      google: {
+        clientId: { type: String, default: "" },
+        clientSecretEnc: { type: String, default: "" },
+      },
     },
 
     /* Google Sheets Integration */
@@ -302,6 +307,8 @@ const UserSchema = new mongoose.Schema(
       refresh_token: { type: String, default: null },
       scope: { type: String, default: null },
       expiry_date: { type: Number, default: null },
+      /** Whose Google app issued these tokens (white label owner id), null = AllChat's */
+      appOwnerId: { type: String, default: null },
     },
 
     hideIntegrations: { type: Boolean, default: false },
