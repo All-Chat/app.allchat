@@ -557,7 +557,17 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
               <p className="text-gray-500 text-xs sm:text-sm">{isReseller ? "Your customers: billing, plans, limits & accounts" : "Manage users, billing, plans, limits & accounts"}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {!isReseller && (
+              <>
+                <Link href="/admin/reseller-reports" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-indigo-50 transition-all w-full sm:w-auto">
+                  <BarChart3 size={16} /> Reseller Reports
+                </Link>
+                <Link href="/admin/campaign-management" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-emerald-200 text-[#0aa955] text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-emerald-50 transition-all w-full sm:w-auto">
+                  <ClipboardList size={16} /> Campaign Management
+                </Link>
+              </>
+            )}
             <button onClick={() => setShowCreateModal(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:from-indigo-600 hover:to-blue-600 transition-all w-full sm:w-auto">
               <UserPlus size={16} /> {isReseller ? "Create Customer" : "Create User"}
             </button>

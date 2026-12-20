@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles, BarChart3 } from "lucide-react";
+import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, allNavLinks, type NavLink, type NavCategory } from "./navConfig";
 import { useBrand } from "./BrandProvider";
@@ -356,24 +356,13 @@ export default function Sidebar() {
             <Link
               href="/admin/billing"
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border ${
-                pathname === "/admin/billing"
+                pathname?.startsWith("/admin/")
                   ? "bg-amber-50 text-amber-700 font-semibold border-amber-200"
                   : "bg-white text-amber-600 hover:bg-amber-50 border-slate-100"
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
               <span className="text-[13px] font-semibold">Admin Panel</span>
-            </Link>
-            <Link
-              href="/admin/reseller-reports"
-              className={`mt-1.5 flex items-center gap-3 px-3 py-2.5 rounded-xl border ${
-                pathname === "/admin/reseller-reports"
-                  ? "bg-indigo-50 text-indigo-700 font-semibold border-indigo-200"
-                  : "bg-white text-indigo-600 hover:bg-indigo-50 border-slate-100"
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              <span className="text-[13px] font-semibold">Reseller Reports</span>
             </Link>
           </div>
         )}

@@ -120,6 +120,14 @@ export async function GET(req: Request) {
         }
       }));
 
+      // Campaign Management corrections: the campaign row shows the revised cost; note the original
+      const adjAgg = await Transaction.aggregate([
+        { $match: { userId: { $in: userIdsToQuery }, type: "campaign_adjustment", status: "success" } },
+        { $sort: { createdAt: 1 } },
+        { $group: { _id: "$metadata.campaignId", originalCharge: { $first: "$metadata.originalCharge" }, count: { $sum: 1 } } },
+      ]);
+      const adjByCampaign = new Map(adjAgg.map((a: any) => [String(a._id), a]));
+
       const campaignUsages = campaigns.map((camp: any) => {
         const ls = camp.liveStats || {};
         const deliveredCombined =
@@ -129,8 +137,10 @@ export async function GET(req: Request) {
           Number(ls.replied || 0);
 
         const amount = Number(camp.totalDeducted || 0);
+        const adj: any = adjByCampaign.get(String(camp._id));
 
         return {
+          ...(adj ? { adjusted: { originalCharge: Number(adj.originalCharge || 0), revisedCost: amount, adjustments: adj.count } } : {}),
           _id: camp._id,
           type: "usage",
           amount: amount,
@@ -257,6 +267,26 @@ export async function GET(req: Request) {
 
       totalRecords = await Transaction.countDocuments(query);
       transactions = await Transaction.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean();
+    }
+
+    // =========================================================================
+    // ADJUSTMENTS TAB — admin campaign corrections (each one its own transaction)
+    // =========================================================================
+    else if (type === "adjustments") {
+      const query: any = { userId: { $in: userIdsToQuery }, type: "campaign_adjustment" };
+      if (search) {
+        const rx = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+        query.$or = [{ description: rx }, { "metadata.campaignName": rx }, { "metadata.reason": rx }];
+        const searchNum = parseFloat(search);
+        if (!isNaN(searchNum)) query.$or.push({ amount: searchNum });
+      }
+      totalRecords = await Transaction.countDocuments(query);
+      transactions = await Transaction.find(query)
+        .select("-metadata.adminName")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)

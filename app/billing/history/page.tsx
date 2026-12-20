@@ -27,7 +27,12 @@ type Transaction = {
     phone?: string;
     source?: string;
     reason?: string;
+    direction?: "debit" | "credit";
+    originalCharge?: number;
+    adjustmentAmount?: number;
+    revisedCost?: number;
   };
+  adjusted?: { originalCharge: number; revisedCost: number; adjustments: number };
 };
 
 type Summary = {
@@ -52,6 +57,12 @@ function isCreditTx(type: string): boolean {
 // Pick the right icon + color for a transaction based on its description
 function getTxVisual(tx: Transaction) {
   const desc = (tx.description || "").toLowerCase();
+  if (tx.type === "campaign_adjustment") {
+    const credit = tx.metadata?.direction === "credit";
+    return credit
+      ? { icon: RotateCcw, iconBg: "bg-emerald-50", iconColor: "text-emerald-600", amountClass: "text-emerald-600", sign: "+" }
+      : { icon: Send, iconBg: "bg-orange-50", iconColor: "text-orange-600", amountClass: "text-red-600", sign: "-" };
+  }
   const isCredit = isCreditTx(tx.type);
 
   if (isCredit) {
@@ -83,7 +94,7 @@ function getTxVisual(tx: Transaction) {
   return { icon: ArrowUpCircle, iconBg: "bg-slate-50", iconColor: "text-slate-600", amountClass: "text-red-600", sign: "-" };
 }
 
-type TabKey = "recharge" | "usage" | "messages";
+type TabKey = "recharge" | "usage" | "messages" | "adjustments";
 
 export default function TransactionHistoryPage() {
   const { status } = useSession();
@@ -257,6 +268,14 @@ export default function TransactionHistoryPage() {
               >
                 <MessageSquare size={14} /> Message Charges
               </button>
+              <button
+                onClick={() => handleTabChange("adjustments")}
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                  activeTab === "adjustments" ? "bg-white shadow-sm text-orange-700" : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                <RotateCcw size={14} /> Adjustments
+              </button>
             </div>
 
             <div className="relative flex-1 sm:max-w-xs">
@@ -368,6 +387,21 @@ export default function TransactionHistoryPage() {
                                   <p className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1">
                                     <User2 size={10} />
                                     Billed via: <span className="font-medium">{tx.metadata.source}</span>
+                                  </p>
+                                )}
+
+                                {/* Campaign Management correction: original → adjustment → revised */}
+                                {tx.type === "campaign_adjustment" && tx.metadata && (
+                                  <p className="text-[11px] text-slate-600 mt-1">
+                                    Original charge <span className="font-semibold">{formatINR(Number(tx.metadata.originalCharge) || 0)}</span>
+                                    {" · "}{tx.metadata.direction === "credit" ? "Credit" : "Additional charge"}{" "}
+                                    <span className="font-semibold">{formatINR(Math.abs(Number(tx.metadata.adjustmentAmount) || 0))}</span>
+                                    {" · "}Revised cost <span className="font-semibold">{formatINR(Number(tx.metadata.revisedCost) || 0)}</span>
+                                  </p>
+                                )}
+                                {tx.adjusted && (
+                                  <p className="text-[11px] text-orange-600 mt-1">
+                                    Adjusted: original {formatINR(tx.adjusted.originalCharge)} → revised {formatINR(tx.adjusted.revisedCost)} (see Adjustments)
                                   </p>
                                 )}
 
