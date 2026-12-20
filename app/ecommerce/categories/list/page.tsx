@@ -341,11 +341,17 @@ export default function CategoryListPage() {
                       {/* IMAGE AND NAME */}
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="h-[68px] w-[68px] shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                          <img
-                            src={category.image}
-                            alt={category.name}
-                            className="h-full w-full object-cover"
-                          />
+                          {category.image ? (
+                            <img
+                              src={category.image}
+                              alt={category.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xl font-bold text-slate-400">
+                              {String(category.name || "?").charAt(0).toUpperCase()}
+                            </div>
+                          )}
                         </div>
 
                         <div className="min-w-0">
@@ -443,13 +449,15 @@ export default function CategoryListPage() {
             </div>
 
             <div className="max-h-[75vh] overflow-y-auto p-5">
-              <div className="mb-5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                <img
-                  src={selectedCategory.image}
-                  alt={selectedCategory.name}
-                  className="max-h-[280px] w-full object-contain"
-                />
-              </div>
+              {selectedCategory.image ? (
+                <div className="mb-5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  <img
+                    src={selectedCategory.image}
+                    alt={selectedCategory.name}
+                    className="max-h-[280px] w-full object-contain"
+                  />
+                </div>
+              ) : null}
 
               <div className="space-y-4">
                 <div>
