@@ -22,3 +22,11 @@ export function catalogueOwnerFilter(userId: string, tenantId: string): Record<s
   }
   return { $and: [sameUser, { $or: [{ tenantId: null }, { tenantId: "" }, { tenantId: { $exists: false } }] }] };
 }
+
+/**
+ * Products owned by this user, whether their userId was stored as an ObjectId or as text
+ * (older products used text). Use for product ownership checks in catalogues.
+ */
+export function ownedByUser(userId: string): Record<string, any> {
+  return { $expr: { $eq: [{ $toString: "$userId" }, String(userId)] } };
+}
