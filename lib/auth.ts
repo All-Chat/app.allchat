@@ -158,6 +158,16 @@ export const authOptions: NextAuthOptions = {
           t.parentTenantId = f.parentTenantId;
           t.parentTenantName = f.parentTenantName;
           token.sub = f.id;
+          // Audit trail: who opened whose dashboard
+          if (String(f.id) !== String(t.originalId)) {
+            logActivity({
+              userId: String(f.id),
+              type: "dashboard_opened",
+              status: "info",
+              actorName: String(t.originalName || ""),
+              message: `Dashboard opened by ${t.originalName || "another account"} (no password needed)`,
+            });
+          }
         }
       }
       return token;

@@ -1,12 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Tenant dashboard switching: a tenant (main account) can open any of its
- * sub-users' dashboards and come back, without logging out or typing a password.
+ * Dashboard switching: open another account's dashboard and come back, without
+ * logging out or typing its password or two-factor code.
+ *   - a tenant (main account) -> its own sub-users
+ *   - the AllChat admin (with two-factor authentication on) -> any account
+ *   - a reseller -> its own customers and their sub-users
  * Sub-users never get this. The check always uses the account that really
  * logged in (token.originalId), which only the server can set.
  */
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
+import { isPlatformAdmin } from "@/lib/platform-admin";
+import { canAccessUser } from "@/lib/admin-users";
 
 /** The tenant key sub-users point at with parentTenantId. */
 const tenantKey = (u: any) => String(u.tenantId || u._id);
@@ -40,6 +45,18 @@ export async function resolveSwitchTarget(originId: string, targetId: string) {
   const origin: any = await User.findById(originId).lean();
   if (!origin) return null;
   if (String(origin._id) === String(targetId)) return origin; // back to the main account
+
+  // AllChat admin: any account (needs its own two-factor authentication on)
+  if (isPlatformAdmin(origin.name)) {
+    if (!origin.twoFactor?.enabled || origin.accountStatus === "suspended") return null;
+    return (await User.findById(targetId).lean().catch(() => null)) || null;
+  }
+
+  // Reseller: its own customers and their sub-users
+  if (origin.isReseller && origin.accountStatus !== "suspended" && (await canAccessUser({ kind: "reseller", reseller: origin }, String(targetId)))) {
+    return (await User.findById(targetId).lean().catch(() => null)) || null;
+  }
+
   if (!origin.isTenant) return null;
   const target: any = await User.findById(targetId).lean();
   if (!target || String(target.parentTenantId || "") !== tenantKey(origin)) return null;

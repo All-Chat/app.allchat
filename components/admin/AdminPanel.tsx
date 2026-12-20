@@ -5,7 +5,8 @@
 import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
@@ -157,6 +158,24 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const [newUser, setNewUser] = useState({ name: "", password: "" });
   const [creatingUser, setCreatingUser] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const { update: updateSession } = useSession();
+
+  /** Opens the user's dashboard as them (no password or 2FA). Switch back from the bar at the top. */
+  const openDashboard = async (user: any) => {
+    if (openingId) return;
+    setOpeningId(user._id);
+    try {
+      const next: any = await updateSession({ switchTo: user._id });
+      if (String(next?.user?.id || "") !== String(user._id)) {
+        throw new Error(isReseller ? "You can only open your own customers' dashboards." : "Couldn't open that dashboard. Check that two-factor authentication is on for your account.");
+      }
+      window.location.assign("/dashboard");
+    } catch (e: any) {
+      toast.error(e?.message || "Couldn't open that dashboard");
+      setOpeningId(null);
+    }
+  };
 
   const [requests, setRequests] = useState<any[]>([]);
   const [processingReqId, setProcessingReqId] = useState<string | null>(null);
@@ -700,17 +719,19 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                           <div className="flex-1 sm:flex-none text-right px-3 py-1.5 sm:px-4 sm:py-2 bg-slate-50 rounded-lg sm:rounded-xl border border-slate-100" title={(user.enabledCountries || []).map((c: any) => `${c.name || "+" + c.code}: M ${c.priceMarketing} / U ${c.priceUtility} / A ${c.priceAuthentication}`).join("\n") || "No country prices"}><p className="text-[9px] text-slate-400 font-bold uppercase">Country prices</p><p className="text-[10px] sm:text-xs font-extrabold text-slate-700">{(user.enabledCountries || []).length ? `${user.enabledCountries.length} countr${user.enabledCountries.length === 1 ? "y" : "ies"}` : "Not set"}</p></div>
                         </div>
                         <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
-                          <button onClick={() => window.open("/", "_blank")} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Open User Dashboard"><ExternalLink size={16} /></button>
+                          <button onClick={() => openDashboard(user)} disabled={!!openingId} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-50" title={`Open ${user.name}'s dashboard (no password needed)`}>{openingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <ExternalLink size={16} />}</button>
 
-                          {user.accountStatus === "active" ? (
+                          {isPlatformAdmin(user.name) ? (
+                            <span className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="The AllChat account can't be suspended, deleted, renamed or given a plan end date">Owner · protected</span>
+                          ) : user.accountStatus === "active" ? (
                             <button onClick={() => saveUser(user._id, "suspend")} disabled={saving === user._id + "suspend"} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Suspend Account">{saving === user._id + "suspend" ? <Loader2 size={16} className="animate-spin" /> : <Ban size={16} />}</button>
                           ) : (
                             <button onClick={() => saveUser(user._id, "reactivate")} disabled={saving === user._id + "reactivate"} className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Reactivate Account">{saving === user._id + "reactivate" ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}</button>
                           )}
 
-                          <button onClick={() => handleDeleteUser(user._id, user.name)} disabled={deletingId === user._id} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
+                          {!isPlatformAdmin(user.name) && <button onClick={() => handleDeleteUser(user._id, user.name)} disabled={deletingId === user._id} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
                             {deletingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                          </button>
+                          </button>}
 
                           {!isEditing ? (
                             <button onClick={() => startEdit(user)} className="px-3 sm:px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-200 text-amber-700 rounded-lg text-xs font-bold transition-all"><UserCog size={14} className="inline mr-1" /> Manage</button>
