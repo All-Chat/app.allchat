@@ -302,7 +302,7 @@ export async function sendTemplateForUser(opts: {
   if (!template) throw new Error(`Template "${opts.templateName}" was not found in this account`);
   if (String(template.status).toUpperCase() !== "APPROVED") throw new Error(`Template "${opts.templateName}" is not approved yet`);
 
-  const balance = await hasSufficientBalanceForCategory(opts.userId, template.category || "MARKETING");
+  const balance = await hasSufficientBalanceForCategory(opts.userId, template.category || "MARKETING", opts.to);
   if (!balance.sufficient) throw new Error("Insufficient wallet balance to send this template");
 
   const body = templateBody(template);

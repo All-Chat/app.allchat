@@ -183,9 +183,9 @@ export default function TenantUsersPage() {
       <main className="md:ml-64 min-h-screen">
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:p-10">
           <PageHeader
-            icon={ShieldCheck}
-            title="Admin Panel"
-            description="Your users only. Create logins, set plans and limits, and choose what each user can open."
+            icon={Users}
+            title="Users"
+            description="Your own team's logins. Set plans and limits, and choose what each user can open."
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`rounded-xl border px-3 py-2 text-xs font-bold ${atMax ? "border-red-200 bg-red-50 text-red-700" : "border-slate-200 bg-white text-slate-600"}`}>

@@ -7,7 +7,7 @@ import Message from "@/models/Message";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForCategory } from "@/lib/billing";
+import { getPriceForCategory, matchCountry } from "@/lib/billing";
 import { checkLimit, incrementUsage } from "@/lib/limits";
 import {
   buildCarouselComponentsFromMeta,
@@ -469,7 +469,7 @@ export async function POST(req: Request) {
 
     let messagePrice = 0;
     if (payer.enabledCountries && payer.enabledCountries.length > 0) {
-      const matchedCountry = payer.enabledCountries.find((c: any) => phone.startsWith(c.code));
+      const matchedCountry = matchCountry(payer, phone);
       if (!matchedCountry) {
         return NextResponse.json({ success: false, message: "Messaging to this country is not enabled." }, { status: 403 });
       }

@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { google } from "googleapis";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { logActivity } from "@/lib/activity";
+import { sessionUserId } from "@/lib/activity-route";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
@@ -17,6 +19,7 @@ export async function GET(req: Request) {
 
     // 1. Check if user cancelled or Google blocked it immediately
     if (errorParam) {
+      if (session?.user?.id) logActivity({ userId: session.user.id, type: "google_sheets", status: "failed", message: `Google Sheets connection cancelled or blocked: ${errorParam}` });
       return sendDebugHTML(`Google rejected the request: ${errorParam}`);
     }
 
@@ -62,6 +65,8 @@ export async function GET(req: Request) {
       }
     });
 
+    logActivity({ userId: session.user.id, type: "google_sheets", status: "success", message: "Connected Google Sheets" });
+
     // Success! Close popup and redirect main window
     return sendPopupHTML(`${process.env.NEXTAUTH_URL}/settings?google_success=true`);
 
@@ -69,6 +74,7 @@ export async function GET(req: Request) {
     console.error("❌ Google Callback Error:", error);
     // Show the EXACT error message on the screen
     const errorMsg = error?.response?.data?.error_description || error?.message || "Unknown server error.";
+    sessionUserId().then((id) => { if (id) logActivity({ userId: id, type: "google_sheets", status: "failed", message: `Google Sheets connection failed: ${errorMsg}` }); });
     return sendDebugHTML(`<b style="color:red">Error Details:</b><br><pre style="white-space: pre-wrap; word-wrap: break-word;">${errorMsg}</pre>`);
   }
 }

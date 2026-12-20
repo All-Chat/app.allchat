@@ -17,7 +17,7 @@ import Template from "../models/Template";
 import Transaction from "../models/Transaction";
 import LeadType from "../models/LeadType";
 import StaffReminder from "../models/Reminder";
-import { getPriceForCategory } from "./billing";
+import { getPriceForRecipient } from "./billing";
 import {
   formatDateLabel,
   formatTimeLabel,
@@ -160,12 +160,12 @@ async function templateCategory(userId: any, tpl: TemplateRef) {
 }
 
 /** Price of one template send, and whether the payer can afford it right now. */
-export async function templateCost(userId: any, tpl?: TemplateRef | null) {
+export async function templateCost(userId: any, tpl?: TemplateRef | null, phone?: string) {
   if (!tpl?.name) return { price: 0, affordable: true, category: "" };
   const who = await loadPayer(userId);
   if (!who) return { price: 0, affordable: false, category: "" };
   const category = await templateCategory(userId, tpl);
-  const price = Number(getPriceForCategory(who.payer, category)) || 0;
+  const price = Number(getPriceForRecipient(who.payer, category, phone)) || 0;
   return { price, affordable: price <= 0 || Number(who.payer.balance || 0) >= price, category };
 }
 
@@ -175,7 +175,7 @@ async function chargeTemplate(userId: any, phone: string, tpl: TemplateRef, purp
   const who = await loadPayer(userId);
   if (!who) return 0;
   const category = await templateCategory(userId, tpl);
-  const price = Number(getPriceForCategory(who.payer, category)) || 0;
+  const price = Number(getPriceForRecipient(who.payer, category, phone)) || 0;
   if (price <= 0) return 0;
   await User.updateOne({ _id: who.payer._id }, { $inc: { balance: -price } });
   await Transaction.create({
@@ -374,7 +374,7 @@ async function runReminders() {
 
         const sendsMessage = rule.direction !== "after" || rule.sendMessage !== false;
         if (state === "due" && sendsMessage) {
-          const cost = await templateCost(appt.userId, rule.template);
+          const cost = await templateCost(appt.userId, rule.template, (appt as any).phone);
           if (!cost.affordable) {
             // Not claimed, so it is tried again every minute until recharged (or too late).
             await Appointment.updateOne(
@@ -458,7 +458,7 @@ async function runBirthdays() {
       .lean();
 
     for (const person of people) {
-      const cost = await templateCost(settings.userId, settings.birthdayTemplate);
+      const cost = await templateCost(settings.userId, settings.birthdayTemplate, person.phone);
       if (!cost.affordable) {
         await CustomerBirthday.updateOne(
           { _id: person._id },

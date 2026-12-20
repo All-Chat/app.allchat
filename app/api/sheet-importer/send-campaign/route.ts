@@ -7,7 +7,7 @@ import User from "@/models/User";
 import Message from "@/models/Message";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForCategory } from "@/lib/billing";
+import { getPriceForRecipient } from "@/lib/billing";
 import mongoose from "mongoose";
 
 const TransactionSchema = new mongoose.Schema({
@@ -145,7 +145,7 @@ export async function POST(req: Request) {
     let failedCount = 0;
     let totalDeducted = 0;
     const cat = (category || "MARKETING").toUpperCase();
-    const messagePrice = getPriceForCategory(payer, cat);
+    // Price is worked out per recipient below (their country's price)
 
     // Limit to 500 per request to prevent timeouts
     const maxLimit = Math.min(lines.length - 1, 500);
@@ -156,6 +156,7 @@ export async function POST(req: Request) {
       if (phone.startsWith("+")) phone = phone.substring(1);
 
       if (phone.length < 7) { failedCount++; continue; }
+      const messagePrice = getPriceForRecipient(payer, cat, phone);
 
       if (messagePrice > 0 && (payer.balance || 0) < messagePrice) {
         return NextResponse.json({ 

@@ -149,6 +149,12 @@ const UserSchema = new mongoose.Schema(
     parentTenantId: { type: String, default: null, index: true },
     maxSubUsers: { type: Number, default: 0 },
 
+    /* Reseller (white label partner) — has its own Admin Panel for its customers */
+    isReseller: { type: Boolean, default: false },
+    maxResellerCustomers: { type: Number, default: 0 },
+    /** _id of the reseller that created this customer (null for AllChat's own users) */
+    resellerId: { type: String, default: null, index: true },
+
     /* WhatsApp details */
     wabaId: { type: String, default: null },
     whatsappPhoneNumberId: { type: String, default: null },

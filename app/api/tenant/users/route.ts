@@ -12,6 +12,7 @@ import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { LIMIT_RESOURCES, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
 import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
+import { logActivity } from "@/lib/activity";
 
 type Limit = { max: number; period: string };
 
@@ -149,6 +150,7 @@ export async function POST(req: Request) {
       hiddenReportActions: Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [],
     });
 
+    logActivity({ userId: String(created._id), type: "user_created", status: "success", actorName: tenant.name, message: `Sub-user ${created.name} created by ${tenant.name}` });
     return NextResponse.json({ success: true, user: { _id: String(created._id), name: created.name } });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -231,6 +233,7 @@ export async function PUT(req: Request) {
     }
 
     await subUser.save();
+    logActivity({ userId: String(subUser._id), type: "account_changed", status: "success", actorName: tenant.name, message: `Sub-user ${action} changed by ${tenant.name}` });
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -243,10 +246,11 @@ export async function DELETE(req: Request) {
     if (ctx.error) return ctx.error;
     const userId = new URL(req.url).searchParams.get("userId");
     if (!userId) return NextResponse.json({ error: "User ID is required" }, { status: 400 });
-    const subUser: any = await User.findById(userId).select("parentTenantId");
+    const subUser: any = await User.findById(userId).select("parentTenantId name");
     if (!subUser || String(subUser.parentTenantId || "") !== ctx.tenantKey) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
+    await logActivity({ userId: String(subUser._id), type: "user_deleted", status: "info", actorName: ctx.tenant.name, message: `Sub-user ${subUser.name} deleted by ${ctx.tenant.name}` });
     await User.findByIdAndDelete(userId);
     return NextResponse.json({ success: true });
   } catch (error: any) {

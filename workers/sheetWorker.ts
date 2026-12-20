@@ -66,7 +66,7 @@ async function processSheetCampaign(campaign: any) {
     const User = (await import("../models/User")).default;
     const SheetMessage = (await import("../models/SheetMessage")).default;
     const Message = (await import("../models/Message")).default;
-    const { getPriceForCategory } = await import("../lib/billing");
+    const { getPriceForRecipient } = await import("../lib/billing");
     const { syncSheetCampaignToGoogleSheet } = await import("../lib/sheet-sync-oauth");
     const { getSheetCampaignReportData } = await import("../lib/sheet-report-utils");
 
@@ -158,7 +158,7 @@ async function processSheetCampaign(campaign: any) {
       if (!processedPhones.has(log.phone)) processedPhones.set(log.phone, log.status);
     });
 
-    const messagePrice = getPriceForCategory(payer, campaign.templateCategory);
+    // Price is worked out per recipient below (their country's price)
     let totalDeducted = 0;
     let newSentCount = 0;
     let newFailedCount = 0;
@@ -183,6 +183,8 @@ async function processSheetCampaign(campaign: any) {
         }
         continue;
       }
+
+      const messagePrice = getPriceForRecipient(payer, campaign.templateCategory, phone);
 
       if (processedPhones.has(phone)) {
         if (processedPhones.get(phone) !== "duplicate" && processedPhones.get(phone) !== "invalid") {

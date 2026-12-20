@@ -17,7 +17,7 @@ import Session from '../models/Session';
 import mongoose from 'mongoose';
 import { syncCampaignToGoogleSheet } from '../lib/googleSheetSync';
 import { Job, Cache } from '../lib/queue';
-import { getPriceForCategory } from '../lib/billing';
+import { getPriceForRecipient } from '../lib/billing';
 import {
   buildCarouselComponentsFromMeta,
   buildCommerceComponentsForTemplate,
@@ -462,10 +462,8 @@ async function processCampaignLoop(data: any, jobId: any): Promise<'paused' | 'f
         const { result } = outcome.value;
         if (result.status === 'sent') {
           sent++;
-          let price = Number(campaign.pricePerMessage);
-          if (!Number.isFinite(price) || price <= 0) {
-            price = Number(getPriceForCategory(payer, campaign.templateCategory || 'MARKETING')) || 0;
-          }
+          // Charge the recipient's country price (falls back to the category price)
+          const price = Number(getPriceForRecipient(payer, campaign.templateCategory || 'MARKETING', report.phone)) || 0;
           totalDeducted += price;
           reportOps.push({
             updateOne: {

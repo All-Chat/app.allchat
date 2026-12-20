@@ -6,6 +6,7 @@ import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { withActivity } from "@/lib/activity-route";
 
 const META_API_VERSION = "v24.0";
 const PINBOT_URL =
@@ -93,7 +94,7 @@ async function sendToPinbot(
   return data;
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await connectDB();
 
@@ -572,3 +573,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = withActivity("embedded_signup", (ok, data) => (ok ? data?.message || "Embedded signup completed" : `Embedded signup failed: ${data?.message || data?.error || "unknown error"}`), handlePOST);

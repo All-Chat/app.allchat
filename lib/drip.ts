@@ -11,7 +11,7 @@ import User from "../models/User";
 import Message from "../models/Message";
 import OptNumber from "../models/OptNumber";
 import Transaction from "../models/Transaction";
-import { getPriceForCategory } from "./billing";
+import { getPriceForRecipient } from "./billing";
 
 const META_API_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || "v21.0";
 const IST_OFFSET_MS = 330 * 60 * 1000; // India Standard Time (UTC+05:30)
@@ -263,7 +263,7 @@ async function processEnrollment(enr: any, cache: Map<string, Ctx>) {
 
   // ----- Template -----
   const category = (step.templateCategory || "MARKETING").toUpperCase();
-  const price = Number(getPriceForCategory(sender.payer, category)) || 0;
+  const price = Number(getPriceForRecipient(sender.payer, category, enr.phone)) || 0;
   if (price > 0 && Number(sender.payer.balance || 0) < price) {
     const msg = "Insufficient balance — waiting for recharge";
     await DripEnrollment.updateOne({ _id: enr._id }, { $set: { lockedAt: null, nextRunAt: new Date(Date.now() + 3_600_000), lastError: msg } });

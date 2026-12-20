@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import {
@@ -11,11 +12,8 @@ import {
   normalizeDomain,
 } from "@/lib/whitelabel";
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET_KEY || "admin123";
-
-function isAdmin(req: Request) {
-  return req.headers.get("x-admin-key") === ADMIN_SECRET;
-}
+/** Only the AllChat admin account (no admin key). */
+const isAdmin = (req: Request): Promise<boolean> => (void req, isAdminRequest());
 
 const fail = (message: string, status = 400) => NextResponse.json({ success: false, message }, { status });
 
@@ -37,7 +35,7 @@ async function payloadFor(userId: string) {
 
 /** GET /api/admin/whitelabel?userId=...  -> current settings, SSL status and DNS targets */
 export async function GET(req: Request) {
-  if (!isAdmin(req)) return fail("Admin access required", 403);
+  if (!(await isAdmin(req))) return fail("Admin access required", 403);
   const userId = new URL(req.url).searchParams.get("userId") || "";
   if (!userId) return fail("userId is required");
   await connectDB();
@@ -53,7 +51,7 @@ export async function GET(req: Request) {
  *   { userId, action: "provision" }      run SSL setup again
  */
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return fail("Admin access required", 403);
+  if (!(await isAdmin(req))) return fail("Admin access required", 403);
   try {
     await connectDB();
     const body = await req.json().catch(() => ({}));

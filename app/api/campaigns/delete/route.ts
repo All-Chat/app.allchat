@@ -5,8 +5,9 @@ import Campaign from "@/models/Campaign";
 import ScheduledTrigger from "@/models/ScheduledTrigger";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { withActivity } from "@/lib/activity-route";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await connectDB();
     const session = await getServerSession(authOptions);
@@ -26,3 +27,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }
+
+export const POST = withActivity("campaign_deleted", (ok, data) => (ok ? "Deleted a campaign" : `Campaign delete failed: ${data?.message || data?.error || "error"}`), handlePOST);

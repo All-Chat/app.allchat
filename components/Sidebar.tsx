@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-react";
+import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles, BarChart3 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, type NavLink, type NavCategory } from "./navConfig";
 import { useBrand } from "./BrandProvider";
@@ -36,7 +36,7 @@ export default function Sidebar() {
   const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks, removedLinks, blockedLinks } = useHiddenLinks(pathname);
+  const { hiddenLinks, removedLinks, blockedLinks, isReseller } = useHiddenLinks(pathname);
   const pageLocked = isPathDisabled(blockedLinks, pathname);
 
   // Hidden (removed) links and sections disappear from the sidebar completely.
@@ -350,16 +350,27 @@ export default function Sidebar() {
               <ShieldCheck className="w-4 h-4" />
               <span className="text-[13px] font-semibold">Admin Panel</span>
             </Link>
+            <Link
+              href="/admin/reseller-reports"
+              className={`mt-1.5 flex items-center gap-3 px-3 py-2.5 rounded-xl border ${
+                pathname === "/admin/reseller-reports"
+                  ? "bg-indigo-50 text-indigo-700 font-semibold border-indigo-200"
+                  : "bg-white text-indigo-600 hover:bg-indigo-50 border-slate-100"
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span className="text-[13px] font-semibold">Reseller Reports</span>
+            </Link>
           </div>
         )}
 
-        {/* A client (tenant) gets its own Admin Panel here: only its own users */}
-        {!isTRLAdmin && isTenant && !isRemoved("/tenant/users") && (
+        {/* A reseller gets its own Admin Panel here: only its own customers */}
+        {!isTRLAdmin && isReseller && (
           <div className="px-3 pb-2">
             <Link
-              href="/tenant/users"
+              href="/reseller"
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border ${
-                pathname === "/tenant/users"
+                pathname === "/reseller"
                   ? "bg-emerald-50 text-emerald-700 font-semibold border-emerald-200"
                   : "bg-white text-emerald-600 hover:bg-emerald-50 border-slate-100"
               }`}

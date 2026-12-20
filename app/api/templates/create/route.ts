@@ -6,6 +6,7 @@ import Template from "@/models/Template";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, decrementUsage, incrementUsage } from "@/lib/limits";
+import { withActivity } from "@/lib/activity-route";
 import {
   EDITABLE_STATUSES,
   findOwnTemplate,
@@ -190,7 +191,7 @@ async function downloadSampleFromUrl(
 // CREATE TEMPLATE API
 // ==========================================
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await connectDB();
 
@@ -776,3 +777,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = withActivity("template_created", (ok, data) => (ok ? "" : `Template creation failed: ${data?.message || data?.error || "unknown error"}`), handlePOST);

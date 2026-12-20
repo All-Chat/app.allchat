@@ -1,19 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import SettingsRequest from "@/models/SettingsRequest";
 import { incrementUsage } from "@/lib/limits";
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET_KEY || "admin123";
 
-function validateAdminKey(req: Request): boolean {
-  return req.headers.get("x-admin-key") === ADMIN_SECRET;
-}
+/** Only the AllChat admin account (no admin key). */
+const validateAdminKey = (req: Request): Promise<boolean> => (void req, isAdminRequest());
 
 export async function GET(req: Request) {
   try {
-    if (!validateAdminKey(req)) return NextResponse.json({ message: "Unauthorized" }, { status: 403 });
+    if (!(await validateAdminKey(req))) return NextResponse.json({ message: "Unauthorized" }, { status: 403 });
     await connectDB();
     const requests = await SettingsRequest.find({ status: "pending" }).sort({ createdAt: -1 }).lean();
     return NextResponse.json({ success: true, requests });
@@ -24,7 +23,7 @@ export async function GET(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    if (!validateAdminKey(req)) return NextResponse.json({ message: "Unauthorized" }, { status: 403 });
+    if (!(await validateAdminKey(req))) return NextResponse.json({ message: "Unauthorized" }, { status: 403 });
     await connectDB();
     const { requestId, action } = await req.json();
 

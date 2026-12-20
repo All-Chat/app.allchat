@@ -40,6 +40,7 @@ export async function GET() {
         googleSheetId: user.googleSheetId || null,
         hideIntegrations: user.hideIntegrations || false,
         enabledCountries: user.enabledCountries || [], 
+        isReseller: !!(user as any).isReseller,
         ...effectiveSidebar(user, user.parentTenantId ? billingUser : null),
       },
     });

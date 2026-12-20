@@ -178,7 +178,7 @@ export const categories: NavCategory[] = [
     title: "Team",
     icon: Users,
     items: [
-      { name: "Admin Panel", icon: UserCog, href: "/tenant/users" },
+      { name: "Users", icon: UserCog, href: "/tenant/users" },
       { name: "Team Inbox", icon: Inbox, href: "/tenant/inbox" },
     ],
   },
@@ -204,6 +204,8 @@ export const extraTitles: Record<string, { name: string; category?: string }> = 
   "/ecommerce/categories": { name: "Category", category: "E-commerce" },
   "/ecommerce/products": { name: "Product", category: "E-commerce" },
   "/admin/billing": { name: "Admin Panel", category: "Admin" },
+  "/reseller": { name: "Admin Panel", category: "Admin" },
+  "/admin/reseller-reports": { name: "Reseller Reports", category: "Admin" },
   "/sync-campaign": { name: "Sync Campaign", category: "Campaigns" },
 };
 

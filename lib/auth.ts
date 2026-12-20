@@ -6,6 +6,7 @@ import { connectDB } from "@/lib/mongodb";
 import { resolveSwitchTarget, sessionFieldsFor } from "@/lib/account-switch";
 import { findBrandOwnerByHost, hostFromHeaders, userBelongsToOwner } from "@/lib/whitelabel";
 import { isPlatformAdmin } from "@/lib/platform-admin";
+import { logActivity } from "@/lib/activity";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -24,20 +25,35 @@ export const authOptions: NextAuthOptions = {
         const user = await User.findOne({ name: credentials.name });
         if (!user) throw new Error("CredentialsSignin");
 
-        if (user.password !== credentials.password) throw new Error("CredentialsSignin"); 
+        const host = hostFromHeaders(req?.headers as any);
+        const loginFailed = (reason: string) =>
+          logActivity({ userId: String(user._id), type: "login", status: "failed", message: `Login failed: ${reason}`, meta: { host } });
 
-        if ((user as any).accountStatus === "suspended") throw new Error("ACCOUNT_SUSPENDED");
+        if (user.password !== credentials.password) {
+          loginFailed("wrong password");
+          throw new Error("CredentialsSignin");
+        }
+
+        if ((user as any).accountStatus === "suspended") {
+          loginFailed("account suspended");
+          throw new Error("ACCOUNT_SUSPENDED");
+        }
 
         if (user.planExpiry) {
           const expiry = new Date(user.planExpiry);
-          if (!isNaN(expiry.getTime()) && expiry < new Date()) throw new Error("PLAN_EXPIRED");
+          if (!isNaN(expiry.getTime()) && expiry < new Date()) {
+            loginFailed("plan expired");
+            throw new Error("PLAN_EXPIRED");
+          }
         }
 
-        // On a client's white label domain, only that client, its sub-users and the AllChat admin may sign in.
-        const brandOwner = await findBrandOwnerByHost(hostFromHeaders(req?.headers as any));
-        if (brandOwner && !isPlatformAdmin(user.name) && !userBelongsToOwner(user, brandOwner)) {
+        // On a client's white label domain, only that client, its sub-users, its reseller customers and the AllChat admin may sign in.
+        const brandOwner = await findBrandOwnerByHost(host);
+        if (brandOwner && !isPlatformAdmin(user.name) && !(await userBelongsToOwner(user, brandOwner))) {
+          loginFailed(`not allowed on ${host}`);
           throw new Error("WRONG_DOMAIN");
         }
+        logActivity({ userId: String(user._id), type: "login", status: "success", message: `Logged in${host ? ` on ${host}` : ""}`, meta: { host } });
 
         let parentTenantName = null;
         if (user.parentTenantId) {
