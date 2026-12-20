@@ -76,6 +76,11 @@ async function fetchImage(url: string) {
 /** Meta catalogues this account can see: business-owned, client, and the ones linked to its WhatsApp accounts. */
 async function listMetaCatalogues(user: any, token: string) {
   const found = new Map<string, { id: string; name: string }>();
+  // Only product ("commerce") catalogues work with WhatsApp; skip travel, hotel, vehicle... ones.
+  const add = (c: any) => {
+    if (c?.vertical && String(c.vertical).toLowerCase() !== "commerce") return;
+    found.set(String(c.id), { id: String(c.id), name: c.name || "Meta catalogue" });
+  };
   const businessIds = new Set<string>(
     [user.metaCatalogBusinessId, ...(user.whatsappNumbers || []).map((n: any) => n.businessId)]
       .map((v) => String(v || "").trim())
@@ -88,7 +93,7 @@ async function listMetaCatalogues(user: any, token: string) {
   for (const b of businessIds) {
     for (const edge of ["owned_product_catalogs", "client_product_catalogs"]) {
       try {
-        for (const c of await graphList(`${encodeURIComponent(b)}/${edge}`, token, { fields: "id,name" }, 5)) found.set(String(c.id), { id: String(c.id), name: c.name || "Meta catalogue" });
+        for (const c of await graphList(`${encodeURIComponent(b)}/${edge}`, token, { fields: "id,name,vertical" }, 5)) add(c);
       } catch (e: any) {
         if (edge === "owned_product_catalogs") errors.push(e.message);
       }
@@ -96,7 +101,7 @@ async function listMetaCatalogues(user: any, token: string) {
   }
   for (const w of wabaIds) {
     try {
-      for (const c of await graphList(`${encodeURIComponent(w)}/product_catalogs`, token, { fields: "id,name" }, 2)) found.set(String(c.id), { id: String(c.id), name: c.name || "Meta catalogue" });
+      for (const c of await graphList(`${encodeURIComponent(w)}/product_catalogs`, token, { fields: "id,name,vertical" }, 2)) add(c);
     } catch {
       // not every WhatsApp account has a catalogue linked
     }
@@ -151,6 +156,8 @@ export async function importFromMeta(userId: string): Promise<MetaImportResult> 
     try {
       items = await graphList(`${encodeURIComponent(mc.id)}/products`, token, { fields: PRODUCT_FIELDS });
     } catch (e: any) {
+      // Backup for when Meta didn't report the type: not a product catalogue, nothing to import.
+      if (/only for catalogues of type|only for catalogs of type/i.test(String(e?.message || ""))) continue;
       result.errors.push(`${mc.name}: ${e.message}`);
       continue;
     }
