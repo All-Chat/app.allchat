@@ -46,6 +46,34 @@ export function getPriceForCategory(user: any, category: string): number {
   }
 }
 
+/** The enabled country whose code matches the start of the phone number (longest code wins). */
+export function matchCountry(user: any, phone: unknown): any | null {
+  const digits = String(phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if (!digits) return null;
+  const list: any[] = Array.isArray(user?.enabledCountries) ? user.enabledCountries : [];
+  let best: any = null;
+  for (const c of list) {
+    const code = String(c?.code ?? "").replace(/\D/g, "");
+    if (code && digits.startsWith(code) && (!best || code.length > String(best.code).replace(/\D/g, "").length)) best = c;
+  }
+  return best;
+}
+
+/**
+ * Price of one template message to this recipient: the price of the recipient's country
+ * (from the payer's country list), or the category price when no country matches.
+ */
+export function getPriceForRecipient(user: any, category: string, phone: unknown): number {
+  const country = matchCountry(user, phone);
+  if (country) {
+    const cat = (category || "MARKETING").toUpperCase().trim();
+    const key = cat === "UTILITY" ? "priceUtility" : cat === "AUTHENTICATION" ? "priceAuthentication" : "priceMarketing";
+    const v = Number(country[key]);
+    if (Number.isFinite(v) && v >= 0) return v;
+  }
+  return getPriceForCategory(user, category);
+}
+
 /**
  * Get the minimum price across all categories for a user.
  * Used to determine if the user can send at least one message.
@@ -89,13 +117,14 @@ export async function hasSufficientBalance(
  */
 export async function hasSufficientBalanceForCategory(
   userId: string,
-  category: string
+  category: string,
+  phone?: unknown
 ): Promise<{ sufficient: boolean; balance: number; price: number; category: string }> {
   const payer = await getPayer(userId);
   if (!payer) return { sufficient: false, balance: 0, price: 0, category };
 
   const balance = payer.balance || 0;
-  const price = getPriceForCategory(payer, category);
+  const price = phone !== undefined ? getPriceForRecipient(payer, category, phone) : getPriceForCategory(payer, category);
 
   if (price === 0) return { sufficient: true, balance, price, category };
 

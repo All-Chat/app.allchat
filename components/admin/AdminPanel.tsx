@@ -365,9 +365,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       const body: any = { userId, action, ...extraData };
 
       if (action === "billing") {
-        body.priceMarketing = Number(editPriceMarketing);
-        body.priceUtility = Number(editPriceUtility);
-        body.priceAuthentication = Number(editPriceAuthentication);
+        // Category prices are hidden and left unchanged (charging uses country prices)
         if (editRecharge !== "" && Number(editRecharge) > 0) body.rechargeAmount = Number(editRecharge);
 
         body.maxEnabledCountries = Number(editMaxCountries) || 0;
@@ -438,9 +436,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
 
   const billingErrors: string[] = [];
   if (isReseller && resellerInfo) {
-    if (r2(editPriceMarketing) < r2(resellerInfo.priceMarketing)) billingErrors.push(`Marketing price must be at least ${formatINR(resellerInfo.priceMarketing)}.`);
-    if (r2(editPriceUtility) < r2(resellerInfo.priceUtility)) billingErrors.push(`Utility price must be at least ${formatINR(resellerInfo.priceUtility)}.`);
-    if (r2(editPriceAuthentication) < r2(resellerInfo.priceAuthentication)) billingErrors.push(`Authentication price must be at least ${formatINR(resellerInfo.priceAuthentication)}.`);
     const ownMax = Number(resellerInfo.maxEnabledCountries) || 0;
     const custMax = Number(editMaxCountries) || 0;
     if (ownMax > 0 && (custMax === 0 || custMax > ownMax)) billingErrors.push(`Max allowed countries must be between 1 and ${ownMax}.`);
@@ -625,9 +620,18 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
             </div>
             <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5 shadow-sm">
               <p className="text-[10px] font-bold uppercase tracking-widest text-amber-700 flex items-center gap-1"><IndianRupee size={11} /> Your prices (lowest you can set)</p>
-              <p className="mt-1 text-sm font-extrabold text-slate-900">
-                M {formatINR(resellerInfo.priceMarketing)} · U {formatINR(resellerInfo.priceUtility)} · A {formatINR(resellerInfo.priceAuthentication)}
-              </p>
+              {(resellerInfo.enabledCountries || []).length > 0 ? (
+                <div className="mt-1 space-y-0.5">
+                  {(resellerInfo.enabledCountries || []).slice(0, 3).map((c: any) => (
+                    <p key={c.code} className="text-xs font-extrabold text-slate-900">
+                      {c.name || `+${c.code}`}: M {formatINR(Number(c.priceMarketing) || 0)} · U {formatINR(Number(c.priceUtility) || 0)} · A {formatINR(Number(c.priceAuthentication) || 0)}
+                    </p>
+                  ))}
+                  {(resellerInfo.enabledCountries || []).length > 3 && <p className="text-[11px] text-slate-500">+{resellerInfo.enabledCountries.length - 3} more countries</p>}
+                </div>
+              ) : (
+                <p className="mt-1 text-xs font-semibold text-slate-600">No country prices set for you yet.</p>
+              )}
               <p className="text-[11px] text-slate-500">
                 {resellerInfo.outgoingMessageBillingEnabled ? `Per message: ${formatINR(resellerInfo.pricePerOutgoingMessage)}. ` : ""}
                 You can charge customers more, never less.
@@ -750,7 +754,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             </p>
                             <p className={`text-xs sm:text-sm font-extrabold ${(user.balance || 0) <= 0 ? "text-red-600" : "text-emerald-600"}`}>{formatINR(user.balance || 0)}</p>
                           </div>
-                          <div className="flex-1 sm:flex-none text-right px-3 py-1.5 sm:px-4 sm:py-2 bg-slate-50 rounded-lg sm:rounded-xl border border-slate-100"><p className="text-[9px] text-slate-400 font-bold uppercase">Prices (M/U/A)</p><div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-extrabold"><span className="text-orange-600" title="Marketing">{formatINR(user.priceMarketing || 0.90)}</span><span className="text-slate-300">/</span><span className="text-blue-600" title="Utility">{formatINR(user.priceUtility || 0.50)}</span><span className="text-slate-300">/</span><span className="text-purple-600" title="Authentication">{formatINR(user.priceAuthentication || 0.30)}</span></div></div>
+                          <div className="flex-1 sm:flex-none text-right px-3 py-1.5 sm:px-4 sm:py-2 bg-slate-50 rounded-lg sm:rounded-xl border border-slate-100" title={(user.enabledCountries || []).map((c: any) => `${c.name || "+" + c.code}: M ${c.priceMarketing} / U ${c.priceUtility} / A ${c.priceAuthentication}`).join("\n") || "No country prices"}><p className="text-[9px] text-slate-400 font-bold uppercase">Country prices</p><p className="text-[10px] sm:text-xs font-extrabold text-slate-700">{(user.enabledCountries || []).length ? `${user.enabledCountries.length} countr${user.enabledCountries.length === 1 ? "y" : "ies"}` : "Not set"}</p></div>
                         </div>
                         <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
                           <button onClick={() => window.open("/", "_blank")} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Open User Dashboard"><ExternalLink size={16} /></button>
@@ -836,17 +840,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {/* ==================== BILLING TAB ==================== */}
                         {editTab === "billing" && (
                           <div className="space-y-5 sm:space-y-6 max-w-2xl">
-                            <div>
-                              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><IndianRupee size={12} /> Category-Based Message Pricing (Global Default)</p>
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                                <div className="p-3 sm:p-4 bg-orange-50 border border-orange-200 rounded-xl"><label className="text-[10px] font-bold text-orange-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Megaphone size={12} /> Marketing</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceMarketing : 0} value={editPriceMarketing} onChange={e => setEditPriceMarketing(e.target.value)} className={`w-full px-3 py-2.5 bg-white border ${isReseller && resellerInfo && r2(editPriceMarketing) < r2(resellerInfo.priceMarketing) ? "border-red-400 text-red-700" : "border-orange-200"} rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 transition-all text-sm font-bold`} /><p className="text-[9px] text-orange-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceMarketing)}` : "Promotional messages"}</p></div>
-                                <div className="p-3 sm:p-4 bg-blue-50 border border-blue-200 rounded-xl"><label className="text-[10px] font-bold text-blue-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Wrench size={12} /> Utility</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceUtility : 0} value={editPriceUtility} onChange={e => setEditPriceUtility(e.target.value)} className={`w-full px-3 py-2.5 bg-white border ${isReseller && resellerInfo && r2(editPriceUtility) < r2(resellerInfo.priceUtility) ? "border-red-400 text-red-700" : "border-blue-200"} rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all text-sm font-bold`} /><p className="text-[9px] text-blue-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceUtility)}` : "Account updates, alerts"}</p></div>
-                                <div className="p-3 sm:p-4 bg-purple-50 border border-purple-200 rounded-xl"><label className="text-[10px] font-bold text-purple-600 uppercase tracking-widest mb-2 flex items-center gap-1.5"><ShieldCheck size={12} /> Authentication</label><input type="number" step="0.01" min={isReseller && resellerInfo ? resellerInfo.priceAuthentication : 0} value={editPriceAuthentication} onChange={e => setEditPriceAuthentication(e.target.value)} className={`w-full px-3 py-2.5 bg-white border ${isReseller && resellerInfo && r2(editPriceAuthentication) < r2(resellerInfo.priceAuthentication) ? "border-red-400 text-red-700" : "border-purple-200"} rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-400 transition-all text-sm font-bold`} /><p className="text-[9px] text-purple-400 mt-1">{isReseller && resellerInfo ? `Lowest: ${formatINR(resellerInfo.priceAuthentication)}` : "OTP, verification codes"}</p></div>
-                              </div>
-                            </div>
+                            {/* Global category prices are hidden: messages are charged by the recipient's country price (below). */}
 
-                            <div className="border-t border-slate-200 pt-5">
-                              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Globe size={12} /> Country-Specific Pricing</p>
+                            <div>
+                              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1.5"><Globe size={12} /> Message Prices by Country</p>
+                              <p className="text-[11px] text-slate-400 mb-3">Each template message is charged at the price of the recipient&apos;s country.</p>
                               <div className="mb-4">
                                 <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Allowed Countries</label>
                                 <input type="number" min={isReseller && resellerInfo?.maxEnabledCountries ? 1 : 0} max={isReseller && resellerInfo?.maxEnabledCountries ? resellerInfo.maxEnabledCountries : undefined} value={editMaxCountries} onChange={e => setEditMaxCountries(e.target.value)} className="w-36 px-3 py-2 bg-white border border-slate-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-bold" />

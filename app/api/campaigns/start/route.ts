@@ -7,7 +7,7 @@ import CampaignReport from "@/models/CampaignReport";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForCategory } from "@/lib/billing";
+import { getPriceForRecipient } from "@/lib/billing";
 import { campaignQueue, Job } from "@/lib/queue";
 
 export const runtime = "nodejs";
@@ -82,7 +82,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, message: "WhatsApp credentials not configured." }, { status: 400 });
 
     const cat = (campaign.templateCategory || "MARKETING").toUpperCase().trim();
-    const bPrice = getPriceForCategory(payer, cat);
+    // Each message is charged by its recipient's country; check the balance against the first one
+    const bPrice = getPriceForRecipient(payer, cat, campaign.phoneNumbers?.[0]);
 
     if (bPrice > 0 && (payer.balance || 0) < bPrice)
       return NextResponse.json({ success: false, message: `Insufficient balance.` }, { status: 402 });

@@ -6,7 +6,7 @@ import CampaignReport from "@/models/CampaignReport";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForCategory } from "@/lib/billing";
+import { getPriceForRecipient } from "@/lib/billing";
 import mongoose from "mongoose";
 
 export async function GET() {
@@ -16,11 +16,11 @@ export async function GET() {
     const userId = session?.user?.id;
     if (!userId) return NextResponse.json({ success: false }, { status: 401 });
 
-    const user = await User.findById(userId).select("enabledCountries priceMarketing priceUtility priceAuthentication pricePerMessage").lean();
+    const PRICE_FIELDS = "enabledCountries priceMarketing priceUtility priceAuthentication pricePerMessage parentTenantId";
+    let user: any = await User.findById(userId).select(PRICE_FIELDS).lean();
     if (!user) return NextResponse.json({ success: false }, { status: 404 });
-
-    const enabledCountries = (user.enabledCountries || []).map((c: any) => ({ ...c }));
-    enabledCountries.sort((a: any, b: any) => String(b.code || "").length - String(a.code || "").length);
+    // Sub-users are charged at their main account's prices
+    if (user.parentTenantId) user = (await User.findOne({ tenantId: user.parentTenantId }).select(PRICE_FIELDS).lean()) || user;
 
     const campaigns = await Campaign.find({ userId }).sort({ createdAt: -1 })
       .select({ _id: 1, name: 1, templateName: 1, templateCategory: 1, status: 1, totalMessages: 1, sentCount: 1, failedCount: 1, totalDeducted: 1, pricePerMessage: 1, scheduledAt: 1, createdAt: 1, updatedAt: 1, startedAt: 1, completedAt: 1, liveStats: 1, phoneNumbers: { $slice: 1 } })
@@ -51,20 +51,10 @@ export async function GET() {
     });
 
     const mappedCampaigns = campaigns.map((c: any) => {
-      let currentPrice = 0;
-      let matchedCountry: any = null;
-      const firstPhone = c.phoneNumbers?.[0] ? String(c.phoneNumbers[0]).replace(/\D/g, "") : "";
-      if (firstPhone) matchedCountry = enabledCountries.find((country: any) => firstPhone.startsWith(String(country.code || "")));
-      if (!matchedCountry && enabledCountries.length > 0) matchedCountry = enabledCountries[0];
-
       const rawCategory = String(c.templateCategory || "").trim().toUpperCase();
       const category = rawCategory === "UTILITY" || rawCategory === "AUTHENTICATION" ? rawCategory : "MARKETING";
-
-      if (matchedCountry) {
-        if (category === "MARKETING") currentPrice = Number(matchedCountry.priceMarketing) || Number(user.priceMarketing) || 0;
-        else if (category === "UTILITY") currentPrice = Number(matchedCountry.priceUtility) || Number(user.priceUtility) || 0;
-        else if (category === "AUTHENTICATION") currentPrice = Number(matchedCountry.priceAuthentication) || Number(user.priceAuthentication) || 0;
-      } else { currentPrice = Number(user.pricePerMessage) || 0; }
+      // Same rule as the actual charge: the recipient's country price, else the category price
+      const currentPrice = getPriceForRecipient(user, category, c.phoneNumbers?.[0]);
 
       const stats = statsMap[c._id.toString()] || {};
       const docCount = stats.docCount || 0;
