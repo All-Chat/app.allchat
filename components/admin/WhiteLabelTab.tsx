@@ -28,6 +28,7 @@ import {
   LayoutDashboard,
   Upload,
   Wand2,
+  KeyRound,
 } from "lucide-react";
 import { toast } from "react-toastify";
 
@@ -83,6 +84,11 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
   const [info, setInfo] = useState<any>(null);
   const [dnsTargets, setDnsTargets] = useState<{ ip: string | null; cname: string | null }>({ ip: null, cname: null });
   const [dnsCheck, setDnsCheck] = useState<any>(null);
+  // The client's own Google Cloud app for Google Sheets (optional)
+  const [gInfo, setGInfo] = useState<{ clientId: string; secretSet: boolean }>({ clientId: "", secretSet: false });
+  const [gClientId, setGClientId] = useState("");
+  const [gSecret, setGSecret] = useState("");
+  const [gSaving, setGSaving] = useState(false);
   const [logoColors, setLogoColors] = useState<string[]>([]);
   const [paletteNote, setPaletteNote] = useState("");
 
@@ -93,6 +99,10 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
     setSsl({ status: d.whiteLabel?.sslStatus || "none", message: d.whiteLabel?.sslMessage || "", at: d.whiteLabel?.sslUpdatedAt || null });
     setInfo(d.user);
     setDnsTargets(d.dns || { ip: null, cname: null });
+    const g = d.whiteLabel?.google || {};
+    setGInfo({ clientId: g.clientId || "", secretSet: !!g.secretSet });
+    setGClientId(g.clientId || "");
+    setGSecret("");
   }, []);
 
   const load = useCallback(async () => {
@@ -233,6 +243,20 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
       toast.error(e?.message || "Couldn't start SSL setup");
     } finally {
       setRetrying(false);
+    }
+  };
+
+  const saveGoogle = async (clear = false) => {
+    setGSaving(true);
+    try {
+      const d = await post(clear ? { action: "google", clear: true } : { action: "google", clientId: gClientId, clientSecret: gSecret });
+      if (!d.success) throw new Error(d.message);
+      apply(d);
+      toast.success(d.message);
+    } catch (e: any) {
+      toast.error(e?.message || "Couldn't save");
+    } finally {
+      setGSaving(false);
     }
   };
 
@@ -533,6 +557,58 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
                 </div>
               </div>
             )}
+          </Card>
+
+          {/* ===== Google Sheets: client's own Google app (optional) ===== */}
+          <Card icon={KeyRound} title="Google Sheets under their brand (optional)" subtitle="Without this, connecting Google Sheets on their domain shows AllChat on Google's screen.">
+            <div className="space-y-3">
+              <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${gInfo.clientId && gInfo.secretSet ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
+                {gInfo.clientId && gInfo.secretSet ? <ShieldCheck className="h-4 w-4" /> : <Info className="h-4 w-4" />}
+                {gInfo.clientId && gInfo.secretSet ? "Using their own Google app: Google shows their name." : "Using AllChat's Google app (default)."}
+              </div>
+              {!(gInfo.clientId && gInfo.secretSet) && saved.brandUrl && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  <p className="font-bold">Using AllChat&apos;s Google app? Add this redirect URI to AllChat&apos;s Google Cloud app once</p>
+                  <p className="mt-0.5">console.cloud.google.com → APIs &amp; Services → Credentials → AllChat&apos;s OAuth client → Authorized redirect URIs:</p>
+                  <div className="mt-1.5"><CopyText value={`https://${saved.brandUrl}/api/google-sheets/callback`} /></div>
+                </div>
+              )}
+              <details className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
+                <summary className="cursor-pointer font-bold text-slate-800">How the client sets up their Google app</summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-5">
+                  <li>In <b>console.cloud.google.com</b> (their own Google account), create a project and enable the <b>Google Sheets API</b> and <b>Google Drive API</b>.</li>
+                  <li><b>OAuth consent screen:</b> app name = their brand, External, In production, scope only <code>.../auth/drive.file</code>. Add their homepage, privacy and terms links.</li>
+                  <li><b>Credentials → Create OAuth client ID → Web application</b>, with:</li>
+                </ol>
+                <div className="mt-2 space-y-1.5 pl-5">
+                  <p>Authorized JavaScript origin:</p>
+                  <CopyText value={saved.brandUrl ? `https://${saved.brandUrl}` : "https://(save the domain first)"} />
+                  <p className="pt-1">Authorized redirect URI:</p>
+                  <CopyText value={saved.brandUrl ? `https://${saved.brandUrl}/api/google-sheets/callback` : "https://(save the domain first)/api/google-sheets/callback"} />
+                </div>
+                <p className="mt-2 pl-5">4. Paste the Client ID and Client Secret below.</p>
+              </details>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Client ID">
+                  <input className={inputCls} value={gClientId} onChange={(e) => setGClientId(e.target.value.trim())} placeholder="1234-abc.apps.googleusercontent.com" />
+                </Field>
+                <Field label="Client Secret">
+                  <input className={inputCls} type="password" value={gSecret} onChange={(e) => setGSecret(e.target.value)} placeholder={gInfo.secretSet ? "•••••••• saved (paste to replace)" : "GOCSPX-…"} autoComplete="off" />
+                </Field>
+              </div>
+              <p className="text-[11px] text-slate-400">Changing or removing it means users who connected with the old app must connect Google Sheets again.</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                {gInfo.clientId && (
+                  <button type="button" onClick={() => { if (confirm("Remove their Google app? Google Sheets on this domain will use AllChat's app again.")) saveGoogle(true); }} disabled={gSaving} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-700 disabled:opacity-50">
+                    Remove
+                  </button>
+                )}
+                <button type="button" onClick={() => saveGoogle(false)} disabled={gSaving || !gClientId || (!gSecret && !gInfo.secretSet) || !saved.brandUrl} className="flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  {gSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save Google app
+                </button>
+              </div>
+              {!saved.brandUrl && <p className="text-[11px] font-semibold text-amber-700">Save a custom domain first: Google needs it for the redirect address.</p>}
+            </div>
           </Card>
         </div>
 

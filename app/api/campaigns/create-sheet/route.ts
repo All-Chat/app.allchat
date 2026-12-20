@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
+import { googleAppForUser } from "@/lib/google-oauth";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 import CampaignReport from "@/models/CampaignReport";
@@ -109,9 +110,9 @@ export async function POST(req: Request) {
       return row;
     });
 
-    const oauth2Client = new OAuth2Client(
-      process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, process.env.NEXTAUTH_URL
-    );
+    // Same Google app that made the user's connection (client's own or AllChat's)
+    const gApp = await googleAppForUser(user);
+    const oauth2Client = new OAuth2Client(gApp.clientId, gApp.clientSecret, gApp.redirectUri);
     oauth2Client.setCredentials({
       access_token: user!.googleTokens!.access_token,
       refresh_token: user!.googleTokens!.refresh_token,
