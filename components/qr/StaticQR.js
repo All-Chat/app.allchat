@@ -141,8 +141,8 @@ export default function StaticQR({ type, design, setDesign, logo, setLogo, toast
   };
 
   return (
-    <div className="grid xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
-      <div className="space-y-6 min-w-0">
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+      <div className="min-w-0 xl:col-start-1 xl:row-start-1">
         <Card>
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
           <p className="text-sm text-slate-500 mb-5">{sub}</p>
@@ -194,7 +194,7 @@ export default function StaticQR({ type, design, setDesign, logo, setLogo, toast
             <div className="space-y-3">
               <Segmented value={f.mode} onChange={set("mode")} options={[{ value: "address", label: "Address / place name" }, { value: "coords", label: "Coordinates" }]} />
               {f.mode === "coords" ? (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                   <Field label="Latitude"><Input value={f.lat || ""} onChange={set("lat")} placeholder="28.6139" /></Field>
                   <Field label="Longitude"><Input value={f.lng || ""} onChange={set("lng")} placeholder="77.2090" /></Field>
                 </div>
@@ -234,12 +234,12 @@ export default function StaticQR({ type, design, setDesign, logo, setLogo, toast
           {type === "bulk" && (
             <div className="space-y-3">
               <TextArea rows={7} value={bulkText} onChange={(e) => { setBulkText(e.target.value); setBulk([]); }} placeholder={"https://google.com\nhttps://youtube.com\nTable 1\nTable 2"} className="font-mono text-xs" />
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
                 <Button onClick={makeBulk} disabled={busy}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Layers size={16} />} Make QR codes</Button>
                 {bulk.length > 0 && <Button variant="ghost" onClick={zipBulk} disabled={busy}><Download size={16} /> Download all (ZIP)</Button>}
               </div>
               {bulk.length > 0 && (
-                <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3 max-h-[420px] overflow-y-auto qr-scroll pr-1">
+                <div className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3 max-h-[420px] overflow-y-auto qr-scroll pr-1">
                   {bulk.map((b, i) => (
                     <a key={i} href={b.src || undefined} download={`qr-${i + 1}.png`} className="block bg-slate-50 rounded-xl p-2 border border-slate-200 hover:border-emerald-500">
                       {b.src ? <img src={b.src} alt={b.line} className="w-full" /> : <div className="aspect-square flex items-center justify-center text-[10px] text-red-600">Too long</div>}
@@ -251,11 +251,13 @@ export default function StaticQR({ type, design, setDesign, logo, setLogo, toast
             </div>
           )}
         </Card>
+      </div>
 
+      <div className="min-w-0 order-last xl:order-none xl:col-start-1 xl:row-start-2">
         <DesignPanel design={design} setDesign={setDesign} logo={logo} setLogo={setLogo} />
       </div>
 
-      <div className="xl:sticky xl:top-24">
+      <div className="min-w-0 xl:col-start-2 xl:row-start-1 xl:row-span-2 xl:self-start xl:sticky xl:top-24">
         {type === "bulk" ? (
           <QRPreview data={(bulkText.split("\n").find((l) => l.trim()) || "").trim() || null} design={design} logo={logo} toast={toast} emptyText="Your design preview shows here" name="qrcode" />
         ) : (

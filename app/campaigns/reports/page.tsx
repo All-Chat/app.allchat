@@ -791,7 +791,7 @@ function ReportsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-gray-900">
+    <div className="bg-slate-50 text-gray-900">
       <Sidebar />
 
       {isDownloadModalOpen && (
@@ -893,7 +893,7 @@ function ReportsPage() {
         </div>
       )}
 
-      <div className="md:ml-64 flex h-screen overflow-hidden">
+      <div className="md:ml-64 flex h-[calc(100dvh-4rem)] overflow-hidden">
         <div className={`w-full md:w-80 bg-white md:border-r border-slate-200 flex flex-col shadow-sm flex-shrink-0 ${showCampaignList ? "flex" : "hidden md:flex"}`}>
           <div className="md:hidden h-14 bg-[#f0f2f5] flex items-center px-4 border-b border-slate-200 flex-shrink-0">
             <span className="font-bold text-gray-800 text-lg tracking-tight flex-1">Reports</span>

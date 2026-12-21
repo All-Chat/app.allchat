@@ -12,7 +12,7 @@ import PageLoader from "@/components/ui/PageLoader";
 import {
   Type, Image, Video, FileText, MousePointerClick, ExternalLink, Phone,
   Trash2, Send, Loader2, Upload, X, Globe, AlertTriangle, CheckCircle2,
-  Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces, LayoutTemplate } from "lucide-react";
+  Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces, LayoutTemplate, List, ListOrdered, Quote } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -311,6 +311,28 @@ export default function TemplatesPage() {
     replaceBodyKeepingScroll(newText, start, start + formatted.length);
   };
 
+  // Adds (or removes) "- ", "1. " or "> " at the start of every selected line.
+  const prefixLines = (kind: "bullet" | "number" | "quote") => {
+    const textarea = bodyRef.current;
+    if (!textarea) return;
+    const lineStart = bodyText.lastIndexOf("\n", textarea.selectionStart - 1) + 1;
+    let lineEnd = bodyText.indexOf("\n", textarea.selectionEnd);
+    if (lineEnd === -1) lineEnd = bodyText.length;
+    const lines = bodyText.substring(lineStart, lineEnd).split("\n");
+    const re = kind === "bullet" ? /^- / : kind === "number" ? /^\d+\. / : /^> /;
+    const remove = lines.every((l) => re.test(l));
+    const block = lines
+      .map((l, i) => {
+        if (remove) return l.replace(re, "");
+        const clean = l.replace(/^(- |\d+\. |> )/, "");
+        return (kind === "bullet" ? "- " : kind === "number" ? `${i + 1}. ` : "> ") + clean;
+      })
+      .join("\n");
+    const newText = bodyText.substring(0, lineStart) + block + bodyText.substring(lineEnd);
+    if (newText.length > 1024) return;
+    replaceBodyKeepingScroll(newText, lineStart, lineStart + block.length);
+  };
+
   // ✅ NEW: Add Variable Handler
   const addVariable = () => {
     const textarea = bodyRef.current;
@@ -522,11 +544,11 @@ export default function TemplatesPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    <div className="bg-gray-50 text-gray-900">
       <Sidebar />
 
-      <main className="md:ml-64 flex h-screen overflow-hidden">
-        <div className="flex-1 overflow-y-auto">
+      <main className="md:ml-64 flex min-h-[calc(100dvh-4rem)] items-start bg-gray-50">
+        <div className="flex-1 min-w-0">
           <div className="max-w-xl mx-auto p-4 sm:p-8">
             <PageHeader
               className="mb-6"
@@ -794,7 +816,7 @@ export default function TemplatesPage() {
                   <h3 className="text-xs font-bold text-gray-800 mb-3">Body</h3>
                   
                   {/* ✅ NEW: Formatting Toolbar */}
-                  <div className="flex gap-1 mb-2 p-1 bg-gray-50 rounded-lg border border-gray-100">
+                  <div className="flex flex-wrap gap-1 mb-2 p-1 bg-gray-50 rounded-lg border border-gray-100">
                     <button type="button" onClick={() => applyFormatting("*")} className="p-1.5 rounded hover:bg-gray-200 text-gray-600 transition" title="Bold">
                       <Bold size={14} />
                     </button>
@@ -806,6 +828,18 @@ export default function TemplatesPage() {
                     </button>
                     <button type="button" onClick={() => applyFormatting("```")} className="p-1.5 rounded hover:bg-gray-200 text-gray-600 transition" title="Monospace">
                       <Code2 size={14} />
+                    </button>
+
+                    <div className="w-px bg-gray-200 mx-1 my-0.5"></div>
+
+                    <button type="button" onClick={() => prefixLines("bullet")} className="p-1.5 rounded hover:bg-gray-200 text-gray-600 transition" title="Bulleted list">
+                      <List size={14} />
+                    </button>
+                    <button type="button" onClick={() => prefixLines("number")} className="p-1.5 rounded hover:bg-gray-200 text-gray-600 transition" title="Numbered list">
+                      <ListOrdered size={14} />
+                    </button>
+                    <button type="button" onClick={() => prefixLines("quote")} className="p-1.5 rounded hover:bg-gray-200 text-gray-600 transition" title="Quote">
+                      <Quote size={14} />
                     </button>
                     
                     <div className="w-px bg-gray-200 mx-1 my-0.5"></div>
@@ -940,8 +974,9 @@ export default function TemplatesPage() {
         </div>
 
         {/* Live Preview - Hidden on mobile/tablets */}
-        <div className="hidden lg:flex w-[420px] bg-white border-l border-gray-100 items-center justify-center p-8 sticky top-0 h-screen">
-          <div className="w-[320px] min-h-[600px] bg-[#ECE5DD] rounded-3xl shadow-xl overflow-hidden flex flex-col border border-gray-200">
+        <div className="hidden lg:flex flex-col w-[420px] shrink-0 self-stretch bg-white border-l border-gray-100">
+          <div className="sticky top-16 flex h-[calc(100dvh-4rem)] flex-col items-center overflow-y-auto p-8">
+          <div className="my-auto w-[320px] min-h-[600px] shrink-0 bg-[#ECE5DD] rounded-3xl shadow-xl overflow-hidden flex flex-col border border-gray-200">
             <div className="bg-[#075E54] h-[50px] flex items-end pb-2 px-4 text-white">
               <span className="text-xs font-bold">WhatsApp Preview</span>
             </div>
@@ -1032,6 +1067,7 @@ export default function TemplatesPage() {
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </div>
       </main>

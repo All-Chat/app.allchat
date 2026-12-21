@@ -69,7 +69,11 @@ export default function PageHeader({
             </div>
           </div>
 
-          {actions && <div className="flex flex-wrap items-center gap-2 @2xl:shrink-0 @2xl:justify-end">{actions}</div>}
+          {actions && (
+            <div className="flex flex-wrap items-center gap-2 [&>*]:flex-1 [&>*]:justify-center @md:[&>*]:flex-none @2xl:shrink-0 @2xl:justify-end">
+              {actions}
+            </div>
+          )}
         </div>
 
         {children && <div className="mt-5 border-t border-slate-100 pt-5">{children}</div>}

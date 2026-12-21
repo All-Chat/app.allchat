@@ -1033,7 +1033,7 @@ export default function ChatPage() {
     <>
       <Sidebar />
 
-      <div className="flex flex-col md:flex-row h-screen bg-[#f0f2f5] text-gray-900 font-sans overflow-hidden">
+      <div className="flex flex-col md:flex-row h-[calc(100dvh-4rem)] bg-[#f0f2f5] text-gray-900 font-sans overflow-hidden">
         <div className="flex-1 md:ml-64 flex overflow-hidden">
 
           {/* ═══════ LEFT PANEL: CHAT LIST ═══════ */}
