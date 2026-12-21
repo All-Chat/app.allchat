@@ -289,7 +289,7 @@ export async function syncAssets(ownerId: string) {
       await graph(`/${p.id}/subscribed_apps`, {
         token: p.access_token,
         method: "POST",
-        body: { subscribed_fields: "messages,messaging_postbacks,message_reads,feed,leadgen" },
+        body: { subscribed_fields: "messages,messaging_postbacks,message_echoes,message_reads,feed,leadgen" },
       });
       webhookSubscribed = true;
     } catch (e: any) {
