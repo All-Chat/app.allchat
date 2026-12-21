@@ -1,0 +1,83 @@
+import mongoose, { Schema, Model } from "mongoose";
+
+export type SocialPostType = "feed" | "reel" | "story" | "video";
+
+export interface ISocialPostTarget {
+  accountId: string;
+  platform: "facebook" | "instagram";
+  name: string;
+  status: "pending" | "published" | "failed";
+  remoteId?: string | null;
+  permalink?: string | null;
+  error?: string | null;
+  publishedAt?: Date | null;
+}
+
+/** A post made in the AllChat publisher: drafted, scheduled or published to one or more accounts. */
+export interface ISocialPost {
+  userId: string;
+  createdBy?: string | null;
+  createdByName?: string;
+  postType: SocialPostType;
+  caption: string;
+  link?: string;
+  firstComment?: string;
+  media: { url: string; type: "image" | "video"; name?: string }[];
+  targets: ISocialPostTarget[];
+  status: "draft" | "scheduled" | "publishing" | "published" | "partial" | "failed";
+  scheduledAt?: Date | null;
+  publishedAt?: Date | null;
+  attempts: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+const TargetSchema = new Schema<ISocialPostTarget>(
+  {
+    accountId: { type: String, required: true },
+    platform: { type: String, enum: ["facebook", "instagram"], required: true },
+    name: { type: String, default: "" },
+    status: { type: String, enum: ["pending", "published", "failed"], default: "pending" },
+    remoteId: { type: String, default: null },
+    permalink: { type: String, default: null },
+    error: { type: String, default: null },
+    publishedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const MediaSchema = new Schema(
+  { url: { type: String, required: true }, type: { type: String, enum: ["image", "video"], required: true }, name: { type: String, default: "" } },
+  { _id: false }
+);
+
+const SocialPostSchema = new Schema<ISocialPost>(
+  {
+    userId: { type: String, required: true, index: true },
+    createdBy: { type: String, default: null },
+    createdByName: { type: String, default: "" },
+    postType: { type: String, enum: ["feed", "reel", "story", "video"], default: "feed" },
+    caption: { type: String, default: "", maxlength: 63206 },
+    link: { type: String, default: "" },
+    firstComment: { type: String, default: "" },
+    media: { type: [MediaSchema], default: [] },
+    targets: { type: [TargetSchema], default: [] },
+    status: {
+      type: String,
+      enum: ["draft", "scheduled", "publishing", "published", "partial", "failed"],
+      default: "draft",
+      index: true,
+    },
+    scheduledAt: { type: Date, default: null, index: true },
+    publishedAt: { type: Date, default: null },
+    attempts: { type: Number, default: 0 },
+  },
+  { timestamps: true }
+);
+
+SocialPostSchema.index({ status: 1, scheduledAt: 1 });
+
+const SocialPost: Model<ISocialPost> =
+  (mongoose.models.SocialPost as Model<ISocialPost>) || mongoose.model<ISocialPost>("SocialPost", SocialPostSchema);
+
+export default SocialPost;

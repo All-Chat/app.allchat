@@ -1,0 +1,398 @@
+/* eslint-disable react-hooks/set-state-in-effect */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  Link2, RefreshCw, Unplug, CheckCircle2, XCircle, AlertTriangle, Copy, ChevronDown, Webhook, Users, Image as ImageIcon,
+  Megaphone, ShieldCheck, Clock, BookOpen,
+} from "lucide-react";
+import {
+  MetaPage, useMetaStatus, useToast, api, card, btn, AccountAvatar, PlatformBadge, Toggle, fmtNum, timeAgo, Spinner, accountLabel,
+  fmtMoney, SocialAccount, ConnectPrompt,
+} from "@/components/meta/MetaUI";
+import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
+
+const AD_STATUS: Record<number, [string, string]> = {
+  1: ["Active", "bg-emerald-50 text-emerald-700"],
+  2: ["Disabled", "bg-rose-50 text-rose-700"],
+  3: ["Unsettled", "bg-amber-50 text-amber-700"],
+  7: ["Pending review", "bg-amber-50 text-amber-700"],
+  9: ["In grace period", "bg-amber-50 text-amber-700"],
+  101: ["Closed", "bg-slate-100 text-slate-600"],
+};
+
+function AccountsInner() {
+  const { status, loading, reload } = useMetaStatus();
+  const [toast, show] = useToast();
+  const params = useSearchParams();
+  const router = useRouter();
+  const [syncing, setSyncing] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [showSetup, setShowSetup] = useState(false);
+  const [now] = useState(() => Date.now());
+
+  // Message after coming back from Facebook
+  useEffect(() => {
+    const err = params.get("error");
+    if (params.get("connected")) show(`Connected! ${params.get("pages") || 0} Page(s) and ${params.get("ads") || 0} ad account(s) found.`);
+    else if (err) show(err, "error");
+    if (err || params.get("connected")) router.replace("/social/accounts");
+  }, [params, router, show]);
+
+  const sync = async () => {
+    setSyncing(true);
+    try {
+      const r = await api("/api/meta/status", { method: "POST" });
+      show(`Refreshed: ${r.pages} Page(s), ${r.adAccounts} ad account(s).`);
+      reload();
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const toggle = async (a: SocialAccount, enabled: boolean) => {
+    try {
+      await api("/api/meta/status", { method: "PATCH", json: { accountId: a.id, enabled } });
+      reload();
+      show(enabled ? `${accountLabel(a)} is on in AllChat.` : `${accountLabel(a)} is paused in AllChat.`);
+    } catch (e: any) {
+      show(e.message, "error");
+    }
+  };
+
+  const setDefaultAd = async (id: string) => {
+    try {
+      await api("/api/meta/status", { method: "PATCH", json: { defaultAdAccountId: id } });
+      reload();
+      show("Default ad account updated.");
+    } catch (e: any) {
+      show(e.message, "error");
+    }
+  };
+
+  const disconnect = async () => {
+    setDisconnecting(true);
+    try {
+      await api("/api/meta/status", { method: "DELETE" });
+      show("Facebook & Instagram disconnected.");
+      setConfirmOff(false);
+      reload();
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  const copy = (t: string) => {
+    navigator.clipboard.writeText(t);
+    show("Copied");
+  };
+
+  const pages = status?.accounts.filter((a) => a.platform === "facebook") || [];
+  const igs = status?.accounts.filter((a) => a.platform === "instagram") || [];
+  const granted = status?.permissions.filter((p) => p.granted).length || 0;
+  const daysLeft = status?.tokenExpiresAt ? Math.ceil((new Date(status.tokenExpiresAt).getTime() - now) / 86400000) : null;
+
+  return (
+    <MetaPage
+      icon={Link2}
+      title="Connected Accounts"
+      description="Your Facebook Pages, Instagram accounts and ad accounts in AllChat."
+      status={status}
+      loading={loading}
+      requireConnection={false}
+      actions={
+        status?.connected ? (
+          <>
+            <button onClick={sync} disabled={syncing} className={btn.secondary}>
+              {syncing ? <Spinner /> : <RefreshCw className="h-4 w-4" />} Refresh
+            </button>
+            {status.isOwner && (
+              <a href="/api/meta/auth/start" className={btn.secondary}>
+                <FacebookIcon className="h-4 w-4 text-[#1877F2]" /> Add Pages / permissions
+              </a>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {toast}
+      {!status?.connected ? (
+        <ConnectPrompt status={status} />
+      ) : (
+        <>
+          {/* Login summary */}
+          <div className={`${card} flex flex-col gap-4 p-5 sm:flex-row sm:items-center`}>
+            <div className="flex flex-1 items-center gap-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {status.user?.picture ? <img src={status.user.picture} alt="" className="h-12 w-12 rounded-full" /> : <div className="h-12 w-12 rounded-full bg-slate-100" />}
+              <div>
+                <p className="flex items-center gap-2 font-semibold text-slate-900">
+                  {status.user?.name}{" "}
+                  {status.status === "EXPIRED" ? (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Login expired</span>
+                  ) : (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Connected</span>
+                  )}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Last refreshed {timeAgo(status.lastSyncedAt)} · {granted}/{status.permissions.length} permissions
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3 text-center sm:w-[360px]">
+              <Stat icon={FacebookIcon} label="Pages" value={pages.length} tone="text-[#1877F2]" />
+              <Stat icon={InstagramIcon} label="Instagram" value={igs.length} tone="text-pink-600" />
+              <Stat icon={Megaphone} label="Ad accounts" value={status.adAccounts.length} tone="text-violet-600" />
+            </div>
+          </div>
+
+          {status.status !== "EXPIRED" && daysLeft !== null && daysLeft <= 10 && (
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="flex-1">
+                Your Facebook login ends in <b>{Math.max(0, daysLeft)} day(s)</b>. Posting, inbox and leads keep working after that, but Meta Ads will need a reconnect. Renew now to get another 60 days.
+              </span>
+              <a href="/api/meta/auth/start" className="font-semibold underline">
+                Renew now
+              </a>
+            </div>
+          )}
+          {status.setup.isLocalhost && (
+            <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                AllChat is running on <b>{status.setup.publicBase}</b>. Meta can&apos;t reach localhost, so webhooks (DMs, leads) and photo/video uploads only work on your live
+                domain.
+              </span>
+            </div>
+          )}
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <AccountList title="Facebook Pages" icon={FacebookIcon} list={pages} empty="No Pages shared with AllChat." onToggle={toggle} isOwner={status.isOwner} />
+            <AccountList
+              title="Instagram accounts"
+              icon={InstagramIcon}
+              list={igs}
+              empty="No Instagram professional accounts found. Link one to a Facebook Page in the Instagram app, then press Refresh."
+              onToggle={toggle}
+              isOwner={status.isOwner}
+            />
+          </div>
+
+          {/* Ad accounts */}
+          <section className={card}>
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+                <Megaphone className="h-4 w-4 text-violet-600" /> Ad accounts
+              </h3>
+              <Link href="/meta-ads" className="text-xs font-semibold text-emerald-700 hover:underline">
+                Open Ad Campaigns →
+              </Link>
+            </div>
+            {status.adAccounts.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-slate-500">No ad accounts. Make sure your Facebook user has access to an ad account in Business Manager and that ads permissions were allowed.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {status.adAccounts.map((a) => {
+                  const [label, cls] = AD_STATUS[a.status] || ["Unknown", "bg-slate-100 text-slate-600"];
+                  const isDef = status.defaultAdAccountId === a.id;
+                  return (
+                    <div key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-800">{a.name}</p>
+                        <p className="text-xs text-slate-500">
+                          ID {a.accountId} · {a.currency} · {a.timezone} · spent {fmtMoney(Number(a.amountSpent || 0) / 100, a.currency)} all time
+                        </p>
+                      </div>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{label}</span>
+                      {isDef ? (
+                        <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">Default</span>
+                      ) : (
+                        <button onClick={() => setDefaultAd(a.id)} className={btn.ghost}>
+                          Make default
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Permissions */}
+          <section className={card}>
+            <div className="border-b border-slate-100 px-5 py-4">
+              <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" /> Permissions
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">Missing ones? Click &quot;Add Pages / permissions&quot; and keep every switch on in the Facebook window.</p>
+            </div>
+            <div className="grid gap-x-6 gap-y-2 p-5 sm:grid-cols-2 lg:grid-cols-3">
+              {status.permissions.map((p) => (
+                <div key={p.scope} className="flex items-start gap-2 text-sm">
+                  {p.granted ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />}
+                  <span>
+                    <span className={p.granted ? "text-slate-700" : "text-slate-500"}>{p.label}</span>
+                    <span className="block font-mono text-[10px] text-slate-400">{p.scope}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Setup details for the Meta app (owner / admin) */}
+      {status && (
+        <section className={card}>
+          <button onClick={() => setShowSetup((v) => !v)} className="flex w-full items-center justify-between px-5 py-4 text-left">
+            <span className="flex items-center gap-2 font-semibold text-slate-900">
+              <Webhook className="h-4 w-4 text-slate-500" /> Meta app setup (for your developer)
+            </span>
+            <ChevronDown className={`h-4 w-4 text-slate-400 transition ${showSetup ? "rotate-180" : ""}`} />
+          </button>
+          {showSetup && (
+            <div className="space-y-3 border-t border-slate-100 px-5 py-4 text-sm">
+              <CopyRow label="Valid OAuth Redirect URI" value={status.setup.redirectUri} onCopy={copy} />
+              <CopyRow label="Webhook callback URL (Page + Instagram objects)" value={status.setup.webhookUrl} onCopy={copy} />
+              <p className="text-xs text-slate-500">
+                Verify token: the value of <code className="rounded bg-slate-100 px-1">META_SOCIAL_VERIFY_TOKEN</code> in .env.local. Subscribe the Page object to{" "}
+                <i>messages, messaging_postbacks, message_echoes, feed, leadgen</i> and the Instagram object to <i>messages, comments</i>.
+              </p>
+              <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                <BookOpen className="h-3.5 w-3.5" /> Full step-by-step guide: <code className="rounded bg-slate-100 px-1">docs/META_SOCIAL_SETUP.md</code>
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {status?.connected && status.isOwner && (
+        <section className="rounded-2xl border border-rose-100 bg-white p-5">
+          {!confirmOff ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-semibold text-slate-900">Disconnect Facebook & Instagram</p>
+                <p className="text-sm text-slate-500">Stops publishing, inbox, ads and lead sync. Leads and messages already in AllChat stay.</p>
+              </div>
+              <button onClick={() => setConfirmOff(true)} className={btn.danger}>
+                <Unplug className="h-4 w-4" /> Disconnect
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-rose-700">Disconnect now? Scheduled posts will fail until you reconnect.</p>
+              <div className="flex gap-2">
+                <button onClick={() => setConfirmOff(false)} className={btn.secondary}>
+                  Cancel
+                </button>
+                <button onClick={disconnect} disabled={disconnecting} className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-700">
+                  {disconnecting && <Spinner />} Yes, disconnect
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </MetaPage>
+  );
+}
+
+function Stat({ icon: Icon, label, value, tone }: { icon: any; label: string; value: number; tone: string }) {
+  return (
+    <div className="rounded-xl bg-slate-50 px-2 py-2.5">
+      <Icon className={`mx-auto h-4 w-4 ${tone}`} />
+      <p className="mt-1 text-lg font-bold text-slate-900">{value}</p>
+      <p className="text-[11px] text-slate-500">{label}</p>
+    </div>
+  );
+}
+
+function CopyRow({ label, value, onCopy }: { label: string; value: string; onCopy: (v: string) => void }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-semibold text-slate-500">{label}</p>
+      <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+        <code className="flex-1 truncate text-xs text-slate-700">{value}</code>
+        <button onClick={() => onCopy(value)} className={btn.ghost}>
+          <Copy className="h-3.5 w-3.5" /> Copy
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AccountList({
+  title,
+  icon: Icon,
+  list,
+  empty,
+  onToggle,
+  isOwner,
+}: {
+  title: string;
+  icon: any;
+  list: SocialAccount[];
+  empty: string;
+  onToggle: (a: SocialAccount, v: boolean) => void;
+  isOwner: boolean;
+}) {
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+          <Icon className="h-4 w-4" /> {title}
+        </h3>
+        <span className="text-xs text-slate-500">{list.length}</span>
+      </div>
+      {list.length === 0 ? (
+        <p className="px-5 py-6 text-sm text-slate-500">{empty}</p>
+      ) : (
+        <div className="divide-y divide-slate-100">
+          {list.map((a) => (
+            <div key={a.id} className={`flex items-center gap-3 px-5 py-3.5 ${a.enabled ? "" : "opacity-60"}`}>
+              <AccountAvatar account={a} size={42} />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 truncate text-sm font-semibold text-slate-800">
+                  {accountLabel(a)} <PlatformBadge platform={a.platform} />
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Users className="h-3 w-3" /> {fmtNum(a.followers)} followers
+                  </span>
+                  {a.platform === "instagram" ? (
+                    <span className="inline-flex items-center gap-1">
+                      <ImageIcon className="h-3 w-3" /> {fmtNum(a.mediaCount)} posts
+                    </span>
+                  ) : (
+                    a.category && <span>{a.category}</span>
+                  )}
+                  <span className={`inline-flex items-center gap-1 ${a.webhookSubscribed ? "text-emerald-600" : "text-amber-600"}`}>
+                    <Webhook className="h-3 w-3" /> {a.webhookSubscribed ? "Live updates on" : "Live updates off"}
+                  </span>
+                </p>
+              </div>
+              <Toggle on={a.enabled} onChange={(v) => onToggle(a, v)} disabled={!isOwner} />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function AccountsPage() {
+  return (
+    <Suspense>
+      <AccountsInner />
+    </Suspense>
+  );
+}

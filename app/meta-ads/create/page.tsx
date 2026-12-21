@@ -1,0 +1,862 @@
+/* eslint-disable react-hooks/set-state-in-effect */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Rocket, MousePointerClick, Megaphone, Heart, UserPlus, Wallet, Users, LayoutTemplate, Image as ImageIcon, ClipboardCheck, Check, ChevronLeft,
+  ChevronRight, Search, X, MapPin, Sparkles, Info, AlertTriangle, ImagePlus, Globe, MoreHorizontal, ThumbsUp, MessageCircle, Share2, PauseCircle,
+  PartyPopper, ShieldAlert,
+} from "lucide-react";
+import { MetaPage, useMetaStatus, useToast, api, card, btn, input, Spinner, fmtMoney, fmtNum, AccountAvatar, accountLabel } from "@/components/meta/MetaUI";
+import { useAdAccount, AdAccountPicker } from "@/components/meta/AdsBar";
+import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
+
+const OBJECTIVES = [
+  { id: "OUTCOME_TRAFFIC", label: "Traffic", icon: MousePointerClick, text: "Send people to your website or WhatsApp link.", tone: "from-sky-500 to-blue-600" },
+  { id: "OUTCOME_LEADS", label: "Leads", icon: UserPlus, text: "Collect names & phone numbers with an instant form. Leads land in your CRM.", tone: "from-emerald-500 to-teal-600" },
+  { id: "OUTCOME_ENGAGEMENT", label: "Engagement", icon: Heart, text: "Get more likes, comments and shares.", tone: "from-pink-500 to-rose-600" },
+  { id: "OUTCOME_AWARENESS", label: "Awareness", icon: Megaphone, text: "Show your ad to as many people as possible.", tone: "from-violet-500 to-purple-600" },
+] as const;
+
+const STEPS = [
+  { label: "Goal", icon: Rocket },
+  { label: "Budget", icon: Wallet },
+  { label: "Audience", icon: Users },
+  { label: "Placements", icon: LayoutTemplate },
+  { label: "Ad", icon: ImageIcon },
+  { label: "Review", icon: ClipboardCheck },
+];
+
+const FB_POS = [
+  ["feed", "Facebook Feed"],
+  ["story", "Facebook Stories"],
+  ["facebook_reels", "Facebook Reels"],
+  ["video_feeds", "Video feeds"],
+  ["marketplace", "Marketplace"],
+  ["right_hand_column", "Right column"],
+  ["search", "Search results"],
+];
+const IG_POS = [
+  ["stream", "Instagram Feed"],
+  ["story", "Instagram Stories"],
+  ["reels", "Instagram Reels"],
+  ["explore", "Explore"],
+  ["explore_home", "Explore home"],
+  ["profile_feed", "Profile feed"],
+];
+const CTAS: [string, string][] = [
+  ["LEARN_MORE", "Learn more"],
+  ["SHOP_NOW", "Shop now"],
+  ["SIGN_UP", "Sign up"],
+  ["CONTACT_US", "Contact us"],
+  ["BOOK_TRAVEL", "Book now"],
+  ["GET_OFFER", "Get offer"],
+  ["GET_QUOTE", "Get quote"],
+  ["APPLY_NOW", "Apply now"],
+  ["ORDER_NOW", "Order now"],
+  ["SUBSCRIBE", "Subscribe"],
+  ["DOWNLOAD", "Download"],
+  ["WHATSAPP_MESSAGE", "Send WhatsApp message"],
+];
+const QUICK_COUNTRIES: [string, string][] = [
+  ["IN", "India"],
+  ["US", "United States"],
+  ["GB", "United Kingdom"],
+  ["AE", "UAE"],
+  ["CA", "Canada"],
+  ["AU", "Australia"],
+  ["SG", "Singapore"],
+];
+const SPECIAL = [
+  ["HOUSING", "Housing"],
+  ["EMPLOYMENT", "Employment"],
+  ["FINANCIAL_PRODUCTS_SERVICES", "Credit / financial"],
+  ["ISSUES_ELECTIONS_POLITICS", "Social issues, elections or politics"],
+];
+
+const todayLocal = () => {
+  const d = new Date(Date.now() + 15 * 60 * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+export default function CreateAdPage() {
+  const { status, loading } = useMetaStatus();
+  const [toast, show] = useToast();
+  const { act, setAct, account } = useAdAccount(status);
+  const cur = account?.currency || "INR";
+  const [step, setStep] = useState(0);
+  const [mountedAt] = useState(() => Date.now());
+
+  // Draft
+  const [objective, setObjective] = useState<string>("OUTCOME_TRAFFIC");
+  const [name, setName] = useState("");
+  const [special, setSpecial] = useState<string[]>([]);
+  const [budgetType, setBudgetType] = useState<"daily" | "lifetime">("daily");
+  const [budget, setBudget] = useState<number>(500);
+  const [startTime, setStartTime] = useState(todayLocal());
+  const [endTime, setEndTime] = useState("");
+  const [countries, setCountries] = useState<string[]>(["IN"]);
+  const [locations, setLocations] = useState<{ key: string; type: string; name: string }[]>([]);
+  const [ageMin, setAgeMin] = useState(18);
+  const [ageMax, setAgeMax] = useState(65);
+  const [gender, setGender] = useState<0 | 1 | 2>(0);
+  const [interests, setInterests] = useState<{ id: string; name: string }[]>([]);
+  const [autoPlacements, setAutoPlacements] = useState(true);
+  const [fbPos, setFbPos] = useState<string[]>(["feed", "story", "facebook_reels"]);
+  const [igPos, setIgPos] = useState<string[]>(["stream", "story", "reels"]);
+  const [pageId, setPageId] = useState("");
+  const [igId, setIgId] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [primaryText, setPrimaryText] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [description, setDescription] = useState("");
+  const [link, setLink] = useState("");
+  const [cta, setCta] = useState("LEARN_MORE");
+  const [leadFormId, setLeadFormId] = useState("");
+
+  const [forms, setForms] = useState<any[] | null>(null);
+  const [estimate, setEstimate] = useState<{ lower: number; upper: number; error?: string } | null>(null);
+  const [estimating, setEstimating] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [done, setDone] = useState<any | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const pages = useMemo(() => (status?.accounts || []).filter((a) => a.platform === "facebook" && a.enabled), [status]);
+  const igForPage = (status?.accounts || []).find((a) => a.platform === "instagram" && a.pageId === pageId);
+
+  useEffect(() => {
+    if (!pageId && pages.length) setPageId(pages[0].id);
+  }, [pages, pageId]);
+  useEffect(() => setIgId(igForPage?.id || ""), [igForPage]);
+  useEffect(() => {
+    if (objective === "OUTCOME_LEADS") setCta((c) => (c === "LEARN_MORE" ? "SIGN_UP" : c));
+  }, [objective]);
+  useEffect(() => {
+    if (!name) setName(`${OBJECTIVES.find((o) => o.id === objective)?.label} · ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lead forms for the chosen Page
+  useEffect(() => {
+    if (objective !== "OUTCOME_LEADS" || forms) return;
+    api("/api/meta/leads/forms")
+      .then((r) => setForms(r.forms))
+      .catch(() => setForms([]));
+  }, [objective, forms]);
+
+  const draft = () => ({
+    act,
+    name,
+    objective,
+    specialAdCategories: special,
+    budgetType,
+    budget,
+    startTime: startTime ? new Date(startTime).toISOString() : undefined,
+    endTime: endTime ? new Date(endTime).toISOString() : undefined,
+    audience: { countries, locations, ageMin, ageMax, genders: gender ? [gender] : [], interests },
+    placements: { automatic: autoPlacements, facebook: fbPos, instagram: igForPage ? igPos : [] },
+    creative: { pageId, instagramId: igId || undefined, imageUrl, primaryText, headline, description, link, cta, leadFormId: leadFormId || undefined },
+  });
+
+  // Audience size, a moment after the audience changes
+  useEffect(() => {
+    if (!act || step !== 2 || (!countries.length && !locations.length)) return;
+    setEstimating(true);
+    const t = setTimeout(async () => {
+      try {
+        setEstimate(await api("/api/meta/ads/targeting", { method: "POST", json: draft() }));
+      } catch (e: any) {
+        setEstimate({ lower: 0, upper: 0, error: e.message });
+      } finally {
+        setEstimating(false);
+      }
+    }, 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [act, step, countries, locations, ageMin, ageMax, gender, interests, objective]);
+
+  const uploadImage = async (f: File) => {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await api("/api/meta/media", { method: "POST", body: fd });
+      if (r.kind !== "image") throw new Error("Please choose a photo (JPG or PNG).");
+      setImageUrl(r.url);
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Per-step checks
+  const stepErrors = (s: number): string[] => {
+    const e: string[] = [];
+    if (s === 0 && !name.trim()) e.push("Give your campaign a name.");
+    if (s === 1) {
+      if (!(budget > 0)) e.push("Enter a budget.");
+      if (budgetType === "lifetime" && !endTime) e.push("A lifetime budget needs an end date.");
+      if (endTime && new Date(endTime) <= new Date(startTime || mountedAt)) e.push("The end date must be after the start.");
+    }
+    if (s === 2 && !countries.length && !locations.length) e.push("Choose at least one country or city.");
+    if (s === 2 && ageMin > ageMax) e.push("Minimum age is above maximum age.");
+    if (s === 3 && !autoPlacements && !fbPos.length && !igPos.length) e.push("Pick at least one placement.");
+    if (s === 4) {
+      if (!pageId) e.push("Choose the Facebook Page the ad runs from.");
+      if (!imageUrl) e.push("Add an image.");
+      if (!primaryText.trim()) e.push("Write the primary text.");
+      if (!headline.trim()) e.push("Write a headline.");
+      if (objective === "OUTCOME_LEADS" && !leadFormId) e.push("Choose an instant form.");
+      if (objective !== "OUTCOME_LEADS" && !/^https?:\/\//.test(link)) e.push("Add the website link (https://…).");
+    }
+    return e;
+  };
+  const errs = stepErrors(step);
+  const allErrs = [0, 1, 2, 3, 4].flatMap(stepErrors);
+
+  const create = async () => {
+    setCreating(true);
+    try {
+      const r = await api("/api/meta/ads/campaigns", { method: "POST", json: draft() });
+      setDone(r);
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const goLiveNow = async () => {
+    try {
+      await api(`/api/meta/ads/campaigns/${done.campaignId}`, { method: "PATCH", json: { act, status: "ACTIVE" } });
+      setDone({ ...done, live: true });
+      show("Campaign is live. Meta will review the ad first (usually within a day).");
+    } catch (e: any) {
+      show(e.message, "error");
+    }
+  };
+
+  const days = endTime ? Math.max(1, Math.ceil((new Date(endTime).getTime() - new Date(startTime || mountedAt).getTime()) / 86400000)) : null;
+  const pageAcc = pages.find((p) => p.id === pageId);
+  const objectiveInfo = OBJECTIVES.find((o) => o.id === objective)!;
+  const pageForms = (forms || []).filter((f) => f.pageId === pageId && f.status === "ACTIVE");
+
+  return (
+    <MetaPage
+      icon={Rocket}
+      title="Create Ad Campaign"
+      description="Build a Facebook & Instagram campaign step by step. It's created paused — nothing is spent until you turn it on."
+      status={status}
+      loading={loading}
+      need="ads"
+      wide
+      actions={status ? <AdAccountPicker status={status} act={act} onChange={setAct} /> : undefined}
+    >
+      {toast}
+      {done ? (
+        <div className={`${card} mx-auto max-w-xl p-8 text-center`}>
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+            {done.live ? <Rocket className="h-7 w-7" /> : <PartyPopper className="h-7 w-7" />}
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">{done.live ? "Your campaign is live!" : "Campaign created — paused"}</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            {done.live
+              ? "Meta reviews every new ad before it starts showing. You'll see results in Ad Campaigns."
+              : `"${name}" is ready in ${account?.name}. Nothing has been spent. Turn it on when you're happy with it.`}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            {!done.live && (
+              <button onClick={goLiveNow} className={btn.primary}>
+                <Rocket className="h-4 w-4" /> Turn on now ({fmtMoney(budget, cur)}
+                {budgetType === "daily" ? "/day" : " total"})
+              </button>
+            )}
+            <Link href="/meta-ads" className={btn.secondary}>
+              Go to Ad Campaigns
+            </Link>
+            <button onClick={() => (setDone(null), setStep(0), setName(""))} className={btn.secondary}>
+              Create another
+            </button>
+          </div>
+        </div>
+      ) : pages.length === 0 ? (
+        <div className={`${card} p-8 text-center text-sm text-slate-600`}>Ads run from a Facebook Page. Connect a Page in Social Media → Connected Accounts first.</div>
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-[220px_minmax(0,1fr)_340px]">
+          {/* Steps */}
+          <nav className={`${card} h-fit p-3`}>
+            {STEPS.map((s, i) => {
+              const ok = i < step && stepErrors(i).length === 0;
+              return (
+                <button
+                  key={s.label}
+                  onClick={() => i <= step + 1 && (i <= step || errs.length === 0) && setStep(i)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${
+                    i === step ? "bg-emerald-50 text-emerald-800" : "text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs ${
+                      ok ? "bg-emerald-600 text-white" : i === step ? "bg-white text-emerald-700 ring-2 ring-emerald-500" : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {ok ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                  </span>
+                  {s.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Step body */}
+          <section className={`${card} p-6`}>
+            {step === 0 && (
+              <div className="space-y-6">
+                <H t="What do you want from this campaign?" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {OBJECTIVES.map((o) => (
+                    <button
+                      key={o.id}
+                      onClick={() => setObjective(o.id)}
+                      className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
+                        objective === o.id ? "border-emerald-400 bg-emerald-50/50 ring-4 ring-emerald-500/10" : "border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${o.tone} text-white`}>
+                        <o.icon className="h-5 w-5" />
+                      </span>
+                      <span>
+                        <span className="block font-semibold text-slate-900">{o.label}</span>
+                        <span className="text-xs text-slate-500">{o.text}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <Field label="Campaign name">
+                  <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={200} />
+                </Field>
+                <Field label="Special ad category" hint="Required by Meta if your ad is about these topics. Targeting options become limited.">
+                  <div className="flex flex-wrap gap-2">
+                    {SPECIAL.map(([v, l]) => (
+                      <Chip key={v} on={special.includes(v)} onClick={() => setSpecial((s) => (s.includes(v) ? s.filter((x) => x !== v) : [...s, v]))}>
+                        {l}
+                      </Chip>
+                    ))}
+                  </div>
+                </Field>
+              </div>
+            )}
+
+            {step === 1 && (
+              <div className="space-y-6">
+                <H t="How much do you want to spend?" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    ["daily", "Daily budget", "An average amount each day. Easy to control."],
+                    ["lifetime", "Lifetime budget", "A total for the whole campaign. Needs an end date."],
+                  ].map(([v, l, t]) => (
+                    <button
+                      key={v}
+                      onClick={() => setBudgetType(v as any)}
+                      className={`rounded-2xl border p-4 text-left ${budgetType === v ? "border-emerald-400 bg-emerald-50/50 ring-4 ring-emerald-500/10" : "border-slate-200"}`}
+                    >
+                      <p className="font-semibold text-slate-900">{l}</p>
+                      <p className="text-xs text-slate-500">{t}</p>
+                    </button>
+                  ))}
+                </div>
+                <Field label={`Amount (${cur})`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input type="number" min={1} value={budget} onChange={(e) => setBudget(Number(e.target.value))} className={`${input} max-w-[200px] text-lg font-semibold`} />
+                    {(cur === "INR" ? [300, 500, 1000, 2500] : [10, 20, 50, 100]).map((v) => (
+                      <Chip key={v} on={budget === v} onClick={() => setBudget(v)}>
+                        {fmtMoney(v, cur).replace(/\.00$/, "")}
+                      </Chip>
+                    ))}
+                  </div>
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Start">
+                    <input type="datetime-local" value={startTime} onChange={(e) => setStartTime(e.target.value)} className={input} />
+                  </Field>
+                  <Field label={budgetType === "lifetime" ? "End (required)" : "End (optional)"}>
+                    <input type="datetime-local" value={endTime} min={startTime} onChange={(e) => setEndTime(e.target.value)} className={input} />
+                  </Field>
+                </div>
+                <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+                  {budgetType === "daily" ? (
+                    <>
+                      You&apos;ll spend about <b>{fmtMoney(budget, cur)}</b> a day{days ? <> — around <b>{fmtMoney(budget * days, cur)}</b> over {days} days</> : <> (≈ <b>{fmtMoney(budget * 30.4, cur)}</b> a month) until you pause it</>}.
+                      Meta may spend up to 75% more on good days, but never more than 7× the daily budget in a week.
+                    </>
+                  ) : (
+                    <>
+                      You&apos;ll spend at most <b>{fmtMoney(budget, cur)}</b> in total{days ? <> — about {fmtMoney(budget / days, cur)} a day over {days} days</> : null}.
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-6">
+                <H t="Who should see your ad?" />
+                <Field label="Locations">
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    {QUICK_COUNTRIES.map(([c, l]) => (
+                      <Chip key={c} on={countries.includes(c)} onClick={() => setCountries((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))}>
+                        {l}
+                      </Chip>
+                    ))}
+                  </div>
+                  <TargetSearch
+                    act={act}
+                    type="location"
+                    placeholder="Search a city, state or country…"
+                    onPick={(r) => {
+                      if (r.type === "country") setCountries((s) => (s.includes(r.key) ? s : [...s, r.key]));
+                      else setLocations((s) => (s.some((x) => x.key === r.key) ? s : [...s, { key: r.key, type: r.type, name: r.label }]));
+                    }}
+                  />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {countries
+                      .filter((c) => !QUICK_COUNTRIES.some(([q]) => q === c))
+                      .map((c) => (
+                        <Tag key={c} onRemove={() => setCountries((s) => s.filter((x) => x !== c))}>
+                          <Globe className="h-3 w-3" /> {c}
+                        </Tag>
+                      ))}
+                    {locations.map((l) => (
+                      <Tag key={l.key} onRemove={() => setLocations((s) => s.filter((x) => x.key !== l.key))}>
+                        <MapPin className="h-3 w-3" /> {l.name}
+                        {l.type === "city" && <span className="opacity-60">+25 km</span>}
+                      </Tag>
+                    ))}
+                  </div>
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label={`Age: ${ageMin} – ${ageMax === 65 ? "65+" : ageMax}`}>
+                    <div className="flex items-center gap-2">
+                      <select value={ageMin} onChange={(e) => setAgeMin(Number(e.target.value))} className={input}>
+                        {Array.from({ length: 48 }, (_, i) => i + 18).map((a) => (
+                          <option key={a}>{a}</option>
+                        ))}
+                      </select>
+                      <span className="text-slate-400">to</span>
+                      <select value={ageMax} onChange={(e) => setAgeMax(Number(e.target.value))} className={input}>
+                        {Array.from({ length: 48 }, (_, i) => i + 18).map((a) => (
+                          <option key={a} value={a}>
+                            {a === 65 ? "65+" : a}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </Field>
+                  <Field label="Gender">
+                    <div className="flex gap-2">
+                      {[
+                        [0, "All"],
+                        [1, "Men"],
+                        [2, "Women"],
+                      ].map(([v, l]) => (
+                        <Chip key={v} on={gender === v} onClick={() => setGender(v as any)}>
+                          {l}
+                        </Chip>
+                      ))}
+                    </div>
+                  </Field>
+                </div>
+                <Field label="Interests (optional)" hint="People who match any of these. Leave empty for broad targeting — often cheapest.">
+                  <TargetSearch act={act} type="interest" placeholder="e.g. Fitness, Real estate, Cars…" onPick={(r) => setInterests((s) => (s.some((x) => x.id === r.id) ? s : [...s, { id: r.id, name: r.name }]))} />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {interests.map((i) => (
+                      <Tag key={i.id} onRemove={() => setInterests((s) => s.filter((x) => x.id !== i.id))}>
+                        <Sparkles className="h-3 w-3" /> {i.name}
+                      </Tag>
+                    ))}
+                  </div>
+                </Field>
+                {special.length > 0 && (
+                  <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" /> With a special ad category, Meta ignores age, gender and some interest choices.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-6">
+                <H t="Where should the ad appear?" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button onClick={() => setAutoPlacements(true)} className={`rounded-2xl border p-4 text-left ${autoPlacements ? "border-emerald-400 bg-emerald-50/50 ring-4 ring-emerald-500/10" : "border-slate-200"}`}>
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                      <Sparkles className="h-4 w-4 text-emerald-600" /> Advantage+ placements
+                    </p>
+                    <p className="text-xs text-slate-500">Recommended. Meta shows the ad wherever it performs best.</p>
+                  </button>
+                  <button onClick={() => setAutoPlacements(false)} className={`rounded-2xl border p-4 text-left ${!autoPlacements ? "border-emerald-400 bg-emerald-50/50 ring-4 ring-emerald-500/10" : "border-slate-200"}`}>
+                    <p className="font-semibold text-slate-900">Manual placements</p>
+                    <p className="text-xs text-slate-500">Choose exactly where the ad shows.</p>
+                  </button>
+                </div>
+                {!autoPlacements && (
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <PosGroup title="Facebook" icon={<FacebookIcon className="h-4 w-4 text-[#1877F2]" />} options={FB_POS} value={fbPos} onChange={setFbPos} />
+                    {igForPage ? (
+                      <PosGroup title="Instagram" icon={<InstagramIcon className="h-4 w-4 text-pink-600" />} options={IG_POS} value={igPos} onChange={setIgPos} />
+                    ) : (
+                      <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Link an Instagram account to the chosen Page to also place ads on Instagram.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="space-y-5">
+                <H t="Design your ad" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Facebook Page">
+                    <select value={pageId} onChange={(e) => setPageId(e.target.value)} className={input}>
+                      {pages.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Instagram account">
+                    <div className={`${input} flex items-center gap-2 bg-slate-50`}>
+                      {igForPage ? (
+                        <>
+                          <InstagramIcon className="h-4 w-4 text-pink-600" /> {accountLabel(igForPage)}
+                        </>
+                      ) : (
+                        <span className="text-slate-400">Uses the Page (no Instagram linked)</span>
+                      )}
+                    </div>
+                  </Field>
+                </div>
+                <Field label="Image" hint="1080×1080 (square) works everywhere. Keep text on the image short.">
+                  <div className="flex items-center gap-4">
+                    <button
+                      onClick={() => fileRef.current?.click()}
+                      className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-emerald-300"
+                    >
+                      {uploading ? (
+                        <Spinner className="h-5 w-5 text-emerald-600" />
+                      ) : imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <ImagePlus className="h-6 w-6 text-slate-400" />
+                      )}
+                    </button>
+                    <div className="flex-1 space-y-2">
+                      <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="…or paste a public image link" className={input} />
+                      {imageUrl && (
+                        <button onClick={() => setImageUrl("")} className="text-xs text-slate-500 hover:text-rose-600">
+                          Remove image
+                        </button>
+                      )}
+                    </div>
+                    <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0])} />
+                  </div>
+                </Field>
+                <Field label="Primary text" hint={`${primaryText.length} characters · the first ~125 show before "See more"`}>
+                  <textarea value={primaryText} onChange={(e) => setPrimaryText(e.target.value)} rows={3} className={input} placeholder="Tell people what you offer and why they should act now." />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Headline" hint={`${headline.length}/40 recommended`}>
+                    <input value={headline} onChange={(e) => setHeadline(e.target.value)} className={input} placeholder="e.g. 20% off this week" />
+                  </Field>
+                  <Field label="Description (optional)">
+                    <input value={description} onChange={(e) => setDescription(e.target.value)} className={input} placeholder="e.g. Free delivery across India" />
+                  </Field>
+                </div>
+                {objective === "OUTCOME_LEADS" ? (
+                  <Field label="Instant form" hint="Leads from this form sync into AllChat → Lead Ads automatically.">
+                    {forms === null ? (
+                      <Spinner className="h-4 w-4 text-emerald-600" />
+                    ) : pageForms.length === 0 ? (
+                      <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        No active instant forms on {pageAcc?.name}. Create one in Meta Business Suite → Instant forms, then come back.
+                      </p>
+                    ) : (
+                      <select value={leadFormId} onChange={(e) => setLeadFormId(e.target.value)} className={input}>
+                        <option value="">Choose a form…</option>
+                        {pageForms.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                ) : (
+                  <Field label="Website link" hint="Tip: use a wa.me link to open a WhatsApp chat with your business.">
+                    <input value={link} onChange={(e) => setLink(e.target.value)} className={input} placeholder="https://yourwebsite.com/offer" />
+                  </Field>
+                )}
+                <Field label="Button">
+                  <select value={cta} onChange={(e) => setCta(e.target.value)} className={input}>
+                    {CTAS.map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            )}
+
+            {step === 5 && (
+              <div className="space-y-5">
+                <H t="Check everything" />
+                <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200 text-sm">
+                  <RV k="Ad account" v={`${account?.name} (${cur})`} />
+                  <RV k="Goal" v={`${objectiveInfo.label} · "${name}"`} onEdit={() => setStep(0)} />
+                  <RV
+                    k="Budget"
+                    v={`${fmtMoney(budget, cur)} ${budgetType === "daily" ? "per day" : "total"} · from ${new Date(startTime).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${endTime ? ` to ${new Date(endTime).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : ", no end date"}`}
+                    onEdit={() => setStep(1)}
+                  />
+                  <RV
+                    k="Audience"
+                    v={`${[...countries, ...locations.map((l) => l.name)].join(", ")} · age ${ageMin}-${ageMax === 65 ? "65+" : ageMax} · ${["everyone", "men", "women"][gender]}${interests.length ? ` · ${interests.map((i) => i.name).join(", ")}` : ""}`}
+                    onEdit={() => setStep(2)}
+                  />
+                  <RV k="Placements" v={autoPlacements ? "Advantage+ (automatic)" : [...fbPos.map((p) => `FB ${p}`), ...(igForPage ? igPos.map((p) => `IG ${p}`) : [])].join(", ")} onEdit={() => setStep(3)} />
+                  <RV k="Ad" v={`${headline || "—"} · ${CTAS.find((c) => c[0] === cta)?.[1]}`} onEdit={() => setStep(4)} />
+                </dl>
+                {allErrs.length > 0 ? (
+                  <ul className="space-y-1">
+                    {allErrs.map((e) => (
+                      <li key={e} className="flex items-center gap-2 text-sm text-rose-600">
+                        <AlertTriangle className="h-4 w-4" /> {e}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="flex items-start gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                    <PauseCircle className="mt-0.5 h-4 w-4 shrink-0" /> The campaign, ad set and ad are created <b>paused</b>. No money is spent until you turn it on.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Footer */}
+            <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5">
+              <button onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0} className={btn.secondary}>
+                <ChevronLeft className="h-4 w-4" /> Back
+              </button>
+              <div className="flex items-center gap-3">
+                {errs.length > 0 && step < 5 && <span className="hidden text-xs text-rose-600 sm:block">{errs[0]}</span>}
+                {step < 5 ? (
+                  <button onClick={() => setStep((s) => s + 1)} disabled={errs.length > 0} className={btn.primary}>
+                    Next <ChevronRight className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button onClick={create} disabled={creating || allErrs.length > 0} className={btn.primary}>
+                    {creating ? <Spinner /> : <Rocket className="h-4 w-4" />} Create campaign (paused)
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Side: audience + preview */}
+          <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+            <div className={`${card} p-4`}>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Estimated audience</p>
+              {estimating ? (
+                <Spinner className="mt-2 h-4 w-4 text-emerald-600" />
+              ) : estimate && estimate.upper ? (
+                <>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">
+                    {fmtNum(estimate.lower)} – {fmtNum(estimate.upper)}
+                  </p>
+                  <p className="text-xs text-slate-500">people a month · {estimate.upper < 50000 ? "narrow" : estimate.upper > 20000000 ? "very broad" : "good size"}</p>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-500 to-sky-500"
+                      style={{ width: `${Math.min(100, Math.max(6, (Math.log10(estimate.upper || 1) / 8) * 100))}%` }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">{estimate?.error || "Shown on the Audience step."}</p>
+              )}
+            </div>
+            <div className={`${card} p-4`}>
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Ad preview · Facebook Feed</p>
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="flex items-center gap-2 px-3 py-2.5">
+                  {pageAcc ? <AccountAvatar account={pageAcc} size={34} /> : <div className="h-8 w-8 rounded-full bg-slate-200" />}
+                  <div className="flex-1">
+                    <p className="text-xs font-semibold">{pageAcc?.name || "Your Page"}</p>
+                    <p className="text-[10px] text-slate-500">Sponsored · <Globe className="inline h-2.5 w-2.5" /></p>
+                  </div>
+                  <MoreHorizontal className="h-4 w-4 text-slate-400" />
+                </div>
+                <p className="whitespace-pre-wrap px-3 pb-2 text-[13px] leading-snug">{primaryText || <span className="text-slate-400">Your primary text…</span>}</p>
+                {imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={imageUrl} alt="" className="aspect-square w-full object-cover" />
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center bg-slate-100 text-slate-300">
+                    <ImageIcon className="h-10 w-10" />
+                  </div>
+                )}
+                <div className="flex items-center gap-3 bg-slate-50 px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[10px] uppercase text-slate-500">{objective === "OUTCOME_LEADS" ? "Instant form" : link.replace(/^https?:\/\//, "").split("/")[0] || "yourwebsite.com"}</p>
+                    <p className="truncate text-sm font-semibold">{headline || "Your headline"}</p>
+                    {description && <p className="truncate text-xs text-slate-500">{description}</p>}
+                  </div>
+                  <span className="shrink-0 rounded-md bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800">{CTAS.find((c) => c[0] === cta)?.[1]}</span>
+                </div>
+                <div className="flex justify-around border-t border-slate-100 py-1.5 text-xs font-semibold text-slate-500">
+                  <span className="flex items-center gap-1">
+                    <ThumbsUp className="h-3.5 w-3.5" /> Like
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <MessageCircle className="h-3.5 w-3.5" /> Comment
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Share2 className="h-3.5 w-3.5" /> Share
+                  </span>
+                </div>
+              </div>
+            </div>
+            <p className="flex items-start gap-1.5 px-1 text-[11px] text-slate-500">
+              <Info className="mt-0.5 h-3 w-3 shrink-0" /> Every new ad is reviewed by Meta before it runs, usually within 24 hours.
+            </p>
+          </aside>
+        </div>
+      )}
+    </MetaPage>
+  );
+}
+
+function H({ t }: { t: string }) {
+  return <h2 className="text-lg font-bold text-slate-900">{t}</h2>;
+}
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</label>
+      {children}
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${on ? "border-emerald-500 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+    >
+      {children}
+    </button>
+  );
+}
+function Tag({ children, onRemove }: { children: React.ReactNode; onRemove: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-2.5 pr-1 text-xs font-semibold text-slate-700">
+      {children}
+      <button onClick={onRemove} className="rounded-full p-0.5 hover:bg-slate-200">
+        <X className="h-3 w-3" />
+      </button>
+    </span>
+  );
+}
+function RV({ k, v, onEdit }: { k: string; v: string; onEdit?: () => void }) {
+  return (
+    <div className="flex gap-4 px-4 py-3">
+      <dt className="w-28 shrink-0 text-slate-500">{k}</dt>
+      <dd className="flex-1 text-slate-800">{v}</dd>
+      {onEdit && (
+        <button onClick={onEdit} className="text-xs font-semibold text-emerald-700 hover:underline">
+          Edit
+        </button>
+      )}
+    </div>
+  );
+}
+function PosGroup({ title, icon, options, value, onChange }: { title: string; icon: React.ReactNode; options: string[][]; value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div>
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+        {icon} {title}
+      </p>
+      <div className="space-y-1.5">
+        {options.map(([v, l]) => (
+          <label key={v} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+            <input type="checkbox" checked={value.includes(v)} onChange={() => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])} className="h-4 w-4 accent-emerald-600" />
+            {l}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TargetSearch({ act, type, placeholder, onPick }: { act: string | null; type: "interest" | "location"; placeholder: string; onPick: (r: any) => void }) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (q.trim().length < 2) return setRes([]);
+    setBusy(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await api(`/api/meta/ads/targeting?type=${type}&q=${encodeURIComponent(q.trim())}&act=${act || ""}`);
+        setRes(r.results);
+        setOpen(true);
+      } catch {
+        setRes([]);
+      } finally {
+        setBusy(false);
+      }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [q, type, act]);
+  return (
+    <div className="relative">
+      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => res.length && setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} placeholder={placeholder} className={`${input} pl-9`} />
+      {busy && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />}
+      {open && res.length > 0 && (
+        <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+          {res.map((r) => (
+            <button
+              key={r.id || r.key}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onPick(r);
+                setQ("");
+                setRes([]);
+                setOpen(false);
+              }}
+              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-slate-800">{r.label || r.name}</span>
+                {r.path && <span className="block truncate text-[11px] text-slate-400">{r.path}</span>}
+              </span>
+              <span className="shrink-0 text-[11px] text-slate-400">{type === "location" ? r.type : r.size ? `${fmtNum(r.size)} people` : ""}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -51,7 +51,20 @@ import {
   Sparkles,
   ScanLine,
   Contact,
+  Share2,
+  Link2,
+  PenSquare,
+  CalendarRange,
+  MessageSquareMore,
+  ChartLine,
+  Target,
+  Rocket,
+  Gauge,
+  UserPlus,
+  ClipboardList,
+  RefreshCcw,
 } from "lucide-react";
+import { MetaIcon } from "@/components/meta/BrandIcons";
 
 export type IconType = React.ComponentType<{ className?: string }>;
 
@@ -85,6 +98,18 @@ export const categories: NavCategory[] = [
     ],
   },
   {
+    title: "Social Media",
+    icon: Share2,
+    items: [
+      { name: "Connected Accounts", icon: Link2, href: "/social/accounts" },
+      { name: "Create Post", icon: PenSquare, href: "/social/publish" },
+      { name: "Content Calendar", icon: CalendarRange, href: "/social/calendar" },
+      { name: "Social Inbox", icon: MessageSquareMore, href: "/social/inbox" },
+      { name: "Comments", icon: MessageCircle, href: "/social/comments" },
+      { name: "Social Insights", icon: ChartLine, href: "/social/insights" },
+    ],
+  },
+  {
     title: "Campaigns",
     icon: Megaphone,
     items: [
@@ -100,6 +125,24 @@ export const categories: NavCategory[] = [
       { name: "Create Drip Campaign", icon: CirclePlus, href: "/drip-campaigns/create" },
       { name: "Drip Campaign List", icon: ListOrdered, href: "/drip-campaigns" },
       { name: "Drip Reports", icon: ChartPie, href: "/drip-campaigns/reports" },
+    ],
+  },
+  {
+    title: "Meta Ads",
+    icon: MetaIcon,
+    items: [
+      { name: "Ad Campaigns", icon: Target, href: "/meta-ads" },
+      { name: "Create Ad Campaign", icon: Rocket, href: "/meta-ads/create" },
+      { name: "Ad Performance", icon: Gauge, href: "/meta-ads/performance" },
+    ],
+  },
+  {
+    title: "Lead Ads",
+    icon: UserPlus,
+    items: [
+      { name: "Lead Submissions", icon: Inbox, href: "/lead-ads" },
+      { name: "Lead Forms", icon: ClipboardList, href: "/lead-ads/forms" },
+      { name: "Lead Sync Settings", icon: RefreshCcw, href: "/lead-ads/settings" },
     ],
   },
   {

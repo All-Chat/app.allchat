@@ -422,5 +422,27 @@ export async function register() {
       };
       setTimeout(runAppointments, 12000);
     }
+
+    // ==========================================
+    // Social publisher: scheduled Facebook / Instagram posts (every minute)
+    // Each post is claimed atomically before publishing, so it is never posted twice.
+    // ==========================================
+    if (!g.__socialPublishLoopStarted) {
+      g.__socialPublishLoopStarted = true;
+      const runSocial = async () => {
+        try {
+          const { connectDB } = await import("@/lib/mongodb");
+          const { publishDuePosts } = await import("@/lib/meta-publish");
+          await connectDB();
+          const n = await publishDuePosts();
+          if (n) console.log(`📣 [Social] published ${n} scheduled post(s)`);
+        } catch (error: any) {
+          console.error("[Social] Loop error:", error?.message || error);
+        } finally {
+          setTimeout(runSocial, 60000);
+        }
+      };
+      setTimeout(runSocial, 15000);
+    }
   }
 }
