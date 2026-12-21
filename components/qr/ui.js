@@ -14,7 +14,7 @@ export function useToasts() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.k !== k)), 3200);
   }, []);
   const view = (
-    <div className="fixed top-20 right-5 z-[60] flex flex-col gap-2 pointer-events-none">
+    <div className="fixed top-20 left-4 right-4 sm:left-auto sm:right-5 z-[60] flex flex-col items-stretch sm:items-end gap-2 pointer-events-none">
       {toasts.map((t) => (
         <div key={t.k} className={cx("px-4 py-3 rounded-xl text-sm font-semibold shadow-lg qr-slide", t.type === "error" ? "bg-red-600 text-white" : "bg-slate-900 text-white")}>
           {t.message}
@@ -86,14 +86,14 @@ export function ColorInput({ label, value, onChange }) {
 
 export function Segmented({ options, value, onChange, size = "md" }) {
   return (
-    <div className="flex p-1 bg-slate-100 rounded-xl gap-1">
+    <div className="flex flex-wrap sm:flex-nowrap p-1 bg-slate-100 rounded-xl gap-1">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
           className={cx(
-            "flex-1 rounded-lg font-semibold transition",
+            "flex-1 min-w-0 px-1.5 rounded-lg font-semibold leading-tight transition",
             size === "sm" ? "py-1.5 text-[11px]" : "py-2 text-xs",
             value === o.value ? "bg-white text-emerald-800 shadow-sm" : "text-slate-500 hover:text-slate-800"
           )}

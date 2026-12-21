@@ -328,7 +328,7 @@ export default function TeamInboxPage() {
   return (
     // ✅ Fixed-height shell: the page itself never scrolls. Only the thread
     // list and the message area (below) get their own independent scrollbars.
-    <div className="h-screen bg-slate-50 text-gray-900 overflow-hidden flex flex-col">
+    <div className="h-[calc(100dvh-4rem)] bg-slate-50 text-gray-900 overflow-hidden flex flex-col">
       <Sidebar />
       <div className="md:ml-64 flex-1 flex flex-col min-h-0 p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto w-full flex-1 flex flex-col min-h-0">

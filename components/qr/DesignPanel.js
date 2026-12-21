@@ -120,7 +120,7 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
             type="button"
             onClick={() => setTab(t.id)}
             className={cx(
-              "flex items-center gap-1.5 px-4 py-3 text-xs font-bold whitespace-nowrap border-b-2 -mb-px transition",
+              "flex shrink-0 items-center gap-1.5 px-3 sm:px-4 py-3 text-xs font-bold whitespace-nowrap border-b-2 -mb-px transition",
               tab === t.id ? "border-emerald-600 text-emerald-800 bg-white" : "border-transparent text-slate-500 hover:text-slate-800"
             )}
           >
@@ -129,7 +129,7 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
         ))}
       </div>
 
-      <div className="p-5">
+      <div className="p-4 sm:p-5">
         {tab === "designs" && (
           <div className={cx("grid gap-2.5", compact ? "grid-cols-3 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-4 xl:grid-cols-5")}>
             {presetThumbs.map((p) => (
@@ -144,7 +144,7 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
           <div className="space-y-6">
             <div>
               <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Dot pattern</h4>
-              <div className="grid grid-cols-4 sm:grid-cols-5 xl:grid-cols-7 gap-2">
+              <div className="grid grid-cols-3 min-[420px]:grid-cols-4 sm:grid-cols-5 xl:grid-cols-7 gap-2">
                 {dotThumbs.map((s) => (
                   <Tile key={s.id} active={design.dotStyle === s.id} onClick={() => set({ dotStyle: s.id, preset: null })} label={s.label}>
                     {s.src && <img src={s.src} alt={s.label} className="w-full aspect-square rounded-md" />}
@@ -180,7 +180,7 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
         {tab === "colors" && (
           <div className="space-y-5">
             <Toggle checked={design.gradient.enabled} onChange={(v) => setGrad({ enabled: v })} label="Use a gradient for the dots" />
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 gap-3">
               {design.gradient.enabled ? (
                 <>
                   <ColorInput label="Gradient start" value={design.gradient.c1} onChange={(v) => setGrad({ c1: v })} />
@@ -210,7 +210,7 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
 
         {tab === "logo" && !hideLogo && (
           <div className="space-y-5">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
               {logo ? (
                 <div className="flex items-center gap-3">
                   <img src={logo.src} alt="Logo" className="w-16 h-16 object-contain rounded-xl border border-slate-200 bg-white p-1" />
@@ -219,14 +219,14 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
                   </button>
                 </div>
               ) : null}
-              <label className="flex-1 h-16 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center gap-2 cursor-pointer hover:bg-slate-50 text-sm font-semibold text-slate-500">
+              <label className="flex-1 min-w-[180px] h-16 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center gap-2 cursor-pointer hover:bg-slate-50 text-sm font-semibold text-slate-500">
                 <Upload size={16} /> {logo ? "Change logo" : "Upload your logo"}
                 <input type="file" accept="image/*" onChange={onLogoFile} className="hidden" />
               </label>
             </div>
             <div>
               <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Or pick an icon</h4>
-              <div className="grid grid-cols-8 gap-2">
+              <div className="grid grid-cols-6 sm:grid-cols-8 gap-2">
                 {LOGO_ICONS.map((t) => (
                   <button key={t} type="button" title={BRAND_ICONS[t].label} onClick={() => pickIcon(t)} className={cx("aspect-square rounded-xl border-2 flex items-center justify-center hover:bg-slate-50", logo?.icon === t ? "border-emerald-600 bg-emerald-50" : "border-slate-200")}>
                     <BrandIcon type={t} size={20} />
@@ -249,7 +249,7 @@ export default function DesignPanel({ design, setDesign, logo, setLogo, hideLogo
 
         {tab === "frame" && (
           <div className="space-y-5">
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-3 min-[420px]:grid-cols-4 sm:grid-cols-5 gap-2">
               {FRAMES.map((f) => (
                 <Tile key={f.id} active={design.frame === f.id} onClick={() => set({ frame: f.id })} label={f.label}>
                   <FrameIcon id={f.id} />

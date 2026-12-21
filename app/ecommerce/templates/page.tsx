@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
+import WhatsAppEditor from '@/components/WhatsAppEditor'
+import { renderWhatsApp } from '@/components/WhatsAppText'
 import {
   AlertCircle,
   CheckCircle2,
@@ -686,23 +688,13 @@ export default function CommerceTemplatesPage() {
                       <label className={labelClass}>
                         Message body {kind.includes('CAROUSEL') ? '(shown above the cards)' : ''}
                       </label>
-                      <textarea
-                        className={`${inputClass} min-h-[96px]`}
+                      <WhatsAppEditor
                         maxLength={1024}
+                        minHeight={110}
                         value={bodyText}
-                        onChange={(e) => setBodyText(e.target.value)}
+                        onChange={setBodyText}
                         placeholder="Hi {{1}}, check out this week's picks for you!"
                       />
-                      <div className="mt-1 flex justify-between text-[11px] text-gray-400">
-                        <button
-                          type="button"
-                          className="font-semibold text-emerald-600 hover:underline"
-                          onClick={() => setBodyText((t) => `${t}{{${varCount(t) + 1}}}`)}
-                        >
-                          + Add variable
-                        </button>
-                        <span>{bodyText.length}/1024</span>
-                      </div>
                       {bodyExamples.length > 0 && (
                         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                           {bodyExamples.map((v, i) => (
@@ -1136,11 +1128,11 @@ function CardEditor({
 
         <div className="sm:col-span-2">
           <label className={labelClass}>Card text (max 160)</label>
-          <textarea
-            className={`${inputClass} min-h-[64px]`}
+          <WhatsAppEditor
             maxLength={160}
+            minHeight={64}
             value={card.body}
-            onChange={(e) => onChange({ body: e.target.value })}
+            onChange={(body) => onChange({ body })}
             placeholder="Cotton tee – ₹499. Use code {{1}} for 10% off"
           />
           {card.bodyExamples.length > 0 && (
@@ -1348,7 +1340,7 @@ function Preview(props: {
               </div>
             </div>
           )}
-          <p className="whitespace-pre-wrap">{props.body || 'Your message body…'}</p>
+          <p className="whitespace-pre-wrap">{props.body ? renderWhatsApp(props.body) : 'Your message body…'}</p>
           {props.footer && (kind === 'CATALOG' || kind === 'MPM') && (
             <p className="mt-1 text-[11px] text-gray-400">{props.footer}</p>
           )}
@@ -1380,7 +1372,7 @@ function Preview(props: {
                       </div>
                       <div className="p-2 text-xs">
                         {item.title && <p className="font-semibold">{item.title}</p>}
-                        <p className="whitespace-pre-wrap text-gray-700">{item.text || '…'}</p>
+                        <p className="whitespace-pre-wrap text-gray-700">{item.text ? renderWhatsApp(item.text) : '…'}</p>
                       </div>
                       {item.buttons.map((b, j) => (
                         <div key={j} className="border-t border-gray-100 py-1.5 text-center text-xs font-semibold text-sky-600">

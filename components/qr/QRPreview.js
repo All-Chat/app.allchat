@@ -59,7 +59,7 @@ export default function QRPreview({ data, design, logo, toast, name = "qrcode", 
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200">
         <span className="text-sm font-bold text-slate-800">Live preview</span>
         {src && (
           warnings.length ? (
@@ -70,9 +70,9 @@ export default function QRPreview({ data, design, logo, toast, name = "qrcode", 
         )}
       </div>
 
-      <div className={cx("p-6 flex items-center justify-center min-h-[320px]", design.transparent ? "qr-checker" : "bg-slate-50")}>
+      <div className={cx("p-4 sm:p-6 flex items-center justify-center min-h-[240px] sm:min-h-[320px]", design.transparent ? "qr-checker" : "bg-slate-50")}>
         {src ? (
-          <img key={src.length} src={src} alt="QR code preview" className="max-w-full max-h-[380px] w-auto h-auto drop-shadow-sm qr-pop" />
+          <img key={src.length} src={src} alt="QR code preview" className="max-w-full max-h-[280px] sm:max-h-[380px] w-auto h-auto drop-shadow-sm qr-pop" />
         ) : (
           <div className="text-center px-6">
             <div className="w-20 h-20 mx-auto mb-4 rounded-3xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center">
@@ -84,7 +84,7 @@ export default function QRPreview({ data, design, logo, toast, name = "qrcode", 
       </div>
 
       {src && (
-        <div className="p-5 space-y-3 border-t border-slate-200">
+        <div className="p-4 sm:p-5 space-y-3 border-t border-slate-200">
           {warnings.length > 0 && (
             <ul className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-xl p-3 space-y-1">
               {warnings.map((w) => <li key={w}>• {w}</li>)}

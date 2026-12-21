@@ -336,7 +336,7 @@ export default function DripCampaignsPage() {
                       <div className="h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} /></div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0">
                       {busy === c._id ? <Loader2 size={18} className="animate-spin text-slate-400" /> : confirmDelete === c._id ? (
                         <>
                           <button onClick={() => act(c._id, "delete")} className="px-2.5 py-1.5 rounded-lg bg-red-500 text-white text-xs font-semibold">Delete</button>

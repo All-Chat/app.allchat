@@ -382,7 +382,7 @@ export default function TagsPage() {
             </div>
 
             {/* Contacts List Table */}
-            <div className="flex-1 overflow-y-auto slim-scroll">
+            <div className="flex-1 overflow-auto slim-scroll">
               {modalLoading ? (
                 <div className="flex justify-center items-center h-40"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>
               ) : currentModalContacts.length > 0 ? (
