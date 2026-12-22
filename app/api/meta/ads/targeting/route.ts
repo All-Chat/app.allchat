@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, graph, MetaError } from "@/lib/meta-social";
+import { metaRoute, graph, MetaError, requirePage } from "@/lib/meta-social";
 import { estimateReach, CreateCampaignInput } from "@/lib/meta-ads";
 import { adContext } from "../_shared";
 
@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 
 /** Search interests or locations. ?type=interest|location&q= */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/meta-ads/create");
   const u = new URL(req.url);
   const q = (u.searchParams.get("q") || "").trim().slice(0, 60);
   if (q.length < 2) return Response.json({ results: [] });
@@ -31,6 +32,7 @@ export const GET = metaRoute(async (actor, req: Request) => {
 
 /** Estimated audience size for a targeting draft. */
 export const POST = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/meta-ads/create");
   const body = (await req.json().catch(() => ({}))) as CreateCampaignInput & { act?: string };
   const { token, account } = await adContext(actor.ownerId, body.act);
   try {

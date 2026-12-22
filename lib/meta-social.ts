@@ -12,6 +12,7 @@ import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { encryptSecret, decryptSecret } from "@/lib/totp";
 import User from "@/models/User";
+import { effectiveSidebar } from "@/lib/sidebar-access";
 import MetaConnection from "@/models/MetaConnection";
 import MetaSocialAccount, { IMetaSocialAccount } from "@/models/MetaSocialAccount";
 
@@ -132,31 +133,110 @@ export const unseal = (t: string) => decryptSecret(t);
 // Who is asking
 // ---------------------------------------------------------------------------
 
-export type MetaActor = { ownerId: string; actorId: string; actorName: string; isOwner: boolean };
+export type MetaActor = {
+  ownerId: string;
+  actorId: string;
+  actorName: string;
+  isOwner: boolean;
+  /** Sidebar links / sections turned off for this user by the AllChat admin or their tenant owner. */
+  blocked: string[];
+};
+
+/** Meta pages and the sidebar section each belongs to (for the server-side access check). */
+const META_PAGES: Record<string, string> = {
+  "/social/accounts": "Social Media",
+  "/social/publish": "Social Media",
+  "/social/calendar": "Social Media",
+  "/social/inbox": "Social Media",
+  "/social/comments": "Social Media",
+  "/social/insights": "Social Media",
+  "/meta-ads": "Meta Ads",
+  "/meta-ads/create": "Meta Ads",
+  "/meta-ads/performance": "Meta Ads",
+  "/meta-ads/billing": "Meta Ads",
+  "/lead-ads": "Lead Ads",
+  "/lead-ads/forms": "Lead Ads",
+  "/lead-ads/settings": "Lead Ads",
+};
+
+export function pageAllowed(actor: Pick<MetaActor, "blocked">, href: string) {
+  const cat = META_PAGES[href];
+  return !actor.blocked.includes(href) && !(cat && actor.blocked.includes(`category:${cat}`));
+}
 
 /** Session user, and the account that owns the Meta connection (sub-users use their tenant owner's). */
 export async function getMetaActor(): Promise<MetaActor | null> {
   const [, session] = await Promise.all([connectDB(), getServerSession(authOptions)]);
   const actorId = session?.user?.id;
   if (!actorId) return null;
-  const me: any = await User.findById(actorId).select("name parentTenantId").lean();
+  const SIDEBAR = "hiddenSidebarLinks removedSidebarLinks tenantHiddenSidebarLinks tenantRemovedSidebarLinks";
+  const me: any = await User.findById(actorId).select(`name parentTenantId ${SIDEBAR}`).lean();
   if (!me) return null;
   let ownerId = String(actorId);
+  let parent: any = null;
   if (me.parentTenantId) {
-    const owner: any =
-      (await User.findOne({ tenantId: me.parentTenantId, isTenant: true }).select("_id").lean()) ||
-      (await User.findOne({ tenantId: me.parentTenantId }).select("_id").lean());
-    if (owner?._id) ownerId = String(owner._id);
+    parent =
+      (await User.findOne({ tenantId: me.parentTenantId, isTenant: true }).select(`_id ${SIDEBAR}`).lean()) ||
+      (await User.findOne({ tenantId: me.parentTenantId }).select(`_id ${SIDEBAR}`).lean());
+    if (parent?._id) ownerId = String(parent._id);
   }
-  return { ownerId, actorId: String(actorId), actorName: me.name || "", isOwner: ownerId === String(actorId) };
+  const eff = effectiveSidebar(me, parent);
+  return {
+    ownerId,
+    actorId: String(actorId),
+    actorName: me.name || "",
+    isOwner: ownerId === String(actorId),
+    blocked: [...eff.hiddenSidebarLinks, ...eff.removedSidebarLinks],
+  };
 }
 
-/** Wrap a route: 401 when signed out, Meta errors become JSON with the right status. */
-export function metaRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) => Promise<Response>) {
+// ---------------------------------------------------------------------------
+// What team members may do (the owner can always do everything)
+// ---------------------------------------------------------------------------
+
+export type TeamPerm = "publish" | "engage" | "manageAds" | "manageLeads";
+export const TEAM_DEFAULTS: Record<TeamPerm, boolean> = { publish: true, engage: true, manageAds: false, manageLeads: true };
+const TEAM_WORDS: Record<TeamPerm, string> = {
+  publish: "publish or change posts",
+  engage: "reply to messages and comments",
+  manageAds: "create or change ad campaigns",
+  manageLeads: "manage leads and lead settings",
+};
+
+export async function teamRules(ownerId: string): Promise<Record<TeamPerm, boolean>> {
+  const conn: any = await MetaConnection.findOne({ userId: ownerId }).select("team").lean();
+  return { ...TEAM_DEFAULTS, ...(conn?.team || {}) };
+}
+
+export async function canDo(actor: MetaActor, perm: TeamPerm) {
+  if (actor.isOwner) return true;
+  return (await teamRules(actor.ownerId))[perm] === true;
+}
+
+export async function requireCan(actor: MetaActor, perm: TeamPerm) {
+  if (!(await canDo(actor, perm))) throw new MetaError(`The account owner hasn't allowed team members to ${TEAM_WORDS[perm]}.`, 403);
+}
+
+/** Throws 403 unless at least one of these pages is open to this user. */
+export function requirePage(actor: MetaActor, ...pages: string[]) {
+  if (!pages.some((p) => pageAllowed(actor, p))) throw new MetaError("You don't have access to this page. Ask your admin or account owner.", 403);
+}
+
+export function requireOwner(actor: MetaActor, what = "do this") {
+  if (!actor.isOwner) throw new MetaError(`Only the account owner can ${what}.`, 403);
+}
+
+type Access = { pages?: string[]; ownerOnly?: boolean };
+
+/** Wrap a route: 401 when signed out, 403 without access, Meta errors become JSON with the right status. */
+export function metaRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) => Promise<Response>, access: Access = {}) {
   return async (...args: A): Promise<Response> => {
     try {
       const actor = await getMetaActor();
       if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (access.ownerOnly && !actor.isOwner) return Response.json({ error: "Only the account owner can open this." }, { status: 403 });
+      if (access.pages?.length && !access.pages.some((p) => pageAllowed(actor, p)))
+        return Response.json({ error: "You don't have access to this page. Ask your admin or account owner." }, { status: 403 });
       return await fn(actor, ...args);
     } catch (err: any) {
       if (err instanceof MetaError) {

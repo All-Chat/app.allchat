@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { after } from "next/server";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError, graph, accountToken } from "@/lib/meta-social";
+import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan } from "@/lib/meta-social";
 import { publishPost, validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -19,6 +19,7 @@ async function load(ownerId: string, id: string) {
 }
 
 export const GET = metaRoute(async (actor, _req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
   const post = await load(actor.ownerId, (await params).id);
   return Response.json({ post });
 });
@@ -31,6 +32,8 @@ export const GET = metaRoute(async (actor, _req: Request, { params }: Ctx) => {
  *  { action: "schedule", scheduledAt } / plain field edits
  */
 export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
+  await requireCan(actor, "publish");
   const post = await load(actor.ownerId, (await params).id);
   const body = await req.json().catch(() => ({}));
   const action = body.action;
@@ -101,6 +104,8 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
 
 /** Remove from AllChat. ?remote=1 also deletes the published post from Facebook/Instagram where Meta allows it. */
 export const DELETE = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
+  await requireCan(actor, "publish");
   const post = await load(actor.ownerId, (await params).id);
   const remote = new URL(req.url).searchParams.get("remote") === "1";
   const notes: string[] = [];

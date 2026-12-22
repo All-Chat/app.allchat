@@ -9,6 +9,7 @@ import Contact from "@/models/Contact";
 import User from "@/models/User";
 import { graph, graphAll, accountToken } from "@/lib/meta-social";
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
+import { notifyCustomer, templateCost, TemplateRef } from "@/lib/appointment-reminders";
 
 export const LEAD_FIELDS = "id,created_time,field_data,ad_id,ad_name,adset_name,campaign_id,campaign_name,form_id,platform,is_organic";
 
@@ -79,7 +80,8 @@ export async function handleLeadgen(pageId: string, leadgenId: string) {
       const raw = await graph(`/${leadgenId}`, { token, params: { fields: LEAD_FIELDS } });
       const { lead, isNew } = await storeLead(acc.userId, pageId, acc.name, raw, token);
       const conn = await MetaConnection.findOne({ userId: acc.userId }).select("leadSync").lean();
-      if (isNew && conn?.leadSync?.autoSync !== false) await pushLeadToCrm(String(lead._id));
+      if (isNew && conn?.leadSync?.autoSync !== false) await pushLeadToCrm(String(lead._id)).catch((e) => console.error("[Meta Leads] CRM:", e?.message));
+      if (isNew && conn?.leadSync?.whatsapp?.enabled) await sendLeadWhatsApp(String(lead._id)).catch((e) => console.error("[Meta Leads] WhatsApp:", e?.message));
     } catch (e: any) {
       console.error(`[Meta Leads] ${leadgenId} for page ${pageId}:`, e?.message);
     }
@@ -169,4 +171,97 @@ export async function pushLeadToCrm(leadId: string, forceLeadTypeId?: string) {
   lead.crm = { synced: true, leadTypeId: String(stage._id), leadTypeName: stage.name, syncedAt: new Date(), error: null };
   await lead.save();
   return { ok: true, stage: stage.name, duplicate: already };
+}
+
+
+// ---------------------------------------------------------------------------
+// WhatsApp welcome message to new leads
+// ---------------------------------------------------------------------------
+
+/** Values for {placeholders} in the template: name, first_name, phone, email, form, campaign, ad, page + every form field. */
+export function leadVars(lead: Pick<IMetaLead, "name" | "phone" | "email" | "formName" | "campaignName" | "adName" | "pageName" | "fields">) {
+  const vars: Record<string, string> = {};
+  for (const [k, v] of Object.entries(lead.fields || {})) vars[k.toLowerCase().replace(/[^a-z0-9_]/g, "_")] = String(v || "");
+  return {
+    ...vars,
+    name: lead.name || "there",
+    first_name: (lead.name || "there").split(/\s+/)[0],
+    phone: lead.phone || "",
+    email: lead.email || "",
+    form: lead.formName || "",
+    campaign: lead.campaignName || "",
+    ad: lead.adName || "",
+    page: lead.pageName || "",
+  };
+}
+
+/** Digits only; a 10-digit number gets the default country code. */
+export function waPhone(phone: string, defaultCc = "91") {
+  const d = cleanPhone(phone);
+  if (d.length === 10 && /^\d{1,4}$/.test(defaultCc)) return defaultCc + d;
+  return d;
+}
+
+/**
+ * Send the Lead Sync WhatsApp template to one lead.
+ * Automatic sends only happen once per lead; `manual` lets someone resend on purpose.
+ */
+export async function sendLeadWhatsApp(leadId: string, opts: { manual?: boolean } = {}) {
+  const lead = await MetaLead.findOneAndUpdate(
+    opts.manual ? { _id: leadId, "whatsapp.status": { $ne: "sending" } } : { _id: leadId, "whatsapp.status": null },
+    { $set: { "whatsapp.status": "sending", "whatsapp.at": new Date(), "whatsapp.error": null } },
+    { new: true }
+  );
+  if (!lead) return { ok: false, error: opts.manual ? "A message to this lead is already being sent." : "Already handled" };
+
+  const done = async (r: { ok: boolean; error?: string; charged?: number }, template = "") => {
+    await MetaLead.updateOne(
+      { _id: lead._id },
+      { $set: { "whatsapp.status": r.ok ? "sent" : "failed", "whatsapp.at": new Date(), "whatsapp.error": r.ok ? null : r.error || "Failed", "whatsapp.charged": r.charged || 0, "whatsapp.template": template } }
+    );
+    return r;
+  };
+
+  const conn: any = await MetaConnection.findOne({ userId: lead.userId }).select("leadSync").lean();
+  const wa = conn?.leadSync?.whatsapp || {};
+  const tpl: TemplateRef | null = wa.template?.name ? wa.template : null;
+  if (!tpl) return done({ ok: false, error: "Choose a WhatsApp template in Lead Ads → Lead Sync Settings." });
+  const phone = waPhone(lead.phone, wa.defaultCountryCode || "91");
+  if (phone.length < 11) return done({ ok: false, error: lead.phone ? "The phone number looks incomplete (no country code)." : "This lead has no phone number." }, tpl.name);
+
+  const cost = await templateCost(lead.userId, tpl, phone);
+  if (!cost.affordable) return done({ ok: false, error: "Not enough wallet balance to send the WhatsApp message." }, tpl.name);
+
+  const r = await notifyCustomer({
+    userId: lead.userId,
+    phone,
+    template: tpl,
+    text: "",
+    vars: leadVars(lead),
+    preferredNumberId: wa.numberId || null,
+    purpose: `Lead Ads WhatsApp${lead.formName ? ` · ${lead.formName}` : ""}`,
+    meta: { source: "meta-leads", leadgenId: lead.leadgenId, formId: lead.formId },
+  });
+  return done(r, tpl.name);
+}
+
+/** Send a test of the configured template to any number, with example lead values. */
+export async function sendLeadWhatsAppTest(ownerId: string, phoneRaw: string) {
+  const conn: any = await MetaConnection.findOne({ userId: ownerId }).select("leadSync").lean();
+  const wa = conn?.leadSync?.whatsapp || {};
+  if (!wa.template?.name) return { ok: false, error: "Choose and save a template first." };
+  const phone = waPhone(phoneRaw, wa.defaultCountryCode || "91");
+  if (phone.length < 11) return { ok: false, error: "Enter the number with country code." };
+  const cost = await templateCost(ownerId, wa.template, phone);
+  if (!cost.affordable) return { ok: false, error: "Not enough wallet balance." };
+  return notifyCustomer({
+    userId: ownerId,
+    phone,
+    template: wa.template,
+    text: "",
+    vars: leadVars({ name: "Test Lead", phone, email: "test@example.com", formName: "Test form", campaignName: "Test campaign", adName: "Test ad", pageName: "Your Page", fields: {} }),
+    preferredNumberId: wa.numberId || null,
+    purpose: "Lead Ads WhatsApp · test message",
+    meta: { source: "meta-leads", test: true },
+  });
 }

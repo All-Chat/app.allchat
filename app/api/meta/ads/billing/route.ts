@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import MetaConnection from "@/models/MetaConnection";
 import MetaPaymentMethod from "@/models/MetaPaymentMethod";
-import { metaRoute, MetaError, graph, getConnection, unseal } from "@/lib/meta-social";
+import { metaRoute, MetaError, graph, getConnection, unseal, requirePage, requireOwner } from "@/lib/meta-social";
 import { fromMinor, toMinor } from "@/lib/meta-ads";
 import { logActivity } from "@/lib/activity";
 
@@ -61,6 +61,8 @@ const links = (accountId: string) => ({
 
 /** Every ad account's billing: current + previous payment methods, spend, balance, spending limit. */
 export const GET = metaRoute(async (actor) => {
+  requirePage(actor, "/meta-ads/billing");
+  requireOwner(actor, "see ad account billing");
   const conn = await getConnection(actor.ownerId);
   if (conn!.status === "EXPIRED") throw new MetaError("Your Facebook login expired. Reconnect in Social Media → Connected Accounts to see billing.", 409);
   const token = unseal(conn!.accessToken);
@@ -149,6 +151,8 @@ export const GET = metaRoute(async (actor) => {
 
 /** Spending limit: { act, action: "set", amount } | { act, action: "remove" } | { act, action: "reset" } */
 export const PATCH = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/meta-ads/billing");
+  requireOwner(actor, "change spending limits");
   const b = await req.json().catch(() => ({}));
   const conn = await getConnection(actor.ownerId);
   if (!conn!.scopes.includes("ads_management")) throw new MetaError("Your Facebook login can't change ad account settings (ads_management missing).", 403);

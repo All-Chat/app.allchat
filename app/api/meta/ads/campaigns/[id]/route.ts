@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, MetaError, graph } from "@/lib/meta-social";
+import { metaRoute, MetaError, graph, requirePage, requireCan } from "@/lib/meta-social";
 import { campaignAds, DATE_PRESETS, toMinor } from "@/lib/meta-ads";
 import { logActivity } from "@/lib/activity";
 import { adContext } from "../../_shared";
@@ -18,6 +18,7 @@ async function owned(token: string, id: string, actId: string) {
 
 /** The ads inside a campaign, with their numbers. */
 export const GET = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/meta-ads");
   const { id } = await params;
   const u = new URL(req.url);
   const { token, account } = await adContext(actor.ownerId, u.searchParams.get("act"));
@@ -28,6 +29,8 @@ export const GET = metaRoute(async (actor, req: Request, { params }: Ctx) => {
 
 /** { status: "ACTIVE"|"PAUSED" } and/or { name } and/or { budget } (same type as it was set with). Also works for an ad id with ?level=ad. */
 export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/meta-ads", "/meta-ads/create");
+  await requireCan(actor, "manageAds");
   const { id } = await params;
   const b = await req.json().catch(() => ({}));
   const { token, account, canManage } = await adContext(actor.ownerId, b.act);
@@ -76,6 +79,8 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
 });
 
 export const DELETE = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/meta-ads");
+  await requireCan(actor, "manageAds");
   const { id } = await params;
   const { token, account, canManage } = await adContext(actor.ownerId, new URL(req.url).searchParams.get("act"));
   if (!canManage) throw new MetaError("Your Facebook login can't delete ads (ads_management missing).", 403);

@@ -34,7 +34,14 @@ export interface IMetaConnection {
     addToContacts: boolean;
     tag: string;
     autoAssign: boolean;
+    whatsapp?: {
+      enabled: boolean;
+      template: Record<string, unknown> | null; // TemplateRef (lib/appointment-reminders)
+      numberId?: string | null;
+      defaultCountryCode: string;
+    };
   };
+  team: { publish: boolean; engage: boolean; manageAds: boolean; manageLeads: boolean };
   connectedBy?: string | null;
   createdAt?: Date;
   updatedAt?: Date;
@@ -76,6 +83,18 @@ const MetaConnectionSchema = new Schema<IMetaConnection>(
       addToContacts: { type: Boolean, default: true },
       tag: { type: String, default: "meta-lead" },
       autoAssign: { type: Boolean, default: false },
+      whatsapp: {
+        enabled: { type: Boolean, default: false },
+        template: { type: Schema.Types.Mixed, default: null },
+        numberId: { type: String, default: null },
+        defaultCountryCode: { type: String, default: "91" },
+      },
+    },
+    team: {
+      publish: { type: Boolean, default: true },
+      engage: { type: Boolean, default: true },
+      manageAds: { type: Boolean, default: false },
+      manageLeads: { type: Boolean, default: true },
     },
     connectedBy: { type: String, default: null },
   },

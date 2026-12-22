@@ -2,7 +2,7 @@
 import { after } from "next/server";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError } from "@/lib/meta-social";
+import { metaRoute, MetaError, requirePage, requireCan } from "@/lib/meta-social";
 import { publishPost, validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -10,6 +10,7 @@ export const maxDuration = 600;
 
 /** List posts. ?from=&to= (ISO) for the calendar, ?status= to filter. */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
   const u = new URL(req.url);
   const q: any = { userId: actor.ownerId };
   const status = u.searchParams.get("status");
@@ -28,6 +29,8 @@ export const GET = metaRoute(async (actor, req: Request) => {
 
 /** Create a post: action = "publish" (now), "schedule" (needs scheduledAt) or "draft". */
 export const POST = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/publish");
+  await requireCan(actor, "publish");
   const body = await req.json().catch(() => ({}));
   const ids: string[] = Array.isArray(body.accountIds) ? body.accountIds.map(String) : [];
   const accounts = await MetaSocialAccount.find({ userId: actor.ownerId, accountId: { $in: ids }, enabled: true }).lean();

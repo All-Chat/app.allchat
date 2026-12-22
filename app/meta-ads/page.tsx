@@ -136,6 +136,7 @@ export default function AdCampaignsPage() {
       loading={loading}
       need="ads"
       wide
+      permission="manageAds"
       actions={
         <>
           {status && <AdAccountPicker status={status} act={act} onChange={setAct} />}

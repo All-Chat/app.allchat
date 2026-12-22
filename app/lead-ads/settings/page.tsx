@@ -3,8 +3,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { RefreshCcw, Save, Kanban, BookUser, Tag, Users, Zap, Webhook, CheckCircle2, AlertTriangle, ArrowRight } from "lucide-react";
+import { RefreshCcw, Save, Kanban, BookUser, Tag, Users, Zap, Webhook, CheckCircle2, AlertTriangle, ArrowRight, MessageCircle, Send, Lock } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, Toggle, Spinner } from "@/components/meta/MetaUI";
+import LeadTemplateEditor from "@/components/meta/LeadTemplateEditor";
 
 export default function LeadSyncSettingsPage() {
   const { status, loading } = useMetaStatus();
@@ -13,6 +14,11 @@ export default function LeadSyncSettingsPage() {
   const [stages, setStages] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [canEditWa, setCanEditWa] = useState(false);
+  const [numbers, setNumbers] = useState<any[]>([]);
+  const [testPhone, setTestPhone] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [confirmTest, setConfirmTest] = useState(false);
 
   useEffect(() => {
     if (!status?.connected) return;
@@ -20,9 +26,30 @@ export default function LeadSyncSettingsPage() {
       .then((r) => {
         setS(r.settings);
         setStages(r.stages);
+        setCanEditWa(!!r.canEditWhatsApp);
       })
       .catch((e) => show(e.message, "error"));
+    fetch("/api/user/whatsapp-numbers")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setNumbers((d?.numbers || []).filter((n: any) => n.whatsappPhoneNumberId)))
+      .catch(() => {});
   }, [status, show]);
+
+  const wa = s?.whatsapp || {};
+  const setWa = (patch: any) => set({ whatsapp: { ...wa, ...patch } });
+
+  const sendTest = async () => {
+    setTesting(true);
+    try {
+      const r = await api("/api/meta/leads", { method: "POST", json: { action: "whatsapp-test", phone: testPhone } });
+      show(`Test message sent${r.charged ? ` (₹${Number(r.charged).toFixed(2)} charged)` : ""}. Check that phone.`);
+      setConfirmTest(false);
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const set = (patch: any) => {
     setS((cur: any) => ({ ...cur, ...patch }));
@@ -54,6 +81,7 @@ export default function LeadSyncSettingsPage() {
       status={status}
       loading={loading}
       need="leads"
+      permission="manageLeads"
       actions={
         <button onClick={save} disabled={!dirty || saving} className={btn.primary}>
           {saving ? <Spinner /> : <Save className="h-4 w-4" />} Save changes
@@ -77,6 +105,8 @@ export default function LeadSyncSettingsPage() {
               <Step on={s.autoSync && !!(s.defaultLeadTypeId || mappedForms)}>Added to Lead Pipeline</Step>
               <ArrowRight className="h-4 w-4 text-slate-300" />
               <Step on={s.addToContacts}>Saved in All Contacts</Step>
+              <ArrowRight className="h-4 w-4 text-slate-300" />
+              <Step on={!!wa.enabled}>WhatsApp message sent</Step>
               {s.autoAssign && (
                 <>
                   <ArrowRight className="h-4 w-4 text-slate-300" />
@@ -119,6 +149,86 @@ export default function LeadSyncSettingsPage() {
             <Setting icon={Users} title="Assign to team members in turn" text="Uses your Auto Assignment rotation from Lead Pipeline (must be switched on there).">
               <Toggle on={s.autoAssign} onChange={(v) => set({ autoAssign: v })} />
             </Setting>
+
+            {/* WhatsApp welcome message */}
+            <section className={`${card} overflow-hidden`}>
+              <div className="flex flex-wrap items-center gap-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50/80 to-transparent p-5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white">
+                  <MessageCircle className="h-5 w-5" />
+                </span>
+                <div className="min-w-[200px] flex-1">
+                  <p className="font-semibold text-slate-900">Send a WhatsApp message to every new lead</p>
+                  <p className="text-xs text-slate-500">
+                    Seconds after someone fills your form, they get your approved template from your WhatsApp number. Charged from your wallet like any template message.
+                  </p>
+                </div>
+                <Toggle on={!!wa.enabled} onChange={(v) => setWa({ enabled: v })} disabled={!canEditWa || (!wa.enabled && !wa.template?.name)} />
+              </div>
+              <div className="space-y-4 p-5">
+                {!canEditWa && (
+                  <p className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    <Lock className="h-3.5 w-3.5" /> Only the account owner can change WhatsApp messages, because they cost money.
+                  </p>
+                )}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-slate-600">Send from</p>
+                    <select value={wa.numberId || ""} onChange={(e) => setWa({ numberId: e.target.value || null })} disabled={!canEditWa} className={input}>
+                      <option value="">Your active WhatsApp number</option>
+                      {numbers.map((n) => (
+                        <option key={n.whatsappPhoneNumberId} value={n.whatsappPhoneNumberId}>
+                          {n.name || n.displayPhoneNumber || n.phoneNumber || n.whatsappPhoneNumberId}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-slate-600">Country code for 10-digit numbers</p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-slate-500">+</span>
+                      <input
+                        value={wa.defaultCountryCode ?? "91"}
+                        onChange={(e) => setWa({ defaultCountryCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                        disabled={!canEditWa}
+                        className={`${input} w-24`}
+                      />
+                      <span className="text-[11px] text-slate-400">used when a lead types only 10 digits</span>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1 text-xs font-semibold text-slate-600">Template</p>
+                  <LeadTemplateEditor value={wa.template || null} onChange={(t) => setWa({ template: t, enabled: t ? wa.enabled : false })} disabled={!canEditWa} />
+                </div>
+                {canEditWa && wa.template?.name && (
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <p className="mb-2 text-xs font-semibold text-slate-600">Send a test (save first)</p>
+                    {!confirmTest ? (
+                      <div className="flex gap-2">
+                        <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="Your number with country code, e.g. 919876543210" className={`${input} py-2`} />
+                        <button onClick={() => setConfirmTest(true)} disabled={!testPhone.trim() || dirty} className={btn.secondary} title={dirty ? "Save your changes first" : ""}>
+                          <Send className="h-4 w-4" /> Test
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800">
+                        This sends a real WhatsApp message to {testPhone} and charges your wallet. Continue?
+                        <button onClick={sendTest} disabled={testing} className="rounded-lg bg-emerald-600 px-2.5 py-1.5 font-semibold text-white">
+                          {testing ? "Sending…" : "Yes, send"}
+                        </button>
+                        <button onClick={() => setConfirmTest(false)} className="font-semibold text-slate-500">
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <p className="text-[11px] leading-relaxed text-slate-500">
+                  Only brand-new leads get the message automatically — leads you download from old forms never do. You can still message any lead by hand from Lead Submissions.
+                  Delivery shows in Live Chat and the cost in Transactions.
+                </p>
+              </div>
+            </section>
           </div>
 
           <aside className="space-y-4">

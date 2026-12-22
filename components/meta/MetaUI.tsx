@@ -54,7 +54,17 @@ export interface MetaStatus {
   adAccounts: AdAccount[];
   defaultAdAccountId: string | null;
   permissions: { scope: string; label: string; area: string; granted: boolean }[];
-  setup: { redirectUri: string; webhookUrl: string; publicBase: string; isLocalhost: boolean };
+  team: { publish: boolean; engage: boolean; manageAds: boolean; manageLeads: boolean };
+  can: { publish: boolean; engage: boolean; manageAds: boolean; manageLeads: boolean; billing: boolean };
+  setup: {
+    redirectUri: string;
+    webhookUrl: string;
+    deauthorizeUrl: string;
+    dataDeletionUrl: string;
+    privacyUrl: string;
+    publicBase: string;
+    isLocalhost: boolean;
+  };
 }
 
 // ------------------------------- Helpers -------------------------------
@@ -361,6 +371,8 @@ export function MetaPage({
   need,
   requireConnection = true,
   wide = false,
+  ownerOnly = false,
+  permission,
 }: {
   icon: any;
   title: string;
@@ -372,6 +384,10 @@ export function MetaPage({
   need?: "ads" | "leads" | "instagram";
   requireConnection?: boolean;
   wide?: boolean;
+  /** Only the account owner may open this page (e.g. billing). */
+  ownerOnly?: boolean;
+  /** Team permission needed to make changes here; without it the page is view-only. */
+  permission?: "publish" | "engage" | "manageAds" | "manageLeads";
 }) {
   const { status: authStatus } = useSession();
   const router = useRouter();
@@ -399,9 +415,36 @@ export function MetaPage({
         <div className={`flex-1 ${wide ? "max-w-[1500px]" : "max-w-7xl"} w-full mx-auto px-4 sm:px-6 lg:p-10 space-y-6 py-6`}>
           <PageHeader icon={icon} title={title} description={description} actions={blocked ? undefined : actions} />
           {!blocked && expired && <ExpiredBanner isOwner={!!status?.isOwner} />}
-          {blocked ? <ConnectPrompt status={status} need={need} /> : children}
+          {!blocked && !ownerOnly && permission && status && !status.can?.[permission] && <ViewOnlyBanner what={PERM_WORDS[permission]} />}
+          {blocked ? (
+            <ConnectPrompt status={status} need={need} />
+          ) : ownerOnly && status && !status.isOwner ? (
+            <div className={card}>
+              <EmptyState icon={ShieldCheck} title="Only the account owner can open this page" text="Ask the owner of this AllChat account if you need this information." />
+            </div>
+          ) : (
+            children
+          )}
         </div>
       </main>
+    </div>
+  );
+}
+
+const PERM_WORDS = {
+  publish: "publish or change posts",
+  engage: "reply to messages and comments",
+  manageAds: "create or change ad campaigns",
+  manageLeads: "change leads or lead settings",
+};
+
+export function ViewOnlyBanner({ what }: { what: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+      <ShieldCheck className="h-4 w-4 shrink-0 text-slate-500" />
+      <span>
+        <b>View only.</b> The account owner hasn&apos;t allowed team members to {what}. They can change this in Social Media → Connected Accounts → Team access.
+      </span>
     </div>
   );
 }

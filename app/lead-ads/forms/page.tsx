@@ -76,6 +76,7 @@ export default function LeadFormsPage() {
       status={status}
       loading={loading}
       need="leads"
+      permission="manageLeads"
       actions={
         <>
           <Link href="/lead-ads/settings" className={btn.secondary}>

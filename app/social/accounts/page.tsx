@@ -7,7 +7,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Link2, RefreshCw, Unplug, CheckCircle2, XCircle, AlertTriangle, Copy, ChevronDown, Webhook, Users, Image as ImageIcon,
-  Megaphone, ShieldCheck, Clock, BookOpen,
+  Megaphone, ShieldCheck, Clock, BookOpen, UsersRound,
 } from "lucide-react";
 import {
   MetaPage, useMetaStatus, useToast, api, card, btn, AccountAvatar, PlatformBadge, Toggle, fmtNum, timeAgo, Spinner, accountLabel,
@@ -71,6 +71,16 @@ function AccountsInner() {
       await api("/api/meta/status", { method: "PATCH", json: { defaultAdAccountId: id } });
       reload();
       show("Default ad account updated.");
+    } catch (e: any) {
+      show(e.message, "error");
+    }
+  };
+
+  const setTeam = async (key: string, value: boolean) => {
+    try {
+      await api("/api/meta/status", { method: "PATCH", json: { team: { [key]: value } } });
+      reload();
+      show(value ? "Team members can now do this." : "Only you can do this now.");
     } catch (e: any) {
       show(e.message, "error");
     }
@@ -263,6 +273,9 @@ function AccountsInner() {
             <div className="space-y-3 border-t border-slate-100 px-5 py-4 text-sm">
               <CopyRow label="Valid OAuth Redirect URI" value={status.setup.redirectUri} onCopy={copy} />
               <CopyRow label="Webhook callback URL (Page + Instagram objects)" value={status.setup.webhookUrl} onCopy={copy} />
+              <CopyRow label="Deauthorize callback URL (Facebook Login for Business → Settings)" value={status.setup.deauthorizeUrl} onCopy={copy} />
+              <CopyRow label="Data deletion request URL (App settings → Basic)" value={status.setup.dataDeletionUrl} onCopy={copy} />
+              <CopyRow label="Privacy Policy URL (App settings → Basic)" value={status.setup.privacyUrl} onCopy={copy} />
               <p className="text-xs text-slate-500">
                 Verify token: the value of <code className="rounded bg-slate-100 px-1">META_SOCIAL_VERIFY_TOKEN</code> in .env.local. Subscribe the Page object to{" "}
                 <i>messages, messaging_postbacks, message_echoes, feed, leadgen</i> and the Instagram object to <i>messages, comments</i>.
@@ -272,6 +285,47 @@ function AccountsInner() {
               </p>
             </div>
           )}
+        </section>
+      )}
+
+      {status?.connected && (
+        <section className={card}>
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+              <UsersRound className="h-4 w-4 text-sky-600" /> Team access
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              What your team members (sub-users) may do. You, the owner, can always do everything. To hide whole pages from someone, use Team → Users → page access.
+            </p>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {(
+              [
+                ["publish", "Publish and schedule posts", "Create, edit, publish and delete posts in Create Post and the Content Calendar."],
+                ["engage", "Reply to messages and comments", "Answer Messenger and Instagram DMs, reply to, hide and delete comments."],
+                ["manageAds", "Create and change ad campaigns", "Turn campaigns on or off, change budgets, create new campaigns. These spend money."],
+                ["manageLeads", "Manage leads", "Add leads to the pipeline, download or remove leads, change lead sync settings."],
+              ] as const
+            ).map(([k, title, text]) => (
+              <div key={k} className="flex items-center gap-4 px-5 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-800">
+                    {title}
+                    {k === "manageAds" && <span className="ml-2 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">Spends money</span>}
+                  </p>
+                  <p className="text-xs text-slate-500">{text}</p>
+                </div>
+                <Toggle on={!!status.team?.[k]} onChange={(v) => setTeam(k, v)} disabled={!status.isOwner} />
+              </div>
+            ))}
+            <div className="flex items-center gap-4 bg-slate-50/60 px-5 py-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-800">Billing & Payments, connecting and disconnecting</p>
+                <p className="text-xs text-slate-500">Always owner-only.</p>
+              </div>
+              <ShieldCheck className="h-5 w-5 text-emerald-600" />
+            </div>
+          </div>
         </section>
       )}
 

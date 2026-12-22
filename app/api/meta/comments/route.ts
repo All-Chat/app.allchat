@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, getAccount, accountToken, graph, MetaError } from "@/lib/meta-social";
+import { metaRoute, getAccount, accountToken, graph, MetaError, requirePage, requireCan } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
@@ -35,6 +35,7 @@ function mapIg(c: any): any {
 
 /** Comments on one post. ?accountId=&objectId= */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const objectId = u.searchParams.get("objectId");
@@ -61,6 +62,8 @@ export const GET = metaRoute(async (actor, req: Request) => {
 
 /** Reply to a comment, or comment on a post. { accountId, commentId? , objectId?, message, private? } */
 export const POST = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
   const b = await req.json().catch(() => ({}));
   const acc = await getAccount(actor.ownerId, String(b.accountId));
   const message = String(b.message || "").trim();
@@ -84,6 +87,8 @@ export const POST = metaRoute(async (actor, req: Request) => {
 
 /** Hide or show a comment. { accountId, commentId, hidden } */
 export const PATCH = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
   const b = await req.json().catch(() => ({}));
   const acc = await getAccount(actor.ownerId, String(b.accountId));
   const token = accountToken(acc);
@@ -93,6 +98,8 @@ export const PATCH = metaRoute(async (actor, req: Request) => {
 
 /** Delete a comment. ?accountId=&commentId= */
 export const DELETE = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const commentId = u.searchParams.get("commentId");

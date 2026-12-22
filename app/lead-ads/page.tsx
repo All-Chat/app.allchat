@@ -7,7 +7,7 @@ import Link from "next/link";
 import * as XLSX from "xlsx";
 import {
   Inbox, Search, Download, Kanban, Trash2, X, Phone, Mail, CheckCircle2, AlertCircle, Clock, UserPlus, CalendarDays, ChevronLeft, ChevronRight,
-  MessageCircle, Settings2, ClipboardList,
+  MessageCircle, Settings2, ClipboardList, Send,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, PlatformBadge, Spinner, EmptyState, timeAgo, fmtNum } from "@/components/meta/MetaUI";
 import { StatCard } from "@/components/ui/Charts";
@@ -30,6 +30,7 @@ export default function LeadSubmissionsPage() {
   const [pushTo, setPushTo] = useState("");
   const [working, setWorking] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [waQuote, setWaQuote] = useState<{ ids: string[]; count: number; skipped: number; price: number; total: number; template: string } | null>(null);
 
   const params = useCallback(() => {
     const p = new URLSearchParams();
@@ -84,6 +85,36 @@ export default function LeadSubmissionsPage() {
       setSel([]);
       load();
       if (open) setOpen(null);
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const quoteWhatsApp = async (ids: string[]) => {
+    setWorking("wa");
+    try {
+      const q = await api("/api/meta/leads", { method: "POST", json: { action: "whatsapp-quote", ids } });
+      if (!q.count) show(q.skipped ? "None of these leads has a complete phone number." : "Nothing to send.", "error");
+      else setWaQuote({ ids, ...q });
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const sendWhatsApp = async () => {
+    if (!waQuote) return;
+    setWorking("wa");
+    try {
+      const r = await api("/api/meta/leads", { method: "POST", json: { action: "whatsapp", ids: waQuote.ids } });
+      show(r.failed ? `${r.sent} sent, ${r.failed} failed: ${r.errors.join(" ")}` : `WhatsApp sent to ${r.sent} lead(s).`, r.failed ? "error" : "success");
+      setWaQuote(null);
+      setSel([]);
+      setOpen(null);
+      load();
     } catch (e: any) {
       show(e.message, "error");
     } finally {
@@ -151,6 +182,7 @@ export default function LeadSubmissionsPage() {
       loading={loading}
       need="leads"
       wide
+      permission="manageLeads"
       actions={
         <>
           <Link href="/lead-ads/forms" className={btn.secondary}>
@@ -212,6 +244,9 @@ export default function LeadSubmissionsPage() {
             <button onClick={() => push(sel)} disabled={!!working} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
               {working === "push" ? <Spinner className="h-3.5 w-3.5" /> : <Kanban className="h-3.5 w-3.5" />} Add to pipeline
             </button>
+            <button onClick={() => quoteWhatsApp(sel)} disabled={!!working} className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white">
+              {working === "wa" ? <Spinner className="h-3.5 w-3.5" /> : <MessageCircle className="h-3.5 w-3.5" />} Send WhatsApp
+            </button>
             {!confirmDel ? (
               <button onClick={() => setConfirmDel(true)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50">
                 <Trash2 className="h-3.5 w-3.5" /> Remove
@@ -256,6 +291,7 @@ export default function LeadSubmissionsPage() {
                   <th className="px-2 py-3">Contact</th>
                   <th className="px-2 py-3">Form / campaign</th>
                   <th className="px-2 py-3">CRM</th>
+                  <th className="px-2 py-3">WhatsApp</th>
                   <th className="px-2 py-3">Received</th>
                 </tr>
               </thead>
@@ -299,6 +335,9 @@ export default function LeadSubmissionsPage() {
                           <Clock className="h-3 w-3" /> Not yet
                         </span>
                       )}
+                    </td>
+                    <td className="px-2 py-3 text-xs">
+                      <WaChip w={l.whatsapp} />
                     </td>
                     <td className="whitespace-nowrap px-2 py-3 text-xs text-slate-500" title={new Date(l.createdTime).toLocaleString("en-IN")}>
                       {timeAgo(l.createdTime)}
@@ -390,6 +429,20 @@ export default function LeadSubmissionsPage() {
                     ))}
                 </dl>
               </div>
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 p-4 text-sm">
+                <MessageCircle className="h-4 w-4 text-[#25D366]" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-800">WhatsApp</p>
+                  <div className="mt-0.5">
+                    <WaChip w={open.whatsapp} long />
+                  </div>
+                </div>
+                {open.phone && (
+                  <button onClick={() => quoteWhatsApp([open._id])} disabled={!!working} className={btn.secondary}>
+                    {working === "wa" ? <Spinner /> : <Send className="h-4 w-4" />} {open.whatsapp?.status === "sent" ? "Send again" : "Send now"}
+                  </button>
+                )}
+              </div>
               <div className="rounded-xl bg-slate-50 p-4 text-sm">
                 {open.crm?.synced ? (
                   <p className="flex items-center gap-2 text-emerald-700">
@@ -428,6 +481,57 @@ export default function LeadSubmissionsPage() {
           </div>
         </div>
       )}
+      {waQuote && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm" onClick={() => setWaQuote(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-[#25D366]">
+              <MessageCircle className="h-6 w-6" />
+            </div>
+            <h3 className="text-lg font-bold text-slate-900">
+              Send WhatsApp to {waQuote.count} lead{waQuote.count === 1 ? "" : "s"}?
+            </h3>
+            <p className="mt-2 text-sm text-slate-600">
+              Template <b>{waQuote.template}</b>
+              {waQuote.price > 0 ? (
+                <>
+                  {" "}
+                  · about <b>₹{waQuote.price.toFixed(2)}</b> each, <b>₹{waQuote.total.toFixed(2)}</b> in total from your wallet
+                </>
+              ) : null}
+              .{waQuote.skipped ? ` ${waQuote.skipped} lead(s) without a complete phone number will be skipped.` : ""}
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button onClick={() => setWaQuote(null)} className={btn.secondary}>
+                Cancel
+              </button>
+              <button onClick={sendWhatsApp} disabled={working === "wa"} className={btn.primary}>
+                {working === "wa" ? <Spinner /> : <Send className="h-4 w-4" />} Yes, send
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </MetaPage>
+  );
+}
+
+function WaChip({ w, long }: { w?: any; long?: boolean }) {
+  if (!w?.status) return <span className="text-slate-400">{long ? "Not sent" : "—"}</span>;
+  if (w.status === "sent")
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700" title={w.template}>
+        <CheckCircle2 className="h-3 w-3" /> Sent{long && w.at ? ` ${timeAgo(w.at)}${w.template ? ` · ${w.template}` : ""}` : ""}
+      </span>
+    );
+  if (w.status === "sending")
+    return (
+      <span className="inline-flex items-center gap-1 text-amber-600">
+        <Clock className="h-3 w-3" /> Sending…
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700" title={w.error || ""}>
+      <AlertCircle className="h-3 w-3" /> {long ? w.error || "Failed" : "Failed"}
+    </span>
   );
 }

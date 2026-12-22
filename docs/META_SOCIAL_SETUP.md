@@ -49,6 +49,19 @@ Webhooks → choose the object, **Callback URL** = `https://YOUR-DOMAIN/api/meta
 WhatsApp keeps its own webhook (`/api/webhook`) — don't change it.
 Requests are checked with the app secret signature (`X-Hub-Signature-256`).
 
+## 3b. Privacy links (required for App Review)
+
+| Where in the Meta app | URL |
+|---|---|
+| App settings → Basic → **Privacy Policy URL** | `https://YOUR-DOMAIN/privacy` |
+| App settings → Basic → **Data deletion** → *Data deletion callback URL* | `https://YOUR-DOMAIN/api/meta/data-deletion` |
+| Facebook Login for Business → Settings → **Deauthorize callback URL** | `https://YOUR-DOMAIN/api/meta/deauthorize` |
+
+Both callbacks check Meta's `signed_request` with the app secret. A deletion request removes the
+Facebook tokens, Pages / Instagram accounts, DMs, posts, Lead Ads submissions and ad billing details
+AllChat stored for that person, and Meta shows them a confirmation code they can check at
+`https://YOUR-DOMAIN/meta-data-deletion`.
+
 ## 4. Permissions (App Review)
 
 While the app is in **Development mode**, only people with a role on the app (admin / developer / tester)
@@ -96,3 +109,18 @@ Meta asks for a screen recording of each feature — record the matching AllChat
   inbox, comments, insights and Lead Ads keep working; only Meta Ads and "Refresh" need a one-click Reconnect.
   AllChat warns 10 days before. Page tokens only stop if the person changes their Facebook password, removes
   AllChat's access, or loses admin rights on the Page.
+
+## Team access
+
+Social Media → Connected Accounts → **Team access** decides what team members (sub-users) may do:
+publish posts, reply to DMs/comments, change ad campaigns (off by default — it spends money) and manage
+leads. Billing & Payments, connecting and disconnecting are always owner-only. Pages hidden for a user
+in Team → Users are also blocked on the server, not just in the sidebar.
+
+## WhatsApp message to new leads
+
+Lead Ads → Lead Sync Settings → **Send a WhatsApp message to every new lead** (owner only). Pick an
+approved template, the sending number and the country code for 10-digit numbers. Placeholders:
+`{name}`, `{first_name}`, `{phone}`, `{email}`, `{form}`, `{campaign}`, `{ad}`, `{page}` and any form
+field such as `{city}`. Only leads that arrive through the webhook are messaged automatically — leads
+downloaded from old forms never are. Messages appear in Live Chat and are charged like other templates.

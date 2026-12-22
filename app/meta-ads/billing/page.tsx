@@ -90,6 +90,7 @@ export default function BillingPage() {
       status={status}
       loading={loading}
       need="ads"
+      ownerOnly
       actions={
         <button onClick={load} disabled={busy} className={btn.secondary}>
           {busy ? <Spinner /> : <RefreshCw className="h-4 w-4" />} Refresh

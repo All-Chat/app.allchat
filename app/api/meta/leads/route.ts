@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import MetaLead from "@/models/MetaLead";
-import { metaRoute, MetaError } from "@/lib/meta-social";
-import { pullFormLeads, pushLeadToCrm } from "@/lib/meta-leads";
+import { metaRoute, MetaError, requirePage, requireCan } from "@/lib/meta-social";
+import { pullFormLeads, pushLeadToCrm, sendLeadWhatsApp, sendLeadWhatsAppTest, waPhone } from "@/lib/meta-leads";
+import MetaConnection from "@/models/MetaConnection";
+import { templateCost } from "@/lib/appointment-reminders";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -10,6 +12,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Lead submissions. ?q= &formId= &platform= &crm=synced|pending &from= &to= &page= */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/lead-ads");
   const u = new URL(req.url);
   const q: any = { userId: actor.ownerId };
   const s = (u.searchParams.get("q") || "").trim().slice(0, 60);
@@ -68,14 +71,45 @@ export const GET = metaRoute(async (actor, req: Request) => {
  *  { action: "pull", pageId, formId }          download a form's leads from Meta
  *  { action: "push", ids: [...], leadTypeId? }  copy leads into the Lead Pipeline
  *  { action: "delete", ids: [...] }             remove from AllChat (not from Meta)
+ *  { action: "whatsapp-quote", ids }            how many WhatsApp messages and the estimated cost
+ *  { action: "whatsapp", ids }                  send the Lead Sync WhatsApp template now
+ *  { action: "whatsapp-test", phone }           send a test of the template (owner only)
  */
 export const POST = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/lead-ads", "/lead-ads/forms");
+  await requireCan(actor, "manageLeads");
   const b = await req.json().catch(() => ({}));
   if (b.action === "pull") {
     if (!b.pageId || !b.formId) throw new MetaError("pageId and formId are required");
     return Response.json({ success: true, ...(await pullFormLeads(actor.ownerId, String(b.pageId), String(b.formId))) });
   }
+  if (b.action === "whatsapp-test") {
+    if (!actor.isOwner) throw new MetaError("Only the account owner can send test messages.", 403);
+    const r = await sendLeadWhatsAppTest(actor.ownerId, String(b.phone || ""));
+    if (!r.ok) throw new MetaError(r.error || "Could not send");
+    return Response.json({ success: true, charged: r.charged || 0 });
+  }
   const ids: string[] = (Array.isArray(b.ids) ? b.ids : []).slice(0, 500).map(String);
+  if (b.action === "whatsapp-quote" || b.action === "whatsapp") {
+    const conn: any = await MetaConnection.findOne({ userId: actor.ownerId }).select("leadSync.whatsapp").lean();
+    const wa = conn?.leadSync?.whatsapp || {};
+    if (!wa.template?.name) throw new MetaError("Choose a WhatsApp template in Lead Ads → Lead Sync Settings first.");
+    const leads = await MetaLead.find({ _id: { $in: ids.slice(0, 200) }, userId: actor.ownerId }).select("phone").lean();
+    const withPhone = leads.filter((l) => waPhone(l.phone, wa.defaultCountryCode || "91").length >= 11);
+    if (b.action === "whatsapp-quote") {
+      const c = withPhone.length ? await templateCost(actor.ownerId, wa.template, waPhone(withPhone[0].phone, wa.defaultCountryCode || "91")) : { price: 0, affordable: true };
+      return Response.json({ count: withPhone.length, skipped: leads.length - withPhone.length, price: c.price, total: c.price * withPhone.length, template: wa.template.name });
+    }
+    let sent = 0;
+    const errors: string[] = [];
+    for (const l of withPhone) {
+      const r = await sendLeadWhatsApp(String(l._id), { manual: true });
+      if (r.ok) sent++;
+      else if (r.error && !errors.includes(r.error)) errors.push(r.error);
+      if (r.error?.includes("wallet")) break; // stop when money runs out
+    }
+    return Response.json({ success: true, sent, failed: withPhone.length - sent, skipped: leads.length - withPhone.length, errors });
+  }
   const owned = await MetaLead.find({ _id: { $in: ids }, userId: actor.ownerId }).select("_id").lean();
   if (b.action === "push") {
     let ok = 0;

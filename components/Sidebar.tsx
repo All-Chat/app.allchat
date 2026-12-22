@@ -60,6 +60,8 @@ export default function Sidebar() {
           return true;
         });
       }
+      // Ad account billing is only for the account owner
+      if (isSubUser) items = items.filter((item) => item.href !== "/meta-ads/billing");
       return items.length ? { ...cat, items } : null;
     })
     .filter((cat): cat is NavCategory => cat !== null);

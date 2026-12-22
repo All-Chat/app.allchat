@@ -287,6 +287,7 @@ function Composer() {
       status={status}
       loading={loading}
       wide
+      permission="publish"
       actions={
         <Link href="/social/calendar" className={btn.secondary}>
           <CalendarClock className="h-4 w-4" /> Content Calendar

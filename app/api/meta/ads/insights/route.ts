@@ -1,4 +1,4 @@
-import { metaRoute } from "@/lib/meta-social";
+import { metaRoute, requirePage } from "@/lib/meta-social";
 import { accountDaily, accountBreakdown, DATE_PRESETS } from "@/lib/meta-ads";
 import { adContext } from "../_shared";
 
@@ -6,6 +6,7 @@ export const runtime = "nodejs";
 
 /** Day-by-day numbers + breakdowns by platform, placement, age and gender. */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/meta-ads/performance");
   const u = new URL(req.url);
   const { token, account } = await adContext(actor.ownerId, u.searchParams.get("act"));
   const preset = DATE_PRESETS.includes(u.searchParams.get("preset") || "") ? u.searchParams.get("preset")! : "last_30d";

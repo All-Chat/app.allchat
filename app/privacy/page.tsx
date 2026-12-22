@@ -24,6 +24,15 @@ export default function PrivacyPage() {
           "To prevent fraud and abuse, and to investigate complaints.",
           "To meet legal obligations, including record keeping and lawful requests from authorities.",
         ]]},
+        { title: "Facebook and Instagram data", body: [
+          "If you connect Facebook or Instagram, we receive through Facebook Login only what you allow: your name and Facebook user ID, the Pages, Instagram professional accounts and ad accounts you choose, and access tokens to act for them.",
+          [
+            "We use it to publish and schedule your posts, show and answer your Messenger and Instagram messages and comments, show insights, create and manage your ad campaigns, show ad account billing, and copy Lead Ads submissions into your CRM.",
+            "Access tokens are stored encrypted. Card numbers are never sent to us — payment methods are managed on Meta's own billing pages.",
+            "We do not sell this data or use it for advertising, and we do not share it except as needed to run the Service.",
+          ],
+          "To remove it: disconnect in Social Media → Connected Accounts, remove AllChat under Facebook Settings → Business integrations, or ask Facebook to delete your data. We then delete the data we received from Meta, and you can check the status at /meta-data-deletion with the confirmation code Facebook shows you.",
+        ]},
         { title: "Who we share it with", body: [[
           "Meta (WhatsApp), to send and receive messages.",
           "Service providers that host and run the Service (for example cloud hosting, database, email), under confidentiality obligations.",

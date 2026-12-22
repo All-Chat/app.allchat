@@ -123,6 +123,7 @@ export default function CalendarPage() {
       status={status}
       loading={loading}
       wide
+      permission="publish"
       actions={
         <Link href="/social/publish" className={btn.primary}>
           <PenSquare className="h-4 w-4" /> Create Post

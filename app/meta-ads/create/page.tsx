@@ -255,6 +255,7 @@ export default function CreateAdPage() {
       loading={loading}
       need="ads"
       wide
+      permission="manageAds"
       actions={status ? <AdAccountPicker status={status} act={act} onChange={setAct} /> : undefined}
     >
       {toast}
