@@ -4,6 +4,7 @@
    ✅ FIX: Only returns messages if contact has replied (has incoming)
    ===================================================================== */
 
+import { sentVariables } from "@/lib/sent-variables";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Message from "@/models/Message";
@@ -118,7 +119,14 @@ export async function GET(req: Request) {
       ...wabaIsolationFilter,
     });
 
-    if (!hasReplied) {
+    // Live Chat can open any contact (e.g. from a report), even one who never replied.
+    // Only for this account's own numbers.
+    const openAny =
+      !hasReplied &&
+      searchParams.get("all") === "1" &&
+      !!(await User.exists({ _id: { $in: userIdsArray }, "whatsappNumbers.whatsappPhoneNumberId": wabaId }));
+
+    if (!hasReplied && !openAny) {
       return NextResponse.json({ success: true, messages: [] });
     }
 
@@ -147,6 +155,8 @@ export async function GET(req: Request) {
     // ✅ STEP 6: Fetch messages
     const messages = await Message.find(filter).sort({ createdAt: 1 }).lean();
 
+    const values = await sentVariables(messages);
+
     const mapped = messages.map((m) => ({
       _id: m._id,
       phone: m.phone,
@@ -159,10 +169,12 @@ export async function GET(req: Request) {
       timestamp: m.createdAt,
       whatsappMessageId: m.whatsappMessageId,
       status: m.status,
+      error: m.error || undefined,
       templateName: m.templateName || undefined,
       templateHeaderType: m.templateHeaderType || undefined,
       templateHeaderText: m.templateHeaderText || undefined,
       templateBodyText: m.templateBodyText || undefined,
+      templateVariables: m.templateVariables?.length ? m.templateVariables : values.get(String(m.whatsappMessageId)),
       templateFooter: m.templateFooter || undefined,
       templateButtons: m.templateButtons || undefined,
       templateLanguage: m.templateLanguage || undefined,

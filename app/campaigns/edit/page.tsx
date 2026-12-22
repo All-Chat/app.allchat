@@ -4,10 +4,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { CampaignLimitNotice } from "@/components/MessageLimit";
 import LegalConfirm from "@/components/legal/LegalConfirm";
 import { consentToken } from "@/lib/consent-text";
 import { useBrand } from "@/components/BrandProvider";
 import { useState, useEffect, useRef, Suspense } from "react";
+import { toLocalInput } from "@/lib/local-input";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
 import {
@@ -48,6 +50,7 @@ function EditCampaignContent() {
   const [selectedTemplate, setSelectedTemplate] = useState<any>(null);
   const [rawNumbers, setRawNumbers] = useState<string[]>([]);
   const [rawNames, setRawNames] = useState<string[]>([]);
+  const [trackLinks, setTrackLinks] = useState(false);
   const [rawVariables, setRawVariables] = useState<string[][]>([]); 
   const [rawText, setRawText] = useState("");
   
@@ -146,6 +149,7 @@ function EditCampaignContent() {
       setUseRandomOtp(initialCampaignData.generateOtp || false);
       setOtpLength(initialCampaignData.otpLength || 4);
       setRawVariables(initialCampaignData.mappedVariables || []);
+      setTrackLinks(initialCampaignData.trackLinks === true);
       
       setMediaType(initialCampaignData.mediaType || "");
       setMediaUrl(initialCampaignData.mediaUrl || "");
@@ -398,12 +402,13 @@ function EditCampaignContent() {
           setUseRandomOtp(campaign.generateOtp || false);
           setOtpLength(campaign.otpLength || 4);
           setRawVariables(campaign.mappedVariables || []);
+          setTrackLinks(campaign.trackLinks === true);
 
           setAdditionalFields(campaign.additionalFields || []);
           setAdditionalFieldsData(campaign.additionalFieldsData || []);
 
           if (campaign.mediaUrl) setMediaInputType("url");
-          if (campaign.scheduledAt) setScheduleDate(new Date(campaign.scheduledAt).toISOString().slice(0, 16));
+          if (campaign.scheduledAt) setScheduleDate(toLocalInput(new Date(campaign.scheduledAt)));
           setInitialCampaignData(campaign);
         } else { toast.error("Campaign not found"); }
       }
@@ -459,6 +464,7 @@ function EditCampaignContent() {
       if (isInitialTemplate) {
         setVariables(initialCampaignData.variables || Array(varCount).fill(""));
         setRawVariables(initialCampaignData.mappedVariables || []);
+      setTrackLinks(initialCampaignData.trackLinks === true);
         setUseRandomOtp(initialCampaignData.generateOtp || false);
         setOtpLength(initialCampaignData.otpLength || 4);
       } else {
@@ -701,6 +707,8 @@ function EditCampaignContent() {
     setShowComplianceModal(true);
   };
 
+  const hasLinks = !useRandomOtp && [variables, ...rawVariables].some((row) => row.some((v) => /https?:\/\//i.test(String(v ?? ""))));
+
   const handleSave = async () => {
     setShowComplianceModal(false);
     setSaving(true);
@@ -710,6 +718,7 @@ function EditCampaignContent() {
       const validAdditionalFields = additionalFields.filter(f => f && f !== "skip");
       const commonData = {
         legalConsent: consentToken("bulk"),
+        trackLinks: hasLinks && trackLinks,
         id: campaignId, name: campaignName,
         templateName: selectedTemplate.name,
         templateCategory: selectedTemplate.category,
@@ -718,7 +727,7 @@ function EditCampaignContent() {
         generateOtp: useRandomOtp, otpLength: useRandomOtp ? parseInt(otpLength.toString(), 10) : 0, 
         phoneNumbers: rawNumbers, names: rawNames,
         mediaType, languageCode,
-        scheduledAt: isSchedule ? scheduleDate : null,
+        scheduledAt: isSchedule ? new Date(scheduleDate).toISOString() : null,
         additionalFields: validAdditionalFields,
         additionalFieldsData: additionalFieldsData.length > 0 ? additionalFieldsData : [],
       };
@@ -726,6 +735,7 @@ function EditCampaignContent() {
       if (mediaInputType === "upload" && mediaFile) {
         const formData = new FormData();
         formData.append("legalConsent", consentToken("bulk"));
+        formData.append("trackLinks", String(hasLinks && trackLinks));
         formData.append("id", campaignId || "");
         formData.append("name", campaignName);
         formData.append("templateName", selectedTemplate.name);
@@ -733,7 +743,7 @@ function EditCampaignContent() {
         formData.append("mediaUrl", "");
         formData.append("mediaType", mediaType);
         formData.append("languageCode", languageCode);
-        formData.append("scheduledAt", isSchedule ? scheduleDate : "null");
+        formData.append("scheduledAt", isSchedule ? new Date(scheduleDate).toISOString() : "null");
         formData.append("generateOtp", String(useRandomOtp));
         formData.append("otpLength", String(otpLength));
         formData.append("variables", JSON.stringify(useRandomOtp ? [] : variables));
@@ -1092,9 +1102,11 @@ function EditCampaignContent() {
                 <div className="flex flex-col gap-6">
                   <div className="w-full">
                     <label className="text-[11px] font-extrabold text-slate-800 flex items-center gap-2 uppercase tracking-widest mb-2"><Clock size={14} className="text-indigo-500" /> Reschedule Campaign (Optional)</label>
-                    <input type="datetime-local" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} min={new Date(Date.now() + 15 * 60000).toISOString().slice(0, 16)} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all text-sm font-medium" />
+                    <input type="datetime-local" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} min={toLocalInput(new Date(Date.now() + 15 * 60000))} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all text-sm font-medium" />
                     <p className="text-[10px] text-amber-600 bg-amber-50 p-2 rounded-lg border border-amber-100 flex items-center gap-1.5 mt-2 font-bold"><AlertCircle size={10} /> Must be at least 15 mins in advance.</p>
                   </div>
+
+                  <CampaignLimitNotice phones={rawNumbers} />
 
                   <div className="flex flex-col sm:flex-row gap-3">
                     <button onClick={() => promptSave(false)} disabled={saving || nameStatus === "taken"} className="flex-1 sm:flex-none px-8 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-xl font-bold hover:from-emerald-600 hover:to-teal-600 flex items-center justify-center gap-2 text-sm transition-all shadow-md disabled:opacity-40 disabled:cursor-not-allowed transform hover:-translate-y-0.5">
@@ -1128,6 +1140,13 @@ function EditCampaignContent() {
             </div>
 
             <div className="p-5 space-y-3 overflow-y-auto flex-1 overscroll-contain">
+              {hasLinks && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={trackLinks} onChange={(e) => setTrackLinks(e.target.checked)} />
+                  <span><b>Track link clicks.</b> The links in your message will be replaced with a short link from your dashboard address, so the report can show who clicked.</span>
+                </label>
+              )}
+
               <LegalConfirm kind="bulk" onChange={(ok) => { setConsentChecked(ok); setResponsibilityChecked(ok); }} />
 
               <div className="bg-amber-50/80 border border-amber-200 text-amber-800 p-3 rounded-xl text-[11px] sm:text-xs font-medium flex items-start gap-2.5">

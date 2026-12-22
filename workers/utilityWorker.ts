@@ -15,6 +15,7 @@ import { processDueDripEnrollments } from '../lib/drip';
 import { syncDueDripSheets } from '../lib/drip-sheet';
 import { runAppointmentJobs } from '../lib/appointments';
 import { runDueGoogleContactsSyncs } from '../lib/google-workspace';
+import { runDueCampaigns } from '../lib/start-campaign';
 
 connectDB().then(async () => {
   console.log('✅ Utility Worker connected to MongoDB');
@@ -104,27 +105,15 @@ async function startUtilityWorker() {
 }
 
 async function startScheduledCampaignsChecker() {
-  console.log("🚀 Worker started for: Scheduled Campaigns Checker (Interval: 60s)");
+  console.log("🚀 Worker started for: Scheduled Campaigns Checker (Interval: 30s)");
   while (true) {
     try {
-      const now = new Date();
-      const campaignsToStart = await Campaign.find({ status: "scheduled", scheduledAt: { $lte: now } }).lean();
-      if (campaignsToStart.length > 0) {
-        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-        const internalSecret = process.env.INTERNAL_API_SECRET;
-        for (const campaign of campaignsToStart) {
-          try {
-            console.log(`[Worker] Auto-starting scheduled campaign: ${campaign.name}`);
-            await fetch(`${baseUrl}/api/campaigns/start`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-internal-secret": internalSecret || "" },
-              body: JSON.stringify({ campaignId: campaign._id.toString() }),
-            });
-          } catch (err) {}
-        }
-      }
-    } catch (error) {}
-    await new Promise(r => setTimeout(r, 60000));
+      const n = await runDueCampaigns();
+      if (n) console.log(`⏰ Started ${n} scheduled campaign(s)`);
+    } catch (err: any) {
+      console.error("Scheduled campaigns error:", err?.message || err);
+    }
+    await new Promise(r => setTimeout(r, 30000));
   }
 }
 

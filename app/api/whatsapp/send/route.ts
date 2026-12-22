@@ -2,6 +2,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { withTrackedButtons } from "@/lib/link-tracking";
+import { singleSendBlocked } from "@/lib/message-limit";
+import { numbersOf } from "@/lib/chat-scope";
 import User from "@/models/User";
 import Message from "@/models/Message";
 import mongoose from "mongoose";
@@ -263,7 +266,7 @@ async function sendToWhatsApp(
   const res = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(await withTrackedButtons(phoneNumberId, payload)),
   });
   const data = await res.json();
   const wamid = extractWamid(data);
@@ -466,6 +469,10 @@ export async function POST(req: Request) {
     if (!PHONE_NUMBER_ID || !ACCESS_TOKEN) {
       return NextResponse.json({ success: false, message: "WhatsApp credentials not configured." }, { status: 400 });
     }
+
+    const limitNumber = [...numbersOf(user), ...numbersOf(payer)].find((x) => x.phoneNumberId === PHONE_NUMBER_ID);
+    const limitBlocked = limitNumber ? await singleSendBlocked(limitNumber, String(phone)) : null;
+    if (limitBlocked) return NextResponse.json({ success: false, message: limitBlocked }, { status: 409 });
 
     let messagePrice = 0;
     if (payer.enabledCountries && payer.enabledCountries.length > 0) {

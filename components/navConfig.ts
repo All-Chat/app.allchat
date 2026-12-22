@@ -68,6 +68,7 @@ import {
   Send,
   RadioTower,
   Settings2,
+  IndianRupee,
 } from "lucide-react";
 import { MetaIcon } from "@/components/meta/BrandIcons";
 
@@ -231,6 +232,7 @@ export const categories: NavCategory[] = [
       { name: "Ad Campaigns", icon: Target, href: "/meta-ads" },
       { name: "Create Ad Campaign", icon: Rocket, href: "/meta-ads/create" },
       { name: "Ad Performance", icon: Gauge, href: "/meta-ads/performance" },
+      { name: "Ad to Sale", icon: IndianRupee, href: "/meta-ads/results" },
       { name: "Billing & Payments", icon: CreditCard, href: "/meta-ads/billing" },
     ],
   },

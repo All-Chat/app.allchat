@@ -3,6 +3,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import {
@@ -293,6 +294,7 @@ export default function LeadSubmissionsPage() {
                   <th className="px-2 py-3">CRM</th>
                   <th className="px-2 py-3">WhatsApp</th>
                   <th className="px-2 py-3">Received</th>
+                  <th className="px-2 py-3">Message</th>
                 </tr>
               </thead>
               <tbody>
@@ -342,6 +344,7 @@ export default function LeadSubmissionsPage() {
                     <td className="whitespace-nowrap px-2 py-3 text-xs text-slate-500" title={new Date(l.createdTime).toLocaleString("en-IN")}>
                       {timeAgo(l.createdTime)}
                     </td>
+                    <td className="px-2 py-3"><MessageContactButton phone={l.phone} /></td>
                   </tr>
                 ))}
               </tbody>

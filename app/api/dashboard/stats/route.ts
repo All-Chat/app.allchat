@@ -116,6 +116,8 @@ export async function GET() {
       } catch (err: any) { /* Ignore errors, keep default */ }
     }
 
+    phoneDetails.phoneNumberId = user.whatsappPhoneNumberId || null;
+
     return NextResponse.json({
       success: true,
       totalChats: totalChatsAgg[0]?.totalChats || 0,

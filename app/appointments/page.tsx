@@ -4,6 +4,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import {
   CalendarClock,
   ChevronLeft,
@@ -1074,6 +1075,7 @@ function ReportTab({ today, notify, onChanged }: { today: string; notify: (t: "o
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex gap-1.5">
+                      <MessageContactButton phone={a.phone} />
                       <button
                         onClick={() => openReschedule(a)}
                         className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"

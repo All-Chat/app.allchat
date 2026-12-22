@@ -21,6 +21,9 @@ import {
   Check, Forward, UserCheck, Users, Trash2, ShoppingBag,
 } from "lucide-react";
 import ProductMessageModal from "@/components/ProductMessageModal";
+import { renderWhatsApp } from "@/components/WhatsAppText";
+import { fillName, fillTemplate, needsPreview } from "@/components/chat/fill";
+import { AiSwitch, call, ChatBanners, ComposerTools, NoteBubble, TemplateModal, useChatContext, windowText, type ChatNote } from "@/components/chat/ChatTools";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
@@ -53,12 +56,16 @@ type Message = {
   templateHeaderType?: "text" | "image" | "video" | "document" | "none";
   templateHeaderText?: string;
   templateBodyText?: string;
+  templateVariables?: string[];
   templateFooter?: string;
   templateButtons?: TemplateButton[] | string;
   templateLanguage?: string;
   whatsappPhoneNumberId?: string;
   fromPhone?: string;
   senderNumber?: string;
+  error?: string;
+  /** Private team note shown between the messages */
+  note?: ChatNote;
 };
 
 type Chat = {
@@ -149,6 +156,8 @@ export default function ChatPage() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeChat, setActiveChat] = useState<string | null>(null);
   const [showProductModal, setShowProductModal] = useState(false);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [noteMode, setNoteMode] = useState(false);
   const [activeChatData, setActiveChatData] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -165,6 +174,7 @@ export default function ChatPage() {
   const [whatsappNumbers, setWhatsappNumbers] = useState<WhatsappNumber[]>([]);
   const [selectedWabaId, setSelectedWabaId] = useState<string>("");
   const [loadingNumbers, setLoadingNumbers] = useState(true);
+  const { context: chatContext, reload: reloadContext } = useChatContext(activeChat ? activeChat.replace(/\D/g, "") : null, selectedWabaId);
 
   const [mediaErrors, setMediaErrors] = useState<Record<string, boolean>>({});
   const [fetchedTemplateData, setFetchedTemplateData] = useState<Record<string, any>>({});
@@ -198,12 +208,14 @@ export default function ChatPage() {
   const activeChatRef = useRef<string | null>(null);
   const contactDetailsRef = useRef<Record<string, ContactDetails>>({});
   const activeChatDataRef = useRef<Chat | null>(null);
+  const selectedWabaRef = useRef("");
   const searchQueryRef = useRef<string>(""); // ✅ Ref to hold current search for polling
 
   useEffect(() => { activeChatRef.current = activeChat; }, [activeChat]);
   useEffect(() => { contactDetailsRef.current = contactDetails; }, [contactDetails]);
   useEffect(() => { activeChatDataRef.current = activeChatData; }, [activeChatData]);
   useEffect(() => { searchQueryRef.current = searchQuery; }, [searchQuery]);
+  useEffect(() => { selectedWabaRef.current = selectedWabaId; }, [selectedWabaId]);
 
   /* -------------------- FETCH CURRENT USER INFO -------------------- */
 
@@ -230,9 +242,30 @@ export default function ChatPage() {
 
       setWhatsappNumbers(numbers);
 
-      if (numbers.length > 0 && numbers[0].whatsappPhoneNumberId) {
-        setSelectedWabaId(numbers[0].whatsappPhoneNumberId);
+      let startNumber = numbers[0]?.whatsappPhoneNumberId || "";
+
+      // "Message" button: /chat?phone=91XXXXXXXXXX&number=… opens that person, even if they never replied.
+      const params = new URLSearchParams(window.location.search);
+      const wanted = (params.get("phone") || "").replace(/\D/g, "");
+      if (wanted && numbers.length > 0) {
+        let name = "";
+        try {
+          const found = await call<{ success: boolean; name: string; number: string | null }>(
+            `/api/chat/open?phone=${wanted}&number=${encodeURIComponent(params.get("number") || "")}`
+          );
+          name = found.name;
+          const last = numbers.find((n) => n.whatsappPhoneNumberId && n.whatsappPhoneNumberId === found.number);
+          startNumber = (last || numbers.find((n) => n.isActive && n.whatsappPhoneNumberId))?.whatsappPhoneNumberId || startNumber;
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not open this chat");
+        }
+        const chat: Chat = { _id: wanted, phone: wanted, name, lastMessage: "", updatedAt: new Date().toISOString() };
+        setActiveChat(wanted);
+        setActiveChatData(chat);
+        activeChatDataRef.current = chat;
+        setShowChatList(false);
       }
+      if (startNumber) setSelectedWabaId(startNumber);
     } catch (err) {
       console.error("Failed to fetch WhatsApp numbers:", err);
     } finally {
@@ -307,6 +340,10 @@ export default function ChatPage() {
     const name = getResolvedName(chat);
     return name !== "Unknown" ? name : chat._id;
   };
+
+  /** Name of the person in the open chat, or "" when we only know the number. */
+  const openName = activeChat ? getResolvedName(activeChatData?._id === activeChat ? activeChatData : ({ _id: activeChat } as Chat)) : "";
+  const activeName = /^unknown$|^\+?\d+$/i.test(openName.trim()) ? "" : openName.trim();
 
   const getAvatarLabel = (chat: Chat) => getAvatarText(getResolvedName(chat), chat.phone || chat._id);
 
@@ -400,6 +437,8 @@ export default function ChatPage() {
       const res = await fetch(`/api/chats?${params.toString()}`, { cache: "no-store" });
       if (handleUnauthorized(res)) return;
       const data = await res.json();
+      // The number was switched while this was loading: these chats belong to the old one.
+      if (selectedWabaRef.current !== selectedWabaId) return;
 
       if (data.success && Array.isArray(data.chats)) {
         const normalizedChats = data.chats.map((c: Chat) => ({
@@ -495,11 +534,14 @@ export default function ChatPage() {
     isFetchingMessages.current = true;
     try {
       const cleanPhone = currentActiveChat.replace(/\+/g, "");
-      const params = new URLSearchParams({ phone: cleanPhone, whatsappPhoneNumberId: selectedWabaId });
+      const params = new URLSearchParams({ phone: cleanPhone, whatsappPhoneNumberId: selectedWabaId, all: "1" });
 
       const res = await fetch(`/api/chat?${params.toString()}`, { cache: "no-store" });
       if (handleUnauthorized(res)) { isFetchingMessages.current = false; return; }
       const data = await res.json();
+
+      // Another chat was opened while this one was loading.
+      if (activeChatRef.current !== currentActiveChat) return;
 
       if (data.success) {
         const newMessages: Message[] = data.messages || [];
@@ -700,6 +742,8 @@ export default function ChatPage() {
     prevMessageCount.current = 0;
     setMessages([]);
     setShowProfile(false);
+    setNoteMode(false);
+    setText("");
     isInitialLoad.current = true;
     if (activeChat) {
       loadMessages();
@@ -732,7 +776,7 @@ export default function ChatPage() {
     setSending(true);
     try {
       const cleanPhone = activeChat.replace(/\+/g, "");
-      const baseBody: Record<string, string> = { phone: cleanPhone, text: text || "", whatsappPhoneNumberId: selectedWabaId };
+      const baseBody: Record<string, string> = { phone: cleanPhone, text: fillName(text || "", activeName), whatsappPhoneNumberId: selectedWabaId };
 
       let data;
       if (selectedFile) {
@@ -774,16 +818,35 @@ export default function ChatPage() {
 
   const handleBackToChats = () => setShowChatList(true);
 
-  // Deep link: /chat?phone=91XXXXXXXXXX opens that conversation once chats load (used by Orders).
-  const deepLinkDone = useRef(false);
-  useEffect(() => {
-    if (deepLinkDone.current || chats.length === 0 || typeof window === "undefined") return;
-    const wanted = new URLSearchParams(window.location.search).get("phone")?.replace(/\D/g, "");
-    if (!wanted) { deepLinkDone.current = true; return; }
-    const match = chats.find((c) => String(c._id).replace(/\D/g, "") === wanted);
-    if (match) { deepLinkDone.current = true; handleChatSelect(match); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chats]);
+  /* -------------------- PRIVATE NOTES -------------------- */
+
+  const saveNote = async () => {
+    if (!activeChat || !text.trim() || sending) return;
+    setSending(true);
+    try {
+      await call("/api/chat/notes", "POST", { phone: activeChat, text });
+      setText("");
+      setNoteMode(false);
+      await reloadContext();
+      scrollToBottom("smooth");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the note");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const deleteNote = async (id: string) => {
+    if (!window.confirm("Delete this private note?")) return;
+    try {
+      await call(`/api/chat/notes?id=${id}`, "DELETE");
+      reloadContext();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not delete the note");
+    }
+  };
+
+  const submitComposer = () => (noteMode ? saveNote() : sendMessage());
 
   /* -------------------- FORMATTING HELPERS -------------------- */
 
@@ -807,7 +870,11 @@ export default function ChatPage() {
 
   const groupedMessages = () => {
     const groups: { date: string; messages: Message[] }[] = [];
-    messages.forEach((msg) => {
+    const notes: Message[] = (chatContext?.notes || []).map((n) => ({ _id: `note-${n._id}`, phone: "", text: n.text, direction: "out", createdAt: n.createdAt, note: n }));
+    const all = notes.length
+      ? [...messages, ...notes].sort((a, b) => new Date(getMessageDate(a)).getTime() - new Date(getMessageDate(b)).getTime())
+      : messages;
+    all.forEach((msg) => {
       const dateStr = formatDate(getMessageDate(msg));
       const existing = groups.find((g) => g.date === dateStr);
       if (existing) existing.messages.push(msg);
@@ -826,6 +893,12 @@ export default function ChatPage() {
 
   const renderStatusIcon = (msg: Message) => {
     if (msg.direction !== "out") return null;
+    if (msg.status === "failed" || (msg.status as string) === "undelivered" || (msg.status as string) === "invalid")
+      return (
+        <span title={msg.error || "WhatsApp could not deliver this message"} className="flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-red-600">
+          <AlertCircle className="h-3.5 w-3.5" /> Not delivered
+        </span>
+      );
     if (msg.status === "read") return <CheckCheck className="w-[18px] h-[18px] text-blue-500 shrink-0" />;
     if (msg.status === "delivered") return <CheckCheck className="w-[18px] h-[18px] text-gray-400 shrink-0" />;
     return <Check className="w-[18px] h-[18px] text-gray-400 shrink-0" />;
@@ -877,7 +950,7 @@ export default function ChatPage() {
       return (
         <div className="mb-1">
           {renderPlaceholder(type)}
-          {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{msg.text}</p>}
+          {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{renderWhatsApp(msg.text)}</p>}
           {renderButtonRow(msg)}
         </div>
       );
@@ -887,7 +960,7 @@ export default function ChatPage() {
       return (
         <div className="mb-1 max-w-[220px] sm:max-w-[300px]">
           <img src={src} alt="Image" className="rounded-xl max-w-full object-cover shadow-sm" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
-          {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{msg.text}</p>}
+          {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{renderWhatsApp(msg.text)}</p>}
           {renderButtonRow(msg)}
         </div>
       );
@@ -895,7 +968,7 @@ export default function ChatPage() {
       return (
         <div className="mb-1 max-w-[220px] sm:max-w-[300px]">
           <video src={src} controls className="rounded-xl max-w-full object-cover shadow-sm" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
-          {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{msg.text}</p>}
+          {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{renderWhatsApp(msg.text)}</p>}
           {renderButtonRow(msg)}
         </div>
       );
@@ -923,7 +996,7 @@ export default function ChatPage() {
       );
     return (
       <>
-        <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words">{msg.text}</p>
+        <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words">{renderWhatsApp(msg.text || "")}</p>
         {renderButtonRow(msg)}
       </>
     );
@@ -935,8 +1008,8 @@ export default function ChatPage() {
     const headerType = msg.templateHeaderType || tplData.templateHeaderType || (msg.messageType === "image" || msg.messageType === "video" || msg.messageType === "document" ? msg.messageType : undefined);
     const hasError = mediaErrors[msg._id];
 
-    const bodyText = msg.templateBodyText || tplData.templateBodyText || "Loading template...";
-    const headerText = msg.templateHeaderText || tplData.templateHeaderText;
+    const bodyText = fillTemplate(msg.templateBodyText || tplData.templateBodyText || "Loading template...", msg.templateVariables, activeName);
+    const headerText = fillTemplate(msg.templateHeaderText || tplData.templateHeaderText || "", undefined, activeName);
     const footer = msg.templateFooter || tplData.templateFooter;
 
     const msgButtons = parseTemplateButtons(msg.templateButtons);
@@ -977,7 +1050,7 @@ export default function ChatPage() {
           <p className="text-[14px] font-bold text-gray-900 whitespace-pre-wrap break-words mb-1">{headerText}</p>
         )}
 
-        <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words">{bodyText}</p>
+        <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words">{renderWhatsApp(bodyText)}</p>
 
         {footer && <p className="text-[11px] text-gray-500 mt-1.5 leading-snug">{footer}</p>}
 
@@ -1134,7 +1207,7 @@ export default function ChatPage() {
                         <div className="flex items-center gap-1.5 mt-0.5">
                           {chat.lastDirection === "out" && <CheckCheck className="w-4 h-4 text-blue-500 shrink-0" />}
                           <p className="text-sm text-gray-500 truncate leading-tight">
-                            {chat.lastMessageType === "template" ? "[Template]" : chat.lastMessage}
+                            {chat.lastMessageType === "template" ? "[Template]" : renderWhatsApp(chat.lastMessage || "")}
                           </p>
                         </div>
                       </div>
@@ -1187,11 +1260,12 @@ export default function ChatPage() {
                               <span className="w-1 h-1 bg-emerald-600 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
                             </div>
                           </div>
-                        ) : (<p className="text-[12px] text-gray-500">online</p>)}
+                        ) : (<p className="truncate text-[12px] text-gray-500">{windowText(chatContext)}</p>)}
                       </div>
                     </div>
                   </div>
-                  <div className="flex gap-0.5 md:gap-1 text-gray-500 flex-shrink-0">
+                  <div className="flex items-center gap-0.5 md:gap-1 text-gray-500 flex-shrink-0">
+                    <AiSwitch context={chatContext} phone={activeChatData._id} number={selectedWabaId} onChange={reloadContext} />
                     <button onClick={() => setShowTransferModal(true)} className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors" title="Transfer Chat">
                       <Forward className="w-5 h-5" />
                     </button>
@@ -1215,6 +1289,8 @@ export default function ChatPage() {
               </div>
             )}
 
+            {activeChat && <ChatBanners context={chatContext} onTemplate={() => setShowTemplateModal(true)} />}
+
             <div className="flex-1 relative z-10 overflow-hidden">
               <div ref={chatContainerRef} onScroll={checkScrollPosition} className="h-full overflow-y-auto overflow-x-hidden px-3 sm:px-[6%] py-4">
                 {!activeChat ? (
@@ -1225,7 +1301,7 @@ export default function ChatPage() {
                     <h2 className="text-2xl sm:text-4xl font-light mb-2 text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-500 text-center">{brand.name} Web</h2>
                     <p className="text-sm text-gray-400 flex items-center gap-1.5 mt-1"><Lock size={12} /> End-to-end encrypted</p>
                   </div>
-                ) : messages.length === 0 ? (
+                ) : messages.length === 0 && !chatContext?.notes.length ? (
                   <div className="h-full flex items-center justify-center text-gray-400 text-sm flex-col gap-2 mt-10"><Lock size={16} /> No messages yet. Send one!</div>
                 ) : (
                   <div className="space-y-1 max-w-full overflow-hidden">
@@ -1235,6 +1311,7 @@ export default function ChatPage() {
                           <div className="bg-white/90 text-gray-500 px-3 sm:px-4 py-1.5 rounded-xl text-[11px] font-bold shadow-sm flex items-center gap-1.5 backdrop-blur-sm uppercase tracking-wide"><Lock size={9} /> {group.date}</div>
                         </div>
                         {group.messages.map((msg, mIndex) => {
+                          if (msg.note) return <NoteBubble key={msg._id} note={msg.note} onDelete={deleteNote} />;
                           const nextMsg = group.messages[mIndex + 1];
                           const showTail = !nextMsg || nextMsg.direction !== msg.direction;
                           const senderName = getSenderName(msg);
@@ -1291,25 +1368,50 @@ export default function ChatPage() {
                     <button onClick={() => setSelectedFile(null)} className="ml-1 hover:bg-emerald-200 rounded-full p-0.5 transition-colors"><X size={12} /></button>
                   </div>
                 )}
+                <ComposerTools
+                  key={`${selectedWabaId}:${activeChat}`}
+                  context={chatContext}
+                  phone={activeChat}
+                  number={selectedWabaId}
+                  contactName={activeName}
+                  text={text}
+                  setText={setText}
+                  noteMode={noteMode}
+                  setNoteMode={setNoteMode}
+                  onTemplate={() => setShowTemplateModal(true)}
+                />
+                {!noteMode && !text.startsWith("/") && needsPreview(text) && (
+                  <div className="mb-2 rounded-xl rounded-br-sm bg-[#d9fdd3] px-3 py-2 shadow-sm">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Preview, as the customer will see it</p>
+                    <p className="mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-800">{renderWhatsApp(fillName(text, activeName))}</p>
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5 sm:gap-2.5">
                   <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,video/*,audio/*,.pdf" disabled={isInputDisabled} />
                   <button className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Smile className="w-5 h-5 sm:w-6 sm:h-6" /></button>
                   <button onClick={() => fileInputRef.current?.click()} className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Paperclip className="w-5 h-5 sm:w-6 sm:h-6 rotate-45" /></button>
                   <button onClick={() => setShowProductModal(true)} title="Send products" className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" /></button>
-                  <div className="flex-1 flex items-center bg-white rounded-2xl px-3 sm:px-5 shadow-sm border border-gray-100 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all min-w-0">
-                    <input
-                      type="text"
+                  <div className={`flex-1 flex items-center rounded-2xl px-3 sm:px-5 shadow-sm border transition-all min-w-0 focus-within:ring-2 ${noteMode ? "bg-yellow-50 border-yellow-300 focus-within:ring-yellow-400/30" : "bg-white border-gray-100 focus-within:ring-emerald-500/40"}`}>
+                    <textarea
+                      rows={Math.min(5, Math.max(1, text.split("\n").length, Math.ceil(text.length / 70)))}
                       value={text}
                       onChange={(e) => setText(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && !sending && sendMessage()}
-                      placeholder={isInputDisabled ? "Chat transferred. Reclaim to send messages." : "Type a message"}
-                      className="flex-1 py-2.5 bg-transparent border-none focus:outline-none text-[14px] sm:text-[15px] text-gray-800 placeholder:text-gray-400 min-w-0"
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                        e.preventDefault();
+                        if (!sending) submitComposer();
+                      }}
+                      aria-label={noteMode ? "Private note" : "Message"}
+                      style={{ outline: "none", boxShadow: "none" }} // the round box around it shows the focus instead
+                      placeholder={isInputDisabled ? "Chat transferred. Reclaim to send messages." : noteMode ? "Private note, only your team sees this" : "Type a message"}
+                      className="flex-1 resize-none py-2.5 bg-transparent border-none focus:outline-none text-[14px] sm:text-[15px] text-gray-800 placeholder:text-gray-400 min-w-0"
                       disabled={isInputDisabled}
                     />
                   </div>
                   <button
-                    onClick={sendMessage}
-                    disabled={sending || (!text && !selectedFile) || isInputDisabled}
+                    onClick={submitComposer}
+                    aria-label={noteMode ? "Save note" : "Send message"}
+                    disabled={sending || (noteMode ? !text.trim() : !text && !selectedFile) || isInputDisabled}
                     className={`p-2 sm:p-2.5 rounded-full transition-all duration-300 flex-shrink-0 ${text || selectedFile ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg scale-105" : "bg-transparent hover:bg-gray-200 text-gray-500"}`}
                   >
                     {sending ? <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" /> : text || selectedFile ? <Send className="w-5 h-5 sm:w-6 sm:h-6" /> : <Mic className="w-5 h-5 sm:w-6 sm:h-6" />}
@@ -1374,6 +1476,18 @@ export default function ChatPage() {
         )}
 
         <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
+        {showTemplateModal && activeChat && (
+          <TemplateModal
+            phone={activeChat.replace(/\D/g, "")}
+            number={selectedWabaId}
+            contactName={activeName}
+            onClose={() => setShowTemplateModal(false)}
+            onSent={() => {
+              toast.success("Template sent");
+              loadMessages();
+            }}
+          />
+        )}
         {showProductModal && activeChat && (
           <ProductMessageModal
             phone={activeChat.replace(/\D/g, "")}

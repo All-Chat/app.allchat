@@ -19,6 +19,7 @@ import LeadType from "@/models/LeadType";
 import DripCampaign from "@/models/DripCampaign";
 import DripEnrollment from "@/models/DripEnrollment";
 import { getPriceForRecipient } from "@/lib/billing";
+import { withTrackedButtons } from "@/lib/link-tracking";
 import { computeNextRunAt } from "@/lib/drip";
 import { getScopeUserIds } from "@/lib/segments";
 import { appendRowToGoogleSheet } from "@/lib/googleSheetSync";
@@ -267,12 +268,12 @@ async function runSendTemplate(step: any, ctx: ActionCtx): Promise<ActionResult>
     const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${ctx.phoneNumberId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${ctx.accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(await withTrackedButtons(ctx.phoneNumberId, {
         messaging_product: "whatsapp",
         to: ctx.phone,
         type: "template",
         template: { name: cfg.templateName, language: { code: cfg.languageCode || "en" }, components },
-      }),
+      })),
     });
     const data: any = await res.json().catch(() => ({}));
     wamid = data?.messages?.[0]?.id || null;

@@ -12,6 +12,7 @@ import Message from "../models/Message";
 import OptNumber from "../models/OptNumber";
 import Transaction from "../models/Transaction";
 import { getPriceForRecipient } from "./billing";
+import { withTrackedButtons } from "./link-tracking";
 
 const META_API_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || "v21.0";
 const IST_OFFSET_MS = 330 * 60 * 1000; // India Standard Time (UTC+05:30)
@@ -120,7 +121,7 @@ async function postMessage(phoneNumberId: string, token: string, payload: any) {
     const res = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(await withTrackedButtons(phoneNumberId, payload)),
     });
     const data: any = await res.json().catch(() => ({}));
     const wamid = data?.messages?.[0]?.id || null;

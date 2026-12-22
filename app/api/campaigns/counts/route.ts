@@ -27,7 +27,7 @@ export async function GET(request: Request) {
       {
         $project: {
           name: 1, templateName: 1, templateCategory: 1, languageCode: 1, status: 1,
-          totalMessages: 1, totalDeducted: 1, scheduledAt: 1, createdAt: 1,
+          totalMessages: 1, totalDeducted: 1, scheduledAt: 1, scheduleNote: 1, createdAt: 1,
           sheetUrl: 1, standaloneSheetUrl: 1
         }
       }

@@ -235,6 +235,7 @@ class Ctx {
       if (kind === "delivered") match.$or = [{ deliveredAt: { $ne: null } }, { status: { $in: ["delivered", "read", "replied"] } }];
       if (kind === "read") match.$or = [{ readAt: { $ne: null } }, { status: { $in: ["read", "replied"] } }];
       if (kind === "replied") match.$or = [{ repliedAt: { $ne: null } }, { "replies.0": { $exists: true } }, { status: "replied" }];
+      if (kind === "clicked") match.clicks = { $gt: 0 };
       if (kind === "failed") match.status = { $in: ["failed", "invalid", "undelivered"] };
       const rows = await CampaignReport.aggregate([
         { $match: match },
@@ -447,7 +448,7 @@ async function predicate(ctx: Ctx, c: SegmentCondition, stack: string[]): Promis
       return (m) => (op === "contains" ? set.has(m.key) : !set.has(m.key));
     }
 
-    case "campaign": case "campaign_delivered": case "campaign_read": case "campaign_replied": case "campaign_failed": {
+    case "campaign": case "campaign_delivered": case "campaign_read": case "campaign_replied": case "campaign_clicked": case "campaign_failed": {
       const kind = c.field === "campaign" ? "recipient" : c.field.replace("campaign_", "");
       const map = await ctx.campaignSets(kind, listIds);
       return (m) => listMatch(map.get(m.key), op, vals);

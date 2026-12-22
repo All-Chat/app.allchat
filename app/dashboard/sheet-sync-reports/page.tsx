@@ -9,6 +9,7 @@
 import * as XLSX from "xlsx";
 
 import { Suspense, useEffect, useState, useCallback, useRef } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 
 import { useSearchParams } from "next/navigation";
 
@@ -953,7 +954,10 @@ const exportToExcel = () => {
 
                           <td className="px-6 py-4 font-medium text-slate-700 whitespace-nowrap">
 
-                            {msg.phone}
+                            <div className="flex items-center gap-3">
+                              {msg.phone}
+                              <MessageContactButton phone={msg.phone} />
+                            </div>
 
                           </td>
 

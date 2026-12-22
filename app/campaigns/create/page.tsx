@@ -3,10 +3,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { CampaignLimitNotice } from "@/components/MessageLimit";
 import LegalConfirm from "@/components/legal/LegalConfirm";
 import { consentToken } from "@/lib/consent-text";
 import { useBrand } from "@/components/BrandProvider";
 import { useEffect, useState, useRef } from "react";
+import { toLocalInput } from "@/lib/local-input";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
@@ -714,6 +716,9 @@ export default function CreateCampaign() {
     setShowComplianceModal(true);
   };
 
+  const [trackLinks, setTrackLinks] = useState(false);
+  const hasLinks = !useRandomOtp && [variables, ...rawVariables].some((row) => row.some((v) => /https?:\/\//i.test(String(v ?? ""))));
+
   const handleSave = async () => {
     setShowComplianceModal(false);
     setSaving(true);
@@ -723,6 +728,7 @@ export default function CreateCampaign() {
       const validAdditionalFields = additionalFields.filter(f => f && f !== "skip");
       const commonData = {
         legalConsent: consentToken("bulk"),
+        trackLinks: hasLinks && trackLinks,
         name: campaignName,
         templateName: selectedTemplate.name,
         templateCategory: selectedTemplate.category,
@@ -734,7 +740,7 @@ export default function CreateCampaign() {
         names: rawNames,
         mediaType,
         languageCode,
-        scheduledAt: isSchedule ? scheduleDate : null,
+        scheduledAt: isSchedule ? new Date(scheduleDate).toISOString() : null,
         additionalFields: validAdditionalFields,
         additionalFieldsData: additionalFieldsData.length > 0 ? additionalFieldsData : [],
       };
@@ -1177,9 +1183,11 @@ export default function CreateCampaign() {
                     <label className="text-[11px] font-extrabold text-slate-800 flex items-center gap-2 uppercase tracking-widest mb-2">
                       <Clock size={14} className="text-indigo-500" /> Schedule Campaign (Optional)
                     </label>
-                    <input type="datetime-local" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} min={new Date(Date.now() + 15 * 60000).toISOString().slice(0, 16)} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all text-sm font-medium" />
+                    <input type="datetime-local" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} min={toLocalInput(new Date(Date.now() + 15 * 60000))} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all text-sm font-medium" />
                     <p className="text-[10px] text-amber-600 bg-amber-50 p-2 rounded-lg border border-amber-100 flex items-center gap-1.5 mt-2 font-bold"><AlertCircle size={10} /> Must be at least 15 mins in advance.</p>
                   </div>
+
+                  <CampaignLimitNotice phones={rawNumbers} />
 
                   <div className="flex flex-col sm:flex-row gap-3">
                     <button onClick={() => promptSave(false)} disabled={saving || isAtLimit || nameStatus === "taken"} className="flex-1 sm:flex-none px-8 py-3.5 bg-slate-100 border border-slate-200 rounded-xl font-bold hover:bg-slate-200 flex items-center justify-center gap-2 text-sm transition-colors text-slate-700 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
@@ -1213,6 +1221,13 @@ export default function CreateCampaign() {
             </div>
 
             <div className="p-5 space-y-3 overflow-y-auto flex-1 overscroll-contain">
+              {hasLinks && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={trackLinks} onChange={(e) => setTrackLinks(e.target.checked)} />
+                  <span><b>Track link clicks.</b> The links in your message will be replaced with a short link from your dashboard address, so the report can show who clicked.</span>
+                </label>
+              )}
+
               <LegalConfirm kind="bulk" onChange={(ok) => { setConsentChecked(ok); setResponsibilityChecked(ok); }} />
 
               <div className="bg-amber-50/80 border border-amber-200 text-amber-800 p-3 rounded-xl text-[11px] sm:text-xs font-medium flex items-start gap-2.5">

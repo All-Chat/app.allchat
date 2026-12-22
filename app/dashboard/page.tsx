@@ -46,6 +46,7 @@ import {
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
+import MessageLimit, { LowLimitAlert, useMessageLimits } from "@/components/MessageLimit";
 import { StatCard, BarChart, DonutChart, ProgressRing, ChartCard } from "@/components/ui/Charts";
 
 const formatINR = (amount: number) =>
@@ -153,6 +154,7 @@ export default function DashboardPage() {
   });
   const [campaignsData, setCampaignsData] = useState<any[]>([]);
   const [phoneDetails, setPhoneDetails] = useState<any>(null);
+  const messageLimits = useMessageLimits();
 
   const [billingData, setBillingData] = useState({
     balance: 0,
@@ -283,6 +285,7 @@ export default function DashboardPage() {
 
       <main className="md:ml-64 flex flex-col min-h-screen">
         <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+          <LowLimitAlert limits={messageLimits} />
 
           {/* Top Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -388,6 +391,11 @@ export default function DashboardPage() {
                         </p>
                       </div>
                     </div>
+                    {phoneDetails.phoneNumberId && (
+                      <div className="col-span-full p-3 rounded-xl bg-gray-50 border border-gray-100">
+                        <MessageLimit data={messageLimits?.[phoneDetails.phoneNumberId]} loading={!messageLimits} />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex justify-center items-center py-4 text-gray-400 text-xs">

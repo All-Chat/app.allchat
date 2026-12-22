@@ -21,6 +21,7 @@ export interface IMessage extends Document {
   error?: string | null;
   errorCode?: number | null;
   templateLanguage?: string;
+  templateVariables?: string[];
   
   // ✅ THE MISSING FIELDS ADDED HERE
   whatsappPhoneNumberId?: string;  
@@ -69,6 +70,8 @@ const MessageSchema = new Schema<IMessage>(
     templateFooter: { type: String, default: null },
     templateButtons: { type: String, default: null },
     templateLanguage: { type: String, default: null },
+    /** What was filled in {{1}}, {{2}}… (not saved for OTP templates) */
+    templateVariables: { type: [String], default: undefined },
     
     // ✅ ADDED TO SCHEMA BODY
     whatsappPhoneNumberId: { type: String, default: null },
@@ -89,6 +92,8 @@ const MessageSchema = new Schema<IMessage>(
 MessageSchema.index({ whatsappMessageId: 1 }, { sparse: true });
 MessageSchema.index({ metaMessageId: 1 }, { sparse: true });
 MessageSchema.index({ whatsappPhoneNumberId: 1 }, { sparse: true });
+// Daily message limit: sends of one number in the last 24 hours
+MessageSchema.index({ whatsappPhoneNumberId: 1, createdAt: -1 });
 
 // Primary query index
 MessageSchema.index({ userId: 1, phone: 1, createdAt: -1 });
@@ -100,7 +105,7 @@ MessageSchema.index({ userId: 1, createdAt: -1 });
 MessageSchema.index({ userId: 1, source: 1, createdAt: -1 });
 
 // Recompile if a long-running process cached the model before `error` existed.
-if (mongoose.models.Message && !mongoose.models.Message.schema.path("error")) {
+if (mongoose.models.Message && !mongoose.models.Message.schema.path("templateVariables")) {
   mongoose.deleteModel("Message");
 }
 

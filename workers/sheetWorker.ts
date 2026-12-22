@@ -4,6 +4,7 @@ require('dotenv').config({ path: '.env.local' });
 
 import { connectDB } from '../lib/mongodb';
 import mongoose from 'mongoose';
+import { withTrackedButtons } from '../lib/link-tracking';
 
 connectDB().then(async () => {
   console.log('✅ Sheet Worker connected to MongoDB');
@@ -232,7 +233,7 @@ async function processSheetCampaign(campaign: any) {
         const res = await fetch(`https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`, {
           method: "POST",
           headers: { Authorization: `Bearer ${ACCESS_TOKEN}`, "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(await withTrackedButtons(PHONE_NUMBER_ID, payload)),
         });
         const data = await res.json();
         const wamid = data?.messages?.[0]?.id;
@@ -248,7 +249,7 @@ async function processSheetCampaign(campaign: any) {
 
           await SheetMessage.create({
             userId: campaign.userId, campaignId: campaign._id.toString(), phone, name, text: `[Template: ${campaign.templateName}]`, direction: "out", 
-            messageType: "template", mediaUrl: campaign.mediaUrl, whatsappMessageId: wamid, status: "sent", 
+            messageType: "template", mediaUrl: campaign.mediaUrl, whatsappMessageId: wamid, status: "sent", templateVariables: String(campaign.templateCategory || "").toUpperCase() === "AUTHENTICATION" ? undefined : variables.map(String), 
             templateName: campaign.templateName, templateLanguage: campaign.languageCode, whatsappPhoneNumberId: PHONE_NUMBER_ID,
             isSheetCampaign: true, additionalData
           });

@@ -5,6 +5,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
@@ -2015,6 +2016,8 @@ const toggleAutoAssignment = async () => {
                                 {/* ACTION BUTTONS: SEPARATE ROW */}
 
                                 <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+
+                                  <MessageContactButton phone={contact.phone} />
 
                                   <AddFollowUpReminder
 

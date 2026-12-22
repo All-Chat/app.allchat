@@ -11,6 +11,7 @@ import Campaign from "@/models/Campaign";
 import fs from "fs";
 import path from "path";
 import { isActionStep, runActionStep, exitTargets } from "@/lib/workflow-actions";
+import { captureAdReferral } from "@/lib/ad-referrals";
 
 export const runtime = "nodejs";
 
@@ -1027,6 +1028,7 @@ export async function POST(req: NextRequest) {
         for (const msg of value.messages || []) {
           if (msg.type === "reaction" || msg.type === "system") continue;
           await processAndSaveMessage(msg, num);
+          await captureAdReferral(msg, num, contactInfo?.profile?.name || "");
           await executeWorkflowsForMessage(msg, num, baseUrl);
           await handleCampaignReply(msg, num); // ADDED THIS ONE LINE
         }

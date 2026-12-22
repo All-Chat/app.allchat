@@ -15,6 +15,7 @@ import CustomerBirthday from "../models/CustomerBirthday";
 import Session from "../models/Session";
 import Message from "../models/Message";
 import { syncNewAppointment, meetingLine } from "./meetings";
+import { withTrackedButtons } from "./link-tracking";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -394,7 +395,7 @@ export async function graphSend(accessToken: string, phoneNumberId: string, payl
     const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
+      body: JSON.stringify({ messaging_product: "whatsapp", ...(await withTrackedButtons(phoneNumberId, payload)) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

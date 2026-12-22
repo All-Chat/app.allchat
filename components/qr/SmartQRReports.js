@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import { X, Loader2, ScanLine, Users, UserPlus, Repeat, MousePointerClick, Percent, Stamp, Gift, Download, Smartphone, Clock, CalendarDays, Info, Phone, MessageCircle, PartyPopper } from "lucide-react";
 import { BRAND_ICONS } from "@/lib/qr/brandIcons";
 import { Card, BrandIcon, cx, downloadText } from "./ui";
@@ -312,7 +313,8 @@ export function CustomerDrawer({ slug, id, total, onClose, questions = [] }) {
                 </div>
               </div>
               {c.phone && (
-                <div className="flex gap-2 mt-4">
+                <div className="flex flex-wrap gap-2 mt-4">
+                  <MessageContactButton phone={c.phone} />
                   <a href={`tel:${c.phone}`} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 text-sm font-semibold text-slate-700"><Phone size={14} /> {c.phone}</a>
                   <a href={waLink(c.phone)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-green-50 text-sm font-semibold text-green-700"><MessageCircle size={14} /> WhatsApp</a>
                 </div>

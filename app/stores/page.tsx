@@ -10,6 +10,7 @@ import {
   ShoppingBag, Plus, X, Eye, EyeOff, Loader2, CheckCircle2, AlertTriangle, RefreshCw, Trash2, Settings2, Send, ExternalLink, Power,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import MessageContactButton from "@/components/MessageContactButton";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 
@@ -558,6 +559,7 @@ function StoreActivity({ store }: { store: any }) {
                     <td className="py-2 pr-3 text-slate-600">
                       {o.customerName || "—"}
                       <p className="text-[11px] text-slate-400">{o.phone ? `+${o.phone}` : "no phone"}</p>
+                      <MessageContactButton phone={o.phone} className="mt-1 !py-1" />
                     </td>
                     <td className="py-2 pr-3 text-slate-600">{money(o.total, o.currency)}</td>
                     <td className="py-2 pr-3 text-xs">
@@ -596,6 +598,7 @@ function StoreActivity({ store }: { store: any }) {
             {d.carts.map((c: any) => (
               <div key={c._id} className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
                 <span className="font-semibold text-slate-700">{c.customerName || `+${c.phone}`}</span>
+                <MessageContactButton phone={c.phone} className="!py-1" />
                 <span className="text-slate-500">{money(c.total, c.currency)}</span>
                 <span className="text-xs text-slate-400">{new Date(c.createdAt).toLocaleString()}</span>
                 <span

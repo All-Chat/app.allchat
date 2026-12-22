@@ -54,6 +54,7 @@ export async function POST(req: Request) {
       body.languageCode = (formData.get("languageCode") as string) || "en";
       body.scheduledAt = JSON.parse((formData.get("scheduledAt") as string) || "null");
       mediaFile = formData.get("file") as File | null;
+      body.trackLinks = formData.get("trackLinks") === "true";
       body.legalConsent = formData.get("legalConsent");
     } else {
       body = await req.json();
@@ -112,6 +113,7 @@ export async function POST(req: Request) {
       // ✅ NEW: Save additional fields
       additionalFields: additionalFields || [],
       additionalFieldsData: additionalFieldsData || [],
+      trackLinks: body.trackLinks === true,
       // The save button only works after ticking the consent boxes: keep proof of that
       consent: consentRecord(req, "bulk"),
     });

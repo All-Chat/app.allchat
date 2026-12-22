@@ -5,6 +5,8 @@
 "use client";
 
 import React, { useEffect, useState, useRef, Suspense } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
+import { LimitNote } from "@/components/MessageLimit";
 import ReportViewSwitch, { ReportTabs } from "@/components/reports/ReportViewSwitch";
 import styled from "styled-components";
 import Sidebar from "@/components/Sidebar";
@@ -15,7 +17,7 @@ import {
   MessageSquare, Eye, CheckCheck, AlertTriangle, Copy, Ban, Radio,
   ArrowLeft, X, Tag as TagIcon, Users, PieChart, Database, Filter,
   FilterX, ChevronLeft, ChevronRight, ChevronDown, ExternalLink, FileSpreadsheet,
-  Link2, Check, RefreshCw,
+  Link2, Check, RefreshCw, MousePointerClick,
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -246,6 +248,8 @@ type ReportItem = {
   replyTimes?: string[];
   tags?: string[];
   additionalData?: string[];
+  clicks?: number;
+  lastClickAt?: string | null;
 };
 
 type LiveStats = {
@@ -310,6 +314,9 @@ function ReportsPage() {
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
 
   const [showOnly, setShowOnly] = useState<string[]>([]);
+  const [clickedOnly, setClickedOnly] = useState(false);
+  const [clickInfo, setClickInfo] = useState({ clicked: 0, tracking: false });
+  const [makingGroup, setMakingGroup] = useState(false);
   const [filterOut, setFilterOut] = useState<string[]>([]);
   const [search, setSearch] = useState("");
 
@@ -417,6 +424,7 @@ function ReportsPage() {
         if (showOnly.length > 0) params.set("showOnly", showOnly.join(","));
         if (filterOut.length > 0) params.set("filterOut", filterOut.join(","));
         if (search) params.set("search", search);
+        if (clickedOnly) params.set("clicked", "yes");
 
         if (buttonFilter !== "all") {
           params.set("buttonFilter", buttonFilter);
@@ -434,6 +442,7 @@ function ReportsPage() {
             setCampaignStatsCache((prev) => ({ ...prev, [selectedId]: data.campaignStats || {} }));
           }
 
+          setClickInfo({ clicked: data.clicked || 0, tracking: !!data.linkTracking });
           setReportData(data.campaigns[0].reportData || []);
           setTotalFilteredItems(data.totalFiltered || 0);
           setReportTotalPages(data.totalPages || 1);
@@ -450,7 +459,7 @@ function ReportsPage() {
     };
 
     fetchReportPage();
-  }, [selectedId, reportCurrentPage, showOnly, filterOut, search, buttonFilter, templateButtons, refreshKey]);
+  }, [selectedId, reportCurrentPage, showOnly, filterOut, search, buttonFilter, templateButtons, refreshKey, clickedOnly]);
 
   // ✅ DYNAMIC NAME FETCHER: when the report items load, fetch their names
   // from /api/contacts (webhook-stored) with /api/chat as fallback
@@ -474,7 +483,7 @@ function ReportsPage() {
   // Reset to page 1 when filters or campaign change
   useEffect(() => {
     setReportCurrentPage(1);
-  }, [selectedId, showOnly, filterOut, search, buttonFilter]);
+  }, [selectedId, showOnly, filterOut, search, buttonFilter, clickedOnly]);
 
   // Reset template states when campaign changes
   useEffect(() => {
@@ -589,7 +598,45 @@ function ReportsPage() {
     else setter([...arr, value]);
   };
 
-  const handleSelectCampaign = (id: string) => { setSelectedId(id); setShowCampaignList(false); };
+  /** Make (or reuse) a segment of the people who clicked, then open a new campaign to them. */
+  const messageClickers = async () => {
+    if (!selectedId || !selectedCampData) return;
+    setMakingGroup(true);
+    try {
+      const base = `Clicked: ${selectedCampData.name}`.slice(0, 60);
+      const list = await fetch("/api/segments").then((r) => r.json());
+      const segments: any[] = list.segments || [];
+      // Reuse only a group made for exactly this campaign: another campaign may have had the same name.
+      let id = segments.find((s) => {
+        const c = s.groups?.[0]?.conditions;
+        return s.groups?.length === 1 && c?.length === 1 && c[0].field === "campaign_clicked" && c[0].operator === "in_any" && s.audience === "everyone" && c[0].value?.length === 1 && String(c[0].value[0]) === selectedId;
+      })?._id;
+      const taken = segments.some((s) => String(s.name).toLowerCase() === base.toLowerCase());
+      const name = taken ? `${base} (${selectedId.slice(-6)})` : base;
+      if (!id) {
+        const res = await fetch("/api/segments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name,
+            description: "People who clicked a link in this campaign. Updates by itself.",
+            audience: "everyone",
+            match: "all",
+            groups: [{ match: "all", conditions: [{ field: "campaign_clicked", operator: "in_any", value: [selectedId] }] }],
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || data.message || "Could not make the group");
+        id = data.segment._id;
+      }
+      window.location.href = `/campaigns/create?segment=${id}`;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not make the group");
+      setMakingGroup(false);
+    }
+  };
+
+  const handleSelectCampaign = (id: string) => { setClickedOnly(false); setClickInfo({ clicked: 0, tracking: false }); setSelectedId(id); setShowCampaignList(false); };
 
   const selectedCampData = campaigns.find((c) => c._id === selectedId);
   const useCampaignStats = (selectedId && campaignStatsCache[selectedId] && (campaignStatsCache[selectedId].total || 0) > 0) ? campaignStatsCache[selectedId] : selectedCampData?.liveStats || {};
@@ -656,6 +703,7 @@ function ReportsPage() {
       if (showOnly.length > 0) params.set("showOnly", showOnly.join(","));
       if (filterOut.length > 0) params.set("filterOut", filterOut.join(","));
       if (search) params.set("search", search);
+        if (clickedOnly) params.set("clicked", "yes");
 
       if (buttonFilter !== "all") {
         params.set("buttonFilter", buttonFilter);
@@ -715,6 +763,7 @@ function ReportsPage() {
         }
 
         const row: any = { "Name": finalName, "Phone Number": d.phone };
+        if (data.linkTracking) row["Link Clicks"] = d.clicks || 0;
         
         additionalCols.forEach((field: string | number, idx: string | number) => { 
           row[field] = d.additionalData?.[idx] || ""; 
@@ -887,6 +936,7 @@ function ReportsPage() {
                   <span className="text-xs font-bold text-white flex items-center gap-1.5"><Database size={14} /> Total Processed</span>
                   <span className="text-base font-extrabold text-white">{totalMessages}</span>
                 </div>
+                <LimitNote className="mt-1 rounded-xl border border-slate-200 bg-slate-50 p-3" />
               </div>
             </div>
           </div>
@@ -1103,6 +1153,26 @@ function ReportsPage() {
                     </div>
                   );
                 })()}
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-4 shadow-sm">
+                  <MousePointerClick size={18} className="text-sky-600" />
+                  {clickInfo.tracking ? (
+                    <>
+                      <p className="text-sm font-bold text-slate-800">
+                        {clickInfo.clicked.toLocaleString("en-IN")} {clickInfo.clicked === 1 ? "person" : "people"} clicked the link
+                      </p>
+                      <div className="ml-auto flex flex-wrap gap-2">
+                        <button onClick={() => setClickedOnly((v) => !v)} aria-pressed={clickedOnly} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${clickedOnly ? "border-sky-600 bg-sky-600 text-white" : "border-sky-200 bg-white text-sky-700 hover:bg-sky-100"}`}>
+                          {clickedOnly ? "Showing who clicked" : "Show who clicked"}
+                        </button>
+                        <button onClick={messageClickers} disabled={!clickInfo.clicked || makingGroup} className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
+                          {makingGroup && <Loader2 size={12} className="animate-spin" />} Message only these people
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-slate-600">Link clicks were not tracked for this campaign. To see who clicks, tick <b>Track clicks</b> on the link button when you create a template.</p>
+                  )}
+                </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
                   <div className="pb-3 border-b border-slate-100">
                     <label className="text-[11px] font-extrabold text-slate-800 uppercase tracking-widest flex items-center gap-2 mb-2">
@@ -1197,6 +1267,8 @@ function ReportsPage() {
                           <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase">Phone</th>
                           <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase min-w-[140px]">Status</th>
                           <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase">Replies</th>
+                          {clickInfo.tracking && <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase">Clicked link</th>}
+                          <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase">Message</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1237,12 +1309,18 @@ function ReportsPage() {
                                   </div>
                                 ) : (<span className="text-slate-300">No reply</span>)}
                               </td>
+                              {clickInfo.tracking && (
+                                <td className="px-4 py-3 text-xs">
+                                  {d.clicks ? <span title={d.lastClickAt ? `Last click: ${new Date(d.lastClickAt).toLocaleString("en-IN")}` : ""} className="rounded-full border border-sky-200 bg-sky-50 px-2 py-1 font-bold text-sky-700">{d.clicks} click{d.clicks > 1 ? "s" : ""}</span> : <span className="text-slate-300">No</span>}
+                                </td>
+                              )}
+                              <td className="px-4 py-3"><MessageContactButton phone={d.phone} numberId={selectedCampData?.whatsappNumberId} /></td>
                             </tr>
                           );
                         })}
                         {reportData.length === 0 && (
                           <tr>
-                            <td colSpan={5} className="text-center py-16 text-slate-400">
+                            <td colSpan={7} className="text-center py-16 text-slate-400">
                               <div className="flex flex-col items-center gap-2">
                                 <Search size={32} className="text-slate-200" />
                                 <p className="text-sm font-semibold text-slate-500">No results found</p>
