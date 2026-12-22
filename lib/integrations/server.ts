@@ -32,6 +32,7 @@ export const APP_NAMES: Record<string, string> = {
   pabbly: "Pabbly Connect",
   n8n: "n8n",
   "google-forms": "Google Forms",
+  "google-lead-forms": "Google Ads Lead Forms",
   typeform: "Typeform",
   jotform: "Jotform",
   webhooks: "Webhooks",
@@ -441,6 +442,32 @@ function fromTypeform(body: any): Record<string, any> | null {
   return out;
 }
 
+/**
+ * Google Ads lead form webhook: { google_key, lead_id, form_id, campaign_id, is_test,
+ * user_column_data: [{ column_id: "PHONE_NUMBER", column_name, string_value }, …] }.
+ * https://developers.google.com/google-ads/webhook/docs/implementation
+ */
+export function fromGoogleAds(body: any): Record<string, any> | null {
+  if (!Array.isArray(body?.user_column_data)) return null;
+  const out: Record<string, any> = { _form: `Google Ads form ${body.form_id ?? ""}`.trim() };
+  for (const col of body.user_column_data) {
+    const id = String(col?.column_id || "").toUpperCase();
+    const value = col?.string_value ?? "";
+    if (id === "PHONE_NUMBER" || id === "WORK_PHONE") out.phone = out.phone || value;
+    else if (id === "EMAIL" || id === "WORK_EMAIL") out.email = out.email || value;
+    else if (id === "FULL_NAME") out.name = value;
+    else if (id === "FIRST_NAME") out.first_name = value;
+    else if (id === "LAST_NAME") out.last_name = value;
+    out[col?.column_name || id || "field"] = value;
+  }
+  return out;
+}
+
+/** The "Key" to paste into Google Ads; Google sends it back as google_key with every lead. */
+export function googleAdsKey(signingSecret: string) {
+  return sha256(`google-ads:${signingSecret}`).slice(0, 32);
+}
+
 /** Read the request body whatever the sender used: JSON, form-encoded or multipart (Jotform). */
 export async function readInboundBody(req: Request): Promise<Record<string, any>> {
   const type = req.headers.get("content-type") || "";
@@ -483,18 +510,34 @@ export interface InboundResult {
 /** Handle a lead posted to /api/integrations/inbound/<token>. */
 export async function handleInbound(token: string, rawBody: Record<string, any>): Promise<InboundResult> {
   await connectDB();
-  const conn: any = await IntegrationConnection.findOne({ token }).select("+token");
+  const conn: any = await IntegrationConnection.findOne({ token }).select("+token +signingSecret");
   if (!conn) return { ok: false, status: 404, message: "Unknown integration URL" };
   if (!conn.enabled) return { ok: false, status: 403, message: "This integration is turned off in AllChat" };
 
   const appName = APP_NAMES[conn.appId] || conn.appId;
-  const body = fromTypeform(rawBody) || rawBody;
+
+  // Google Ads: check the key, and don't create contacts or send templates for test leads.
+  const isGoogleAds = conn.appId === "google-lead-forms";
+  if (isGoogleAds) {
+    if (String(rawBody?.google_key || "") !== googleAdsKey(conn.signingSecret)) {
+      await recordInbound(conn, "rejected", "Wrong Google Ads key");
+      return { ok: false, status: 401, message: "Wrong key. Copy the Key from AllChat into the Google Ads webhook settings." };
+    }
+    if (rawBody?.is_test) {
+      await recordInbound(conn, "test lead received", "");
+      return { ok: true, status: 200, message: "Test lead received. Real leads will be added as contacts." };
+    }
+  }
+
+  const body = (isGoogleAds ? fromGoogleAds(rawBody) : null) || fromTypeform(rawBody) || rawBody;
   const flat = flatten(body);
 
   const phoneRaw = pick(flat, [/^(phone|phone_?number|mobile|mobile_?number|whatsapp|whatsapp_?number|wa_?id|contact_?number|cell)$/, /phone|mobile|whatsapp|contact/]);
   const phone = normalizePhone(phoneRaw, conn.config?.defaultCountryCode || "91");
   if (!phone) {
-    await recordInbound(conn, "rejected", "No valid phone number in the request");
+    await recordInbound(conn, "rejected", isGoogleAds ? "The lead form has no phone number question" : "No valid phone number in the request");
+    // Google Ads keeps retrying anything but 200, so answer 200 and show the problem in AllChat.
+    if (isGoogleAds) return { ok: false, status: 200, message: "Lead had no phone number. Add a Phone number question to your Google Ads lead form." };
     return { ok: false, status: 422, message: "No valid phone number found. Send a field named phone (with country code)." };
   }
 

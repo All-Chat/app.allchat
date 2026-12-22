@@ -107,6 +107,13 @@ async function withTemperatureRetry<T>(run: (useTemp: boolean) => Promise<T>): P
 export async function callProvider(cfg: ProviderConfig, system: string, userMessage: string): Promise<string> {
   const temperature = Math.min(1, Math.max(0, cfg.temperature ?? 0.4));
   const maxTokens = Math.min(4000, Math.max(50, Math.round(cfg.maxTokens ?? 400)));
+  // "Thinking" models (GPT-5, o-series, Gemini 2.5+) spend part of the token allowance on
+  // reasoning before they write. Give them extra room, or short limits return an empty reply.
+  // The prompt still asks for a short WhatsApp reply, so replies don't get longer.
+  const thinking =
+    (cfg.provider === 'openai' && /^(gpt-5|o\d)/i.test(cfg.model)) ||
+    (cfg.provider === 'gemini' && /gemini-(2\.5|[3-9])/i.test(cfg.model));
+  const allowance = thinking ? maxTokens + 2000 : maxTokens;
 
   if (cfg.provider === 'openai') {
     const data = await withTemperatureRetry((useTemp) =>
@@ -119,7 +126,7 @@ export async function callProvider(cfg: ProviderConfig, system: string, userMess
             { role: 'system', content: system },
             { role: 'user', content: userMessage },
           ],
-          max_completion_tokens: maxTokens,
+          max_completion_tokens: allowance,
           ...(useTemp ? { temperature } : {}),
         },
       ),
@@ -155,7 +162,7 @@ export async function callProvider(cfg: ProviderConfig, system: string, userMess
       {
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-        generationConfig: { temperature, maxOutputTokens: maxTokens },
+        generationConfig: { temperature, maxOutputTokens: allowance },
       },
     );
     return (data?.candidates?.[0]?.content?.parts || [])
@@ -198,7 +205,8 @@ export async function getEnabledProvider(userId: any): Promise<ProviderConfig | 
 /** A short, safe error message for the dashboard. */
 export function providerErrorMessage(e: any): string {
   if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'The AI provider took too long to reply.';
-  if (e?.status === 401 || e?.status === 403) return 'The API key was rejected. Please check it and try again.';
+  if (e?.status === 401 || e?.status === 403 || /api key not valid|invalid.*api.?key|incorrect api key/i.test(e?.message || ''))
+    return 'The API key was rejected. Please check it and try again.';
   if (e?.status === 404) return 'That model was not found for this key. Check the model name.';
   if (e?.status === 429) return 'The provider says you are over your rate limit or out of credit.';
   return `The AI provider returned an error: ${String(e?.message || 'unknown error').slice(0, 200)}`;

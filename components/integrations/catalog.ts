@@ -224,7 +224,7 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "google-lead-forms", name: "Google Ads Lead Forms", mark: "G", color: "#FBBC04", category: "leads",
     description: "Capture Google Ads lead form submissions as WhatsApp leads.",
-    powers: ["Lead Pipeline"], kind: "soon",
+    powers: ["Lead Pipeline"], kind: "native",
   },
   {
     id: "indiamart", name: "IndiaMART", mark: "IM", color: "#2E3192", category: "leads",
@@ -239,11 +239,6 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "tradeindia", name: "TradeIndia", mark: "TI", color: "#D32F2F", category: "leads",
     description: "B2B buyer leads synced into AllChat.",
-    powers: ["Lead Pipeline"], kind: "soon",
-  },
-  {
-    id: "linkedin-lead-gen", name: "LinkedIn Lead Gen Forms", mark: "in", color: "#0A66C2", category: "leads",
-    description: "Follow up LinkedIn ad leads on WhatsApp.",
     powers: ["Lead Pipeline"], kind: "soon",
   },
 

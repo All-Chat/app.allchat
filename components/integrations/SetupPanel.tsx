@@ -13,6 +13,7 @@ interface Connection {
   enabled: boolean;
   inboundUrl: string;
   signingSecret: string;
+  googleKey?: string;
   config: {
     url: string;
     events: string[];
@@ -77,6 +78,13 @@ const INBOUND_STEPS: Record<string, string[]> = {
     "Open your form → Settings → Integrations → search WebHooks.",
     "Paste the inbound URL and complete the integration.",
     "Name the phone question so it contains “phone”, “mobile” or “whatsapp”.",
+  ],
+  "google-lead-forms": [
+    "In Google Ads, open your campaign's lead form asset (Assets → Lead forms) and edit it.",
+    "Under “Lead delivery”, choose Webhook integration.",
+    "Paste the inbound URL as the Webhook URL and the Key below as the Key.",
+    "Press “Send test data”: AllChat confirms it below as “test lead received”. Then save the form.",
+    "Make sure the form asks for a Phone number, otherwise the lead can't get a WhatsApp message.",
   ],
   "google-forms": [
     "Add a question titled “Phone number” (and “Name”) to your form.",
@@ -262,6 +270,13 @@ function ConnectionSetup({
             <CopyField value={conn.inboundUrl} secret />
             <p className="mt-1.5 text-xs text-slate-500">Keep this URL private: anyone with it can add contacts to your account.</p>
           </div>
+          {item.id === "google-lead-forms" && conn.googleKey && (
+            <div>
+              <span className={label}>Key</span>
+              <CopyField value={conn.googleKey} secret />
+              <p className="mt-1.5 text-xs text-slate-500">Google sends this with every lead, so only your Google Ads forms can add leads.</p>
+            </div>
+          )}
           {item.id === "google-forms" && (
             <div>
               <span className={label}>Apps Script</span>
