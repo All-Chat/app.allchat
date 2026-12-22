@@ -3,7 +3,7 @@
 "use client";
 
 import { mediaSrc } from "@/components/meta/mediaSrc";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarRange, ChevronLeft, ChevronRight, PenSquare, List, CalendarDays, X, ExternalLink, RotateCcw, Trash2, Send, Pencil, Undo2,
@@ -23,6 +23,8 @@ const STATUS: Record<string, { label: string; cls: string; dot: string }> = {
   live: { label: "On Meta", cls: "bg-violet-50 text-violet-700", dot: "bg-violet-500" },
 };
 const TYPE_LABEL: Record<string, string> = { all: "All types", feed: "Posts", reel: "Reels", video: "Videos", story: "Stories" };
+/** Posts on one page of the list view. */
+const PER_PAGE = 10;
 const LIVE_KEY = "allchat:calendar-show-live";
 
 /** Same post on Meta? FB ids look like "<page>_<post>", IG ids are plain. */
@@ -73,6 +75,8 @@ export default function CalendarPage() {
   const [libErrors, setLibErrors] = useState<string[]>([]);
   const [channels, setChannels] = useState<string[]>([]); // empty = all
   const [type, setType] = useState("all");
+  const [paging, setPaging] = useState({ key: "", page: 1 });
+  const listTop = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -196,6 +200,18 @@ export default function CalendarPage() {
     for (const p of merged) c[p.status] = (c[p.status] || 0) + 1;
     return c;
   }, [merged]);
+
+  // List view: newest first, 10 at a time. Changing a filter goes back to page 1.
+  const pageKey = [filter, type, showLive, ...channels].join("|");
+  const pages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
+  if (paging.key !== pageKey) setPaging({ key: pageKey, page: 1 });
+  const page = Math.min(paging.key === pageKey ? paging.page : 1, pages);
+  const firstRow = (page - 1) * PER_PAGE;
+  const rows = view === "list" ? [...visible].sort((a, b) => postDate(b).getTime() - postDate(a).getTime()).slice(firstRow, firstRow + PER_PAGE) : [];
+  const goTo = (n: number) => {
+    setPaging({ key: pageKey, page: n });
+    listTop.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
 
   const act = async (p: any, action: string) => {
     setActing(action);
@@ -418,8 +434,8 @@ export default function CalendarPage() {
           />
         </div>
       ) : (
-        <div className={`${card} divide-y divide-slate-100`}>
-          {visible.map((p) => (
+        <div ref={listTop} className={`${card} mb-20 scroll-mt-20 divide-y divide-slate-100`}>
+          {rows.map((p) => (
             <button key={p._id} onClick={() => setOpen(p)} className="flex w-full items-center gap-4 px-5 py-3 text-left hover:bg-slate-50">
               <Thumb p={p} />
               <div className="min-w-0 flex-1">
@@ -444,6 +460,22 @@ export default function CalendarPage() {
               <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${STATUS[p.status].cls}`}>{STATUS[p.status].label}</span>
             </button>
           ))}
+          {pages > 1 && (
+            <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 px-5 py-3 text-xs text-slate-500">
+              <span>
+                Showing <b className="text-slate-700">{firstRow + 1}–{firstRow + rows.length}</b> of <b className="text-slate-700">{visible.length}</b> posts
+              </span>
+              <div className="flex items-center gap-2">
+                <button disabled={page <= 1} onClick={() => goTo(page - 1)} className={`${btn.ghost} border border-slate-200 disabled:cursor-not-allowed disabled:opacity-40`}>
+                  <ChevronLeft className="h-4 w-4" /> Previous
+                </button>
+                <span className="whitespace-nowrap font-semibold text-slate-700">Page {page} of {pages}</span>
+                <button disabled={page >= pages} onClick={() => goTo(page + 1)} className={`${btn.ghost} border border-slate-200 disabled:cursor-not-allowed disabled:opacity-40`}>
+                  Next <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </nav>
+          )}
         </div>
       )}
 
