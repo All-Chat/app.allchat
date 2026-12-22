@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import SocialConversation from "@/models/SocialConversation";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute } from "@/lib/meta-social";
+import { metaRoute, requirePage } from "@/lib/meta-social";
 import { replyWindow } from "@/lib/meta-inbox";
 
 export const runtime = "nodejs";
@@ -10,6 +10,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Conversation list. ?platform=facebook|instagram &accountId= &status=open|done|unread &q= */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/inbox");
   const u = new URL(req.url);
   const q: any = { userId: actor.ownerId };
   const platform = u.searchParams.get("platform");

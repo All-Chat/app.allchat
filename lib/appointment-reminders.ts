@@ -169,7 +169,7 @@ export async function templateCost(userId: any, tpl?: TemplateRef | null, phone?
   return { price, affordable: price <= 0 || Number(who.payer.balance || 0) >= price, category };
 }
 
-type ChargeMeta = { kind?: "reminder" | "birthday"; service?: string; reminder?: string };
+type ChargeMeta = { kind?: string; service?: string; reminder?: string; source?: string; [k: string]: any };
 
 async function chargeTemplate(userId: any, phone: string, tpl: TemplateRef, purpose: string, wamid?: string, meta: ChargeMeta = {}) {
   const who = await loadPayer(userId);

@@ -80,6 +80,7 @@ export default function CommentsPage() {
       status={status}
       loading={loading}
       wide
+      permission="engage"
       actions={
         <button onClick={() => (loadPosts(), post && loadComments(post))} className={btn.secondary}>
           <RefreshCw className="h-4 w-4" /> Refresh

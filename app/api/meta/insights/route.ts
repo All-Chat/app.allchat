@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, getAccount, accountToken, graph } from "@/lib/meta-social";
+import { metaRoute, getAccount, accountToken, graph, requirePage } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
@@ -32,6 +32,7 @@ const IG_TOTALS = [
 ];
 
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/insights");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const token = accountToken(acc);

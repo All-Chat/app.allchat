@@ -190,6 +190,7 @@ export default function SocialInboxPage() {
       status={status}
       loading={loading}
       wide
+      permission="engage"
       actions={
         unreadTotal > 0 ? (
           <span className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700">

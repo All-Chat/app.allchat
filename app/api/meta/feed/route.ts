@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, getAccount, accountToken, graph } from "@/lib/meta-social";
+import { metaRoute, getAccount, accountToken, graph, requirePage } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
 /** Recent posts of one account, straight from Meta, with comment and like counts. */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments", "/social/insights");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const token = accountToken(acc);

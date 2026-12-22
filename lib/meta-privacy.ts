@@ -1,0 +1,106 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Meta's required callbacks:
+ *  - Deauthorize: the person removed AllChat in their Facebook settings → forget their tokens.
+ *  - Data deletion: the person asked Facebook to delete their data → delete everything AllChat
+ *    received from Meta through their login.
+ * Both arrive as a `signed_request` signed with the app secret.
+ */
+import crypto from "crypto";
+import MetaConnection from "@/models/MetaConnection";
+import MetaSocialAccount from "@/models/MetaSocialAccount";
+import SocialConversation from "@/models/SocialConversation";
+import SocialMessage from "@/models/SocialMessage";
+import SocialPost from "@/models/SocialPost";
+import MetaLead from "@/models/MetaLead";
+import MetaPaymentMethod from "@/models/MetaPaymentMethod";
+import MetaDeletionRequest from "@/models/MetaDeletionRequest";
+import { appCreds } from "@/lib/meta-social";
+import { logActivity } from "@/lib/activity";
+
+const b64url = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+
+/** Returns the payload of a valid signed_request, or null. */
+export function parseSignedRequest(signed: string | null | undefined): { user_id?: string; algorithm?: string; issued_at?: number } | null {
+  if (!signed || !signed.includes(".")) return null;
+  const [sig, payload] = signed.split(".", 2);
+  const { appSecret } = appCreds();
+  const expected = crypto.createHmac("sha256", appSecret).update(payload).digest();
+  const got = b64url(sig);
+  if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) return null;
+  try {
+    const data = JSON.parse(b64url(payload).toString("utf8"));
+    if (String(data.algorithm || "").toUpperCase() !== "HMAC-SHA256") return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads signed_request from a form or JSON body. */
+export async function readSignedRequest(req: Request) {
+  const type = req.headers.get("content-type") || "";
+  if (type.includes("application/json")) {
+    const j = await req.json().catch(() => ({}));
+    return j?.signed_request as string | undefined;
+  }
+  const text = await req.text();
+  return new URLSearchParams(text).get("signed_request") || undefined;
+}
+
+export const newConfirmationCode = () => `AC-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
+
+/** Remove AllChat's access tokens for this Facebook user (posting, inbox and ads stop). */
+export async function forgetTokens(fbUserId: string) {
+  const conns = await MetaConnection.find({ fbUserId }).select("userId").lean();
+  const ownerIds = conns.map((c) => c.userId);
+  if (ownerIds.length) {
+    await Promise.all([MetaConnection.deleteMany({ fbUserId }), MetaSocialAccount.deleteMany({ userId: { $in: ownerIds } })]);
+    for (const id of ownerIds)
+      logActivity({ userId: id, type: "integration", status: "info", message: "Facebook access was removed from the Facebook side (deauthorized). Reconnect to use Meta features again." });
+  }
+  return ownerIds;
+}
+
+/** Delete everything AllChat stored from Meta for this Facebook user's AllChat account(s). */
+export async function deleteMetaData(fbUserId: string) {
+  const conns = await MetaConnection.find({ fbUserId }).select("userId").lean();
+  const ownerIds = conns.map((c) => c.userId);
+  const counts: Record<string, number> = {};
+  if (ownerIds.length) {
+    const q = { userId: { $in: ownerIds } };
+    const [a, b, c, d, e, f, g] = await Promise.all([
+      MetaConnection.deleteMany({ fbUserId }),
+      MetaSocialAccount.deleteMany(q),
+      SocialConversation.deleteMany(q),
+      SocialMessage.deleteMany(q),
+      SocialPost.deleteMany(q),
+      MetaLead.deleteMany(q),
+      MetaPaymentMethod.deleteMany(q),
+    ]);
+    Object.assign(counts, {
+      connections: a.deletedCount,
+      accounts: b.deletedCount,
+      conversations: c.deletedCount,
+      messages: d.deletedCount,
+      posts: e.deletedCount,
+      leads: f.deletedCount,
+      paymentMethods: g.deletedCount,
+    });
+    for (const id of ownerIds)
+      logActivity({ userId: id, type: "integration", status: "info", message: "All Facebook & Instagram data was deleted at the person's request through Facebook." });
+  }
+  return { ownerIds, counts };
+}
+
+export async function recordRequest(kind: "deletion" | "deauthorize", fbUserId: string, run: () => Promise<{ ownerIds: string[]; counts?: Record<string, number> }>) {
+  const code = newConfirmationCode();
+  const doc = await MetaDeletionRequest.create({ code, kind, fbUserId });
+  try {
+    const r = await run();
+    await MetaDeletionRequest.updateOne({ _id: doc._id }, { $set: { status: "completed", ownerIds: r.ownerIds, counts: r.counts || {}, completedAt: new Date() } });
+  } catch (e: any) {
+    await MetaDeletionRequest.updateOne({ _id: doc._id }, { $set: { status: "failed", error: e?.message || "failed" } });
+  }
+  return code;
+}

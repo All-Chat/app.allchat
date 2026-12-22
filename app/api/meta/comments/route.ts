@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, getAccount, accountToken, graph, MetaError } from "@/lib/meta-social";
+import { metaRoute, getAccount, accountToken, graph, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
@@ -35,6 +35,7 @@ function mapIg(c: any): any {
 
 /** Comments on one post. ?accountId=&objectId= */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const objectId = u.searchParams.get("objectId");
@@ -61,29 +62,37 @@ export const GET = metaRoute(async (actor, req: Request) => {
 
 /** Reply to a comment, or comment on a post. { accountId, commentId? , objectId?, message, private? } */
 export const POST = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
   const b = await req.json().catch(() => ({}));
   const acc = await getAccount(actor.ownerId, String(b.accountId));
   const message = String(b.message || "").trim();
   if (!message) throw new MetaError("Write a reply first.");
   if (message.length > 8000) throw new MetaError("That reply is too long.");
+  await requireLimit(actor.ownerId, "socialReplies");
   const token = accountToken(acc);
 
   // Private reply: sends the commenter a DM (once per comment, within 7 days).
   if (b.private && b.commentId) {
     const r = await graph(`/${acc.pageId}/messages`, { token, method: "POST", body: { recipient: { comment_id: b.commentId }, message: { text: message } } });
+    countUsage(actor.ownerId, "socialReplies");
     return Response.json({ success: true, id: r.message_id });
   }
   if (acc.platform === "instagram") {
     const path = b.commentId ? `/${b.commentId}/replies` : `/${b.objectId}/comments`;
     const r = await graph(path, { token, method: "POST", body: { message } });
+    countUsage(actor.ownerId, "socialReplies");
     return Response.json({ success: true, id: r.id });
   }
   const r = await graph(`/${b.commentId || b.objectId}/comments`, { token, method: "POST", body: { message } });
+  countUsage(actor.ownerId, "socialReplies");
   return Response.json({ success: true, id: r.id });
 });
 
 /** Hide or show a comment. { accountId, commentId, hidden } */
 export const PATCH = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
   const b = await req.json().catch(() => ({}));
   const acc = await getAccount(actor.ownerId, String(b.accountId));
   const token = accountToken(acc);
@@ -93,6 +102,8 @@ export const PATCH = metaRoute(async (actor, req: Request) => {
 
 /** Delete a comment. ?accountId=&commentId= */
 export const DELETE = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const commentId = u.searchParams.get("commentId");

@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { after } from "next/server";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError, graph, accountToken } from "@/lib/meta-social";
+import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 import { publishPost, validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -19,6 +19,7 @@ async function load(ownerId: string, id: string) {
 }
 
 export const GET = metaRoute(async (actor, _req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
   const post = await load(actor.ownerId, (await params).id);
   return Response.json({ post });
 });
@@ -31,6 +32,8 @@ export const GET = metaRoute(async (actor, _req: Request, { params }: Ctx) => {
  *  { action: "schedule", scheduledAt } / plain field edits
  */
 export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
+  await requireCan(actor, "publish");
   const post = await load(actor.ownerId, (await params).id);
   const body = await req.json().catch(() => ({}));
   const action = body.action;
@@ -68,12 +71,19 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
     caption: body.caption ?? post.caption,
     link: body.link ?? post.link,
     media: body.media ?? post.media,
+    captions: body.captions ?? post.captions,
+    igOptions: body.igOptions ?? post.igOptions,
   };
   const v = validatePost(merged, accounts);
   if ((action === "publish" || action === "schedule" || post.status === "scheduled") && v.errors.length) throw new MetaError(v.errors.join(" "));
+  // A draft becoming a real post counts toward the plan's Social Posts limit
+  const goingOut = post.status === "draft" && (action === "publish" || action === "schedule");
+  if (goingOut) await requireLimit(actor.ownerId, "socialPosts");
 
   post.postType = v.postType;
   post.caption = v.caption;
+  post.captions = v.captions;
+  post.igOptions = v.igOptions;
   post.link = String(merged.link || "");
   post.media = v.media;
   if (body.firstComment !== undefined) post.firstComment = String(body.firstComment).slice(0, 2200);
@@ -91,12 +101,15 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   }
   post.attempts = 0;
   await post.save();
+  if (goingOut) countUsage(actor.ownerId, "socialPosts");
   if (action === "publish") after(() => publishPost(String(post._id)).catch(() => {}));
   return Response.json({ success: true, post });
 });
 
 /** Remove from AllChat. ?remote=1 also deletes the published post from Facebook/Instagram where Meta allows it. */
 export const DELETE = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
+  await requireCan(actor, "publish");
   const post = await load(actor.ownerId, (await params).id);
   const remote = new URL(req.url).searchParams.get("remote") === "1";
   const notes: string[] = [];

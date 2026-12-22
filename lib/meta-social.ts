@@ -12,6 +12,8 @@ import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { encryptSecret, decryptSecret } from "@/lib/totp";
 import User from "@/models/User";
+import { effectiveSidebar } from "@/lib/sidebar-access";
+import { checkLimit, incrementUsage, type LimitResource } from "@/lib/limits";
 import MetaConnection from "@/models/MetaConnection";
 import MetaSocialAccount, { IMetaSocialAccount } from "@/models/MetaSocialAccount";
 
@@ -36,6 +38,7 @@ export const META_SCOPES: { scope: string; label: string; area: "Facebook" | "In
   { scope: "ads_management", label: "Create and edit ad campaigns", area: "Ads" },
   { scope: "ads_read", label: "Read ad performance", area: "Ads" },
   { scope: "leads_retrieval", label: "Download Lead Ads submissions", area: "Leads" },
+  { scope: "pages_manage_ads", label: "Use Page lead forms in ads", area: "Leads" },
   { scope: "business_management", label: "Read Business Manager assets", area: "Business" },
 ];
 
@@ -132,31 +135,140 @@ export const unseal = (t: string) => decryptSecret(t);
 // Who is asking
 // ---------------------------------------------------------------------------
 
-export type MetaActor = { ownerId: string; actorId: string; actorName: string; isOwner: boolean };
+export type MetaActor = {
+  ownerId: string;
+  actorId: string;
+  actorName: string;
+  isOwner: boolean;
+  /** Sidebar links / sections turned off for this user by the AllChat admin or their tenant owner. */
+  blocked: string[];
+};
+
+/** Meta pages and the sidebar section each belongs to (for the server-side access check). */
+const META_PAGES: Record<string, string> = {
+  "/social/accounts": "Social Media",
+  "/social/publish": "Social Media",
+  "/social/calendar": "Social Media",
+  "/social/inbox": "Social Media",
+  "/social/comments": "Social Media",
+  "/social/insights": "Social Media",
+  "/meta-ads": "Meta Ads",
+  "/meta-ads/create": "Meta Ads",
+  "/meta-ads/performance": "Meta Ads",
+  "/meta-ads/billing": "Meta Ads",
+  "/lead-ads": "Lead Ads",
+  "/lead-ads/forms": "Lead Ads",
+  "/lead-ads/settings": "Lead Ads",
+};
+
+export function pageAllowed(actor: Pick<MetaActor, "blocked">, href: string) {
+  const cat = META_PAGES[href];
+  return !actor.blocked.includes(href) && !(cat && actor.blocked.includes(`category:${cat}`));
+}
 
 /** Session user, and the account that owns the Meta connection (sub-users use their tenant owner's). */
 export async function getMetaActor(): Promise<MetaActor | null> {
   const [, session] = await Promise.all([connectDB(), getServerSession(authOptions)]);
   const actorId = session?.user?.id;
   if (!actorId) return null;
-  const me: any = await User.findById(actorId).select("name parentTenantId").lean();
+  const SIDEBAR = "hiddenSidebarLinks removedSidebarLinks tenantHiddenSidebarLinks tenantRemovedSidebarLinks";
+  const me: any = await User.findById(actorId).select(`name parentTenantId ${SIDEBAR}`).lean();
   if (!me) return null;
   let ownerId = String(actorId);
+  let parent: any = null;
   if (me.parentTenantId) {
-    const owner: any =
-      (await User.findOne({ tenantId: me.parentTenantId, isTenant: true }).select("_id").lean()) ||
-      (await User.findOne({ tenantId: me.parentTenantId }).select("_id").lean());
-    if (owner?._id) ownerId = String(owner._id);
+    parent =
+      (await User.findOne({ tenantId: me.parentTenantId, isTenant: true }).select(`_id ${SIDEBAR}`).lean()) ||
+      (await User.findOne({ tenantId: me.parentTenantId }).select(`_id ${SIDEBAR}`).lean());
+    if (parent?._id) ownerId = String(parent._id);
   }
-  return { ownerId, actorId: String(actorId), actorName: me.name || "", isOwner: ownerId === String(actorId) };
+  const eff = effectiveSidebar(me, parent);
+  return {
+    ownerId,
+    actorId: String(actorId),
+    actorName: me.name || "",
+    isOwner: ownerId === String(actorId),
+    blocked: [...eff.hiddenSidebarLinks, ...eff.removedSidebarLinks],
+  };
 }
 
-/** Wrap a route: 401 when signed out, Meta errors become JSON with the right status. */
-export function metaRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) => Promise<Response>) {
+// ---------------------------------------------------------------------------
+// What team members may do (the owner can always do everything)
+// ---------------------------------------------------------------------------
+
+export type TeamPerm = "publish" | "engage" | "manageAds" | "manageLeads";
+export const TEAM_DEFAULTS: Record<TeamPerm, boolean> = { publish: true, engage: true, manageAds: false, manageLeads: true };
+const TEAM_WORDS: Record<TeamPerm, string> = {
+  publish: "publish or change posts",
+  engage: "reply to messages and comments",
+  manageAds: "create or change ad campaigns",
+  manageLeads: "manage leads and lead settings",
+};
+
+export async function teamRules(ownerId: string): Promise<Record<TeamPerm, boolean>> {
+  const conn: any = await MetaConnection.findOne({ userId: ownerId }).select("team").lean();
+  return { ...TEAM_DEFAULTS, ...(conn?.team || {}) };
+}
+
+export async function canDo(actor: MetaActor, perm: TeamPerm) {
+  if (actor.isOwner) return true;
+  return (await teamRules(actor.ownerId))[perm] === true;
+}
+
+export async function requireCan(actor: MetaActor, perm: TeamPerm) {
+  if (!(await canDo(actor, perm))) throw new MetaError(`The account owner hasn't allowed team members to ${TEAM_WORDS[perm]}.`, 403);
+}
+
+/** Throws 403 unless at least one of these pages is open to this user. */
+export function requirePage(actor: MetaActor, ...pages: string[]) {
+  if (!pages.some((p) => pageAllowed(actor, p))) throw new MetaError("You don't have access to this page. Ask your admin or account owner.", 403);
+}
+
+export function requireOwner(actor: MetaActor, what = "do this") {
+  if (!actor.isOwner) throw new MetaError(`Only the account owner can ${what}.`, 403);
+}
+
+// ---------------------------------------------------------------------------
+// Plan limits (admin panel → Limits). Counted on the account owner.
+// ---------------------------------------------------------------------------
+
+/** Throws 429 when the owner's plan limit for this resource is used up. */
+export async function requireLimit(ownerId: string, resource: LimitResource, count = 1) {
+  const r = await checkLimit(ownerId, resource);
+  if (!r.allowed || (r.limit >= 0 && r.remaining < count)) throw new MetaError(r.message || "Plan limit reached. Contact your admin to increase it.", 429);
+}
+
+export const countUsage = (ownerId: string, resource: LimitResource, count = 1) => incrementUsage(ownerId, resource, count);
+
+/**
+ * "Connected Pages & Instagram" limit: how many accounts may be switched on at once.
+ * Extra accounts are switched off (oldest stay on). Also stores the current number as usage.
+ */
+export async function applyAccountLimit(ownerId: string) {
+  const owner: any = await User.findById(ownerId).select("limits.socialAccounts").lean();
+  const lim = owner?.limits?.socialAccounts || { max: -1, period: "unlimited" };
+  const capped = lim.period !== "unlimited" && Number(lim.max) >= 0;
+  if (capped) {
+    const on = await MetaSocialAccount.find({ userId: ownerId, enabled: true }).sort({ createdAt: 1 }).select("_id").lean();
+    const extra = on.slice(Number(lim.max)).map((a) => a._id);
+    if (extra.length) await MetaSocialAccount.updateMany({ _id: { $in: extra } }, { $set: { enabled: false, lastError: "Switched off: plan limit for connected accounts reached." } });
+  }
+  const count = await MetaSocialAccount.countDocuments({ userId: ownerId, enabled: true });
+  await User.updateOne({ _id: ownerId }, { $set: { "usage.socialAccounts.count": count } }).catch(() => {});
+  return { capped, max: capped ? Number(lim.max) : -1, count };
+}
+
+type Access = { pages?: string[]; ownerOnly?: boolean };
+
+/** Wrap a route: 401 when signed out, 403 without access, Meta errors become JSON with the right status. */
+export function metaRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) => Promise<Response>, access: Access = {}) {
   return async (...args: A): Promise<Response> => {
     try {
       const actor = await getMetaActor();
       if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (access.ownerOnly && !actor.isOwner) return Response.json({ error: "Only the account owner can open this." }, { status: 403 });
+      if (access.pages?.length && !access.pages.some((p) => pageAllowed(actor, p)))
+        return Response.json({ error: "You don't have access to this page. Ask your admin or account owner." }, { status: 403 });
       return await fn(actor, ...args);
     } catch (err: any) {
       if (err instanceof MetaError) {
@@ -278,6 +390,16 @@ export async function saveLoginAndSync(ownerId: string, actorId: string, token: 
 export async function syncAssets(ownerId: string) {
   const conn = await getConnection(ownerId);
   const token = unseal(conn!.accessToken);
+  // Pick up permissions changed on Facebook since the last login
+  try {
+    const perms = await graph("/me/permissions", { token });
+    const scopes = (perms.data || []).filter((p: any) => p.status === "granted").map((p: any) => p.permission);
+    const declined = (perms.data || []).filter((p: any) => p.status !== "granted").map((p: any) => p.permission);
+    await MetaConnection.updateOne({ userId: ownerId }, { $set: { scopes, declinedScopes: declined } });
+    conn!.scopes = scopes;
+  } catch (e: any) {
+    if (e instanceof MetaError && e.tokenInvalid) throw e;
+  }
   const pages = await graphAll("/me/accounts", { token, params: { fields: PAGE_FIELDS, limit: 100 } }, 300);
 
   const seen: string[] = [];
@@ -289,7 +411,7 @@ export async function syncAssets(ownerId: string) {
       await graph(`/${p.id}/subscribed_apps`, {
         token: p.access_token,
         method: "POST",
-        body: { subscribed_fields: "messages,messaging_postbacks,message_reads,feed,leadgen" },
+        body: { subscribed_fields: "messages,messaging_postbacks,message_echoes,message_reads,feed,leadgen" },
       });
       webhookSubscribed = true;
     } catch (e: any) {
@@ -365,6 +487,7 @@ export async function syncAssets(ownerId: string) {
       console.warn("[Meta] ad accounts:", e?.message);
     }
   }
+  await applyAccountLimit(ownerId);
   const def = conn!.defaultAdAccountId && adAccounts.some((a) => a.id === conn!.defaultAdAccountId) ? conn!.defaultAdAccountId : adAccounts[0]?.id || null;
   await MetaConnection.updateOne({ userId: ownerId }, { $set: { adAccounts, defaultAdAccountId: def, lastSyncedAt: new Date() } });
   return { pages: pages.length, adAccounts: adAccounts.length };

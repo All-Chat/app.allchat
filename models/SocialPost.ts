@@ -20,6 +20,9 @@ export interface ISocialPost {
   createdByName?: string;
   postType: SocialPostType;
   caption: string;
+  /** Optional different text per platform; empty = use `caption`. */
+  captions?: { facebook?: string; instagram?: string };
+  igOptions?: { altText?: string; collaborators?: string[]; shareToFeed?: boolean };
   link?: string;
   firstComment?: string;
   media: { url: string; type: "image" | "video"; name?: string }[];
@@ -58,6 +61,15 @@ const SocialPostSchema = new Schema<ISocialPost>(
     createdByName: { type: String, default: "" },
     postType: { type: String, enum: ["feed", "reel", "story", "video"], default: "feed" },
     caption: { type: String, default: "", maxlength: 63206 },
+    captions: {
+      facebook: { type: String, default: "", maxlength: 63206 },
+      instagram: { type: String, default: "", maxlength: 2200 },
+    },
+    igOptions: {
+      altText: { type: String, default: "", maxlength: 1000 },
+      collaborators: { type: [String], default: [] },
+      shareToFeed: { type: Boolean, default: true },
+    },
     link: { type: String, default: "" },
     firstComment: { type: String, default: "" },
     media: { type: [MediaSchema], default: [] },

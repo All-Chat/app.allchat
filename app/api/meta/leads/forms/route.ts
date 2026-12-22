@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import MetaSocialAccount from "@/models/MetaSocialAccount";
 import MetaLead from "@/models/MetaLead";
-import { metaRoute, accountToken, graphAll } from "@/lib/meta-social";
+import { metaRoute, accountToken, graphAll, requirePage } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
 /** Instant forms on every connected Page, with how many leads AllChat has stored for each. */
 export const GET = metaRoute(async (actor) => {
+  requirePage(actor, "/lead-ads/forms", "/meta-ads/create");
   const pages = await MetaSocialAccount.find({ userId: actor.ownerId, platform: "facebook", enabled: true }).lean();
   const counts = await MetaLead.aggregate([{ $match: { userId: actor.ownerId } }, { $group: { _id: "$formId", n: { $sum: 1 }, last: { $max: "$createdTime" } } }]);
   const countMap = new Map(counts.map((c) => [c._id, c]));

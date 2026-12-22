@@ -51,6 +51,11 @@ const LABELS: Record<string, string> = {
   leadTypes: "lead types",
   smartQrs: "Smart QR codes",
   customFields: "custom fields",
+  socialAccounts: "connected Pages / Instagram accounts",
+  socialPosts: "social posts",
+  socialReplies: "inbox and comment replies",
+  metaAdCampaigns: "Meta ad campaigns",
+  leadWhatsApp: "Lead Ads WhatsApp messages",
 };
 
 export async function checkLimit(userId: string, resource: LimitResource): Promise<LimitCheckResult> {

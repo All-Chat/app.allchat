@@ -2,7 +2,7 @@
 import mongoose from "mongoose";
 import SocialConversation from "@/models/SocialConversation";
 import SocialMessage from "@/models/SocialMessage";
-import { metaRoute, MetaError } from "@/lib/meta-social";
+import { metaRoute, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 import { replyWindow, sendReply } from "@/lib/meta-inbox";
 
 export const runtime = "nodejs";
@@ -18,6 +18,7 @@ async function conv(ownerId: string, id: string) {
 
 /** Messages of a thread (oldest first). Opening it marks it read. */
 export const GET = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/inbox");
   const c = await conv(actor.ownerId, (await params).id);
   const before = new URL(req.url).searchParams.get("before");
   const q: any = { conversationId: String(c._id) };
@@ -33,14 +34,18 @@ export const GET = metaRoute(async (actor, req: Request, { params }: Ctx) => {
 
 /** Send a reply. { text } or { imageUrl } */
 export const POST = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/inbox");
+  await requireCan(actor, "engage");
   const { id } = await params;
   const b = await req.json().catch(() => ({}));
   const text = String(b.text || "").trim();
   const imageUrl = typeof b.imageUrl === "string" && /^https:\/\//.test(b.imageUrl) ? b.imageUrl : undefined;
   if (!text && !imageUrl) throw new MetaError("Type a message first.");
   if (text.length > 2000) throw new MetaError("Messages can be at most 2000 characters.");
+  await requireLimit(actor.ownerId, "socialReplies");
   try {
     const m = await sendReply(id, actor.ownerId, text, { id: actor.actorId, name: actor.actorName }, imageUrl);
+    countUsage(actor.ownerId, "socialReplies");
     return Response.json({ success: true, message: m });
   } catch (e: any) {
     if (e?.saved) return Response.json({ error: e.message, message: e.saved }, { status: 400 });
@@ -50,6 +55,8 @@ export const POST = metaRoute(async (actor, req: Request, { params }: Ctx) => {
 
 /** { status: "open" | "done" } or { unread: 0 } */
 export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
+  requirePage(actor, "/social/inbox");
+  await requireCan(actor, "engage");
   const c = await conv(actor.ownerId, (await params).id);
   const b = await req.json().catch(() => ({}));
   if (b.status === "open" || b.status === "done") c.status = b.status;

@@ -20,6 +20,13 @@ export interface IMetaLead {
   email: string;
   phone: string;
   createdTime: Date;
+  whatsapp?: {
+    status: "sending" | "sent" | "failed" | null;
+    at?: Date | null;
+    error?: string | null;
+    charged?: number;
+    template?: string;
+  };
   crm: {
     synced: boolean;
     leadTypeId?: string | null;
@@ -50,6 +57,13 @@ const MetaLeadSchema = new Schema<IMetaLead>(
     email: { type: String, default: "" },
     phone: { type: String, default: "" },
     createdTime: { type: Date, default: Date.now, index: true },
+    whatsapp: {
+      status: { type: String, enum: ["sending", "sent", "failed", null], default: null },
+      at: { type: Date, default: null },
+      error: { type: String, default: null },
+      charged: { type: Number, default: 0 },
+      template: { type: String, default: "" },
+    },
     crm: {
       synced: { type: Boolean, default: false },
       leadTypeId: { type: String, default: null },

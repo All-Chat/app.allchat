@@ -25,6 +25,7 @@ import {
   Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
+import MetaAdminCard from "@/components/admin/MetaAdminCard";
 import "react-toastify/dist/ReactToastify.css";
 
 const PLAN_PRESETS = [
@@ -49,6 +50,9 @@ const LIMIT_STYLE: Record<string, { icon: any; color: string }> = {
   leadTypes: { icon: Kanban, color: "violet" }, appointments: { icon: CalendarCheck, color: "rose" },
   segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" },
   contacts: { icon: Users, color: "emerald" }, customFields: { icon: SlidersHorizontal, color: "violet" },
+  socialAccounts: { icon: Globe, color: "blue" }, socialPosts: { icon: LayoutGrid, color: "rose" },
+  socialReplies: { icon: MessageSquare, color: "indigo" }, metaAdCampaigns: { icon: Megaphone, color: "violet" },
+  leadWhatsApp: { icon: Send, color: "emerald" },
 };
 
 const LIMIT_RESOURCES_CONFIG = LIMIT_RESOURCE_DEFS.map(d => ({ ...d, icon: LIMIT_STYLE[d.key]?.icon || Gauge, color: LIMIT_STYLE[d.key]?.color || "blue" }));
@@ -1129,6 +1133,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 <p className="text-xs text-slate-400 mt-2">User has not connected a Google Account.</p>
                               )}
                             </div>
+
+                            <MetaAdminCard userId={String(user._id)} />
                           </div>
                         )}
                         {/* ==================== SIDEBAR TAB ==================== */}

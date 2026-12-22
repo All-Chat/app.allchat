@@ -2,7 +2,7 @@
 import { after } from "next/server";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError } from "@/lib/meta-social";
+import { metaRoute, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 import { publishPost, validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -10,6 +10,7 @@ export const maxDuration = 600;
 
 /** List posts. ?from=&to= (ISO) for the calendar, ?status= to filter. */
 export const GET = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/calendar", "/social/publish");
   const u = new URL(req.url);
   const q: any = { userId: actor.ownerId };
   const status = u.searchParams.get("status");
@@ -28,12 +29,15 @@ export const GET = metaRoute(async (actor, req: Request) => {
 
 /** Create a post: action = "publish" (now), "schedule" (needs scheduledAt) or "draft". */
 export const POST = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/publish");
+  await requireCan(actor, "publish");
   const body = await req.json().catch(() => ({}));
   const ids: string[] = Array.isArray(body.accountIds) ? body.accountIds.map(String) : [];
   const accounts = await MetaSocialAccount.find({ userId: actor.ownerId, accountId: { $in: ids }, enabled: true }).lean();
   const action = ["publish", "schedule", "draft"].includes(body.action) ? body.action : "draft";
-  const { postType, media, caption, errors } = validatePost(body, accounts);
+  const { postType, media, caption, captions, igOptions, errors } = validatePost(body, accounts);
   if (action !== "draft" && errors.length) throw new MetaError(errors.join(" "));
+  if (action !== "draft") await requireLimit(actor.ownerId, "socialPosts");
 
   let scheduledAt: Date | null = null;
   if (action === "schedule") {
@@ -49,6 +53,8 @@ export const POST = metaRoute(async (actor, req: Request) => {
     createdByName: actor.actorName,
     postType,
     caption,
+    captions,
+    igOptions,
     link: String(body.link || ""),
     firstComment: String(body.firstComment || "").slice(0, 2200),
     media,
@@ -57,6 +63,7 @@ export const POST = metaRoute(async (actor, req: Request) => {
     scheduledAt: action === "schedule" ? scheduledAt : action === "publish" ? new Date() : null,
   });
 
+  if (action !== "draft") countUsage(actor.ownerId, "socialPosts");
   if (action === "publish") {
     // Instagram videos can take minutes to process: answer now, publish in the background.
     await SocialPost.updateOne({ _id: post._id }, { $set: { status: "scheduled" } });
