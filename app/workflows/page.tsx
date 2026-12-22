@@ -66,6 +66,7 @@ import {
   CalendarClock, GitBranch, Pencil } from "lucide-react";
 
 import { useSession } from "next-auth/react";
+import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 import { TelegramIcon } from "@/components/telegram/TelegramUI";
 import { ACTION_NODE_DEFS, ACTION_TYPES, actionDef, actionHandleColor, actionNodeTypes } from "@/components/workflow/ActionNodes";
 
@@ -802,7 +803,9 @@ const MessageNode = ({ data, id }: any) => {
   };
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (file) await uploadMediaFile(file);
+  };
+  const uploadMediaFile = async (file: File) => {
     let mediaType: "image" | "video" | "document" | "audio" = "document";
     if (file.type.startsWith("image")) mediaType = "image";
     if (file.type.startsWith("video")) mediaType = "video";
@@ -963,6 +966,11 @@ const MessageNode = ({ data, id }: any) => {
                     <button onClick={openLibrary} className="flex-1 flex items-center justify-center gap-1 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 hover:bg-gray-50">
                       <Library size={12} /> Library
                     </button>
+                    <GoogleDriveButton
+                      onPick={uploadMediaFile}
+                      label="Drive"
+                      className="flex-1 flex items-center justify-center gap-1 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 hover:bg-gray-50"
+                    />
                   </div>
                 )}
                 {showLibrary && (

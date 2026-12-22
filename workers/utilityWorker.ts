@@ -14,6 +14,7 @@ import { getMinPrice } from '../lib/billing';
 import { processDueDripEnrollments } from '../lib/drip';
 import { syncDueDripSheets } from '../lib/drip-sheet';
 import { runAppointmentJobs } from '../lib/appointments';
+import { runDueGoogleContactsSyncs } from '../lib/google-workspace';
 
 connectDB().then(async () => {
   console.log('✅ Utility Worker connected to MongoDB');
@@ -21,6 +22,7 @@ connectDB().then(async () => {
   startScheduledCampaignsChecker();
   startDripCampaignsWorker();
   startAppointmentsWorker();
+  startGoogleContactsWorker();
 });
 
 // Appointment reminders + birthday wishes every 60s (see lib/appointments.ts).
@@ -35,6 +37,20 @@ async function startAppointmentsWorker() {
       console.error('Appointments worker error:', err?.message || err);
     }
     await new Promise(r => setTimeout(r, 60000));
+  }
+}
+
+// Google Contacts daily auto-sync (accounts that turned it on), checked every 10 minutes.
+async function startGoogleContactsWorker() {
+  console.log("🚀 Worker started for: Google Contacts auto-sync (Interval: 10m)");
+  while (true) {
+    try {
+      const n = await runDueGoogleContactsSyncs();
+      if (n) console.log(`👥 Google Contacts: synced ${n} account(s)`);
+    } catch (err: any) {
+      console.error('Google Contacts worker error:', err?.message || err);
+    }
+    await new Promise(r => setTimeout(r, 10 * 60 * 1000));
   }
 }
 

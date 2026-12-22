@@ -87,7 +87,9 @@ export default function IntegrationsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setToast(ok ? "Google account connected." : params.get("message") || "Google sign-in failed.");
     setTimeout(() => setToast(null), 5000);
-    const card = ALL_INTEGRATIONS.find((i) => i.id === "google-calendar");
+    const feature = params.get("feature");
+    const cardId = feature === "contacts" ? "google-contacts" : feature === "drive" ? "google-drive" : "google-calendar";
+    const card = ALL_INTEGRATIONS.find((i) => i.id === cardId);
     if (card) setSetup(card);
     window.history.replaceState(null, "", window.location.pathname);
   }, []);

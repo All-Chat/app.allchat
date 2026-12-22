@@ -1,17 +1,30 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-// Setup for Zoom, Google Meet, Google Calendar and Outlook Calendar on /integrations.
-// The user enters their own app credentials; we test them, save them encrypted, and then
-// new appointments get a meeting link and/or a calendar event.
+// Setup for Zoom, Google Meet, Google Calendar, Outlook Calendar, Google Contacts and
+// Google Drive on /integrations. The user enters their own app credentials; we test them and
+// save them encrypted. All Google cards share one Google connection, and each asks Google
+// for its own permission.
 
 import { useCallback, useEffect, useState } from "react";
-import { X, Loader2, Eye, EyeOff, CheckCircle2, AlertTriangle, ExternalLink, Trash2, Copy, Check, RefreshCw, LogIn } from "lucide-react";
+import { X, Loader2, Eye, EyeOff, CheckCircle2, AlertTriangle, ExternalLink, Trash2, Copy, Check, RefreshCw, LogIn, Users, HardDrive } from "lucide-react";
 import type { Integration } from "@/components/integrations/catalog";
 
 type Provider = "zoom" | "google" | "outlook";
 
-export const MEETING_APP_IDS = ["zoom", "google-meet", "google-calendar", "outlook-calendar"];
+export const MEETING_APP_IDS = ["zoom", "google-meet", "google-calendar", "outlook-calendar", "google-contacts", "google-drive"];
+
+type GoogleFeature = "calendar" | "contacts" | "drive";
+const SCOPE: Record<GoogleFeature, string> = {
+  calendar: "https://www.googleapis.com/auth/calendar.events",
+  contacts: "https://www.googleapis.com/auth/contacts.readonly",
+  drive: "https://www.googleapis.com/auth/drive.readonly",
+};
+export const googleFeatureFor = (appId: string): GoogleFeature =>
+  appId === "google-contacts" ? "contacts" : appId === "google-drive" ? "drive" : "calendar";
+/** Has the Google connection been given this feature's permission? (Older connections: calendar only.) */
+export const googleHas = (c: MeetingConnectionInfo | undefined | null, f: GoogleFeature) =>
+  !!c?.authorized && ((c.scopes || []).includes(SCOPE[f]) || (f === "calendar" && !(c.scopes || []).length));
 export const providerForApp = (id: string): Provider =>
   id === "zoom" ? "zoom" : id === "outlook-calendar" ? "outlook" : "google";
 
@@ -24,6 +37,12 @@ export interface MeetingConnectionInfo {
   calendarId: string;
   lastError: string;
   clientIdHint: string;
+  scopes?: string[];
+  contactsAutoSync?: boolean;
+  contactsTag?: string;
+  contactsDefaultCountryCode?: string;
+  contactsLastSyncAt?: string | null;
+  contactsLastResult?: { created: number; updated: number; skipped: number };
 }
 
 /** Is this catalogue card "connected" (credentials work and its feature is on)? */
@@ -31,8 +50,10 @@ export function meetingAppConnected(appId: string, conns: Record<string, Meeting
   const c = conns[providerForApp(appId)];
   if (!c) return false;
   if (appId === "zoom") return c.meetingLinks;
-  if (appId === "google-meet") return c.authorized && c.meetingLinks;
-  if (appId === "google-calendar") return c.authorized && c.calendarSync;
+  if (appId === "google-meet") return googleHas(c, "calendar") && c.meetingLinks;
+  if (appId === "google-calendar") return googleHas(c, "calendar") && c.calendarSync;
+  if (appId === "google-contacts") return googleHas(c, "contacts");
+  if (appId === "google-drive") return googleHas(c, "drive");
   return c.calendarSync || c.meetingLinks; // outlook
 }
 
@@ -57,7 +78,7 @@ const FIELDS: Record<Provider, { key: string; label: string; placeholder: string
 const inputCls =
   "w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition-all focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500";
 
-function Steps({ provider, redirectUri }: { provider: Provider; redirectUri: string }) {
+function Steps({ provider, redirectUri, feature }: { provider: Provider; redirectUri: string; feature: GoogleFeature }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(redirectUri).then(() => {
@@ -82,7 +103,15 @@ function Steps({ provider, redirectUri }: { provider: Provider; redirectUri: str
       )}
       {provider === "google" && (
         <ol className="list-decimal space-y-1 pl-4">
-          <li>In {link("https://console.cloud.google.com/apis/library/calendar-json.googleapis.com", "Google Cloud")}, enable the <b>Google Calendar API</b>.</li>
+          <li>
+            In Google Cloud, enable the API for each Google card you want to use:{" "}
+            {link("https://console.cloud.google.com/apis/library/calendar-json.googleapis.com", "Google Calendar API")}
+            {feature === "calendar" ? " (needed for Calendar and Meet)" : ""},{" "}
+            {link("https://console.cloud.google.com/apis/library/people.googleapis.com", "People API")}
+            {feature === "contacts" ? " (needed for Contacts)" : ""},{" "}
+            {link("https://console.cloud.google.com/apis/library/drive.googleapis.com", "Google Drive API")}
+            {feature === "drive" ? " (needed for Drive)" : ""}.
+          </li>
           <li>Go to <b>APIs &amp; Services → Credentials</b> and create an <b>OAuth client ID</b> (type: Web application).</li>
           <li>
             Add this <b>Authorized redirect URI</b>:
@@ -141,6 +170,7 @@ export default function MeetingSetupPanel({
   onChanged: () => void;
 }) {
   const provider = providerForApp(item.id);
+  const feature = googleFeatureFor(item.id);
   const [conn, setConn] = useState<MeetingConnectionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [creds, setCreds] = useState<Record<string, string>>({});
@@ -190,7 +220,11 @@ export default function MeetingSetupPanel({
 
   // Turning on the feature this card is about.
   const featureFlag: Record<string, boolean> =
-    item.id === "google-calendar" || item.id === "outlook-calendar" ? { calendarSync: true } : { meetingLinks: true };
+    item.id === "google-calendar" || item.id === "outlook-calendar"
+      ? { calendarSync: true }
+      : item.id === "google-contacts" || item.id === "google-drive"
+        ? {}
+        : { meetingLinks: true };
 
   const saveCreds = async () => {
     const missing = FIELDS[provider].find((f) => !creds[f.key]?.trim() && !(conn && provider === "google"));
@@ -237,7 +271,7 @@ export default function MeetingSetupPanel({
   const signInGoogle = async () => {
     setBusy("google");
     try {
-      const r = await fetch("/api/meeting-integrations/google/auth");
+      const r = await fetch(`/api/meeting-integrations/google/auth?feature=${feature}`);
       const d = await r.json();
       if (d.success && d.url) window.location.href = d.url;
       else setMsg({ ok: false, text: d.error || "Could not start Google sign-in" });
@@ -264,7 +298,7 @@ export default function MeetingSetupPanel({
   };
 
   const disconnect = async () => {
-    const what = provider === "google" ? "Google (this also turns off Google Calendar and Google Meet)" : item.name;
+    const what = provider === "google" ? "Google (this turns off Google Calendar, Meet, Contacts and Drive)" : item.name;
     if (!confirm(`Disconnect ${what}? Your saved credentials will be deleted.`)) return;
     setBusy("delete");
     try {
@@ -278,7 +312,39 @@ export default function MeetingSetupPanel({
   };
 
   const showForm = !conn || editCreds;
-  const ready = !!conn && (provider !== "google" || conn.authorized);
+  const ready = !!conn && (provider !== "google" || googleHas(conn, feature));
+  const featureName = feature === "contacts" ? "Google Contacts" : feature === "drive" ? "Google Drive" : "Google Calendar";
+
+  const [syncing, setSyncing] = useState(false);
+  const [tag, setTag] = useState("");
+  const [cc, setCc] = useState("");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTag(conn?.contactsTag ?? "Google Contacts");
+    setCc(conn?.contactsDefaultCountryCode || "91");
+  }, [conn?.contactsTag, conn?.contactsDefaultCountryCode]);
+
+  const syncContacts = async () => {
+    setSyncing(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/google-contacts/sync", { method: "POST" });
+      const d = await r.json();
+      if (d.success) {
+        const x = d.result;
+        setMsg({
+          ok: true,
+          text: `Done: ${x.created} new, ${x.updated} updated${x.skipped ? `, ${x.skipped} without a valid phone number skipped` : ""}${x.skippedByLimit ? `, ${x.skippedByLimit} not added (contact limit reached)` : ""}.`,
+        });
+        await load();
+        onChanged();
+      } else setMsg({ ok: false, text: d.error || "Sync failed" });
+    } catch {
+      setMsg({ ok: false, text: "Sync failed. Please try again." });
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[90] flex justify-end">
@@ -311,7 +377,11 @@ export default function MeetingSetupPanel({
                     {ready ? <CheckCircle2 size={18} className="mt-0.5 text-emerald-600" /> : <AlertTriangle size={18} className="mt-0.5 text-amber-600" />}
                     <div className="min-w-0 flex-1 text-sm">
                       <p className={`font-bold ${ready ? "text-emerald-800" : "text-amber-800"}`}>
-                        {ready ? `Connected${conn.accountLabel ? `: ${conn.accountLabel}` : ""}` : "Almost done: sign in with Google"}
+                        {ready
+                          ? `Connected${conn.accountLabel ? `: ${conn.accountLabel}` : ""}`
+                          : conn.authorized
+                            ? `Google is connected${conn.accountLabel ? ` (${conn.accountLabel})` : ""}. Allow ${featureName} access to finish.`
+                            : "Almost done: sign in with Google"}
                       </p>
                       {conn.clientIdHint && <p className="text-xs text-slate-500">Client ID {conn.clientIdHint}</p>}
                       {conn.lastError && <p className="mt-1 text-xs text-red-600">Last error: {conn.lastError}</p>}
@@ -321,7 +391,7 @@ export default function MeetingSetupPanel({
                     {provider === "google" && (
                       <button onClick={signInGoogle} disabled={busy === "google"} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50">
                         {busy === "google" ? <Loader2 size={13} className="animate-spin" /> : <LogIn size={13} />}
-                        {conn.authorized ? "Sign in again" : "Sign in with Google"}
+                        {!conn.authorized ? "Sign in with Google" : ready ? "Sign in again" : `Allow ${featureName} access`}
                       </button>
                     )}
                     {ready && (
@@ -353,7 +423,70 @@ export default function MeetingSetupPanel({
                       label="Create a Zoom link for every new appointment"
                       hint="Sent in the WhatsApp booking confirmation. Turning this on turns off Google Meet / Teams links." />
                   )}
-                  {provider === "google" && (
+                  {provider === "google" && feature === "contacts" && (
+                    <>
+                      <div className="rounded-xl border border-slate-200 p-4">
+                        <div className="flex items-start gap-3">
+                          <Users size={18} className="mt-0.5 text-sky-600" />
+                          <div className="flex-1 text-sm">
+                            <p className="font-bold text-slate-800">Import your Google contacts</p>
+                            <p className="text-xs text-slate-500">
+                              Contacts with a phone number are added to your Contacts. Existing numbers are updated, not duplicated. New contacts count toward your plan&apos;s contact limit.
+                            </p>
+                            {conn!.contactsLastSyncAt && (
+                              <p className="mt-1 text-[11px] text-slate-400">
+                                Last sync {new Date(conn!.contactsLastSyncAt).toLocaleString()}
+                                {conn!.contactsLastResult && ` · ${conn!.contactsLastResult.created} new, ${conn!.contactsLastResult.updated} updated`}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <button onClick={syncContacts} disabled={syncing} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
+                          {syncing ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                          {syncing ? "Importing…" : conn!.contactsLastSyncAt ? "Sync now" : "Import contacts now"}
+                        </button>
+                      </div>
+                      <Toggle on={!!conn!.contactsAutoSync} disabled={busy === "flag"} onChange={(v) => setFlag({ contactsAutoSync: v })}
+                        label="Sync automatically every day"
+                        hint="New Google contacts appear in your Contacts within a day." />
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-slate-600">Tag for imported contacts</label>
+                          <input value={tag} onChange={(e) => setTag(e.target.value)} className={inputCls} placeholder="Google Contacts" />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-slate-600">Default country code</label>
+                          <input value={cc} onChange={(e) => setCc(e.target.value.replace(/\D/g, ""))} className={inputCls} placeholder="91" />
+                        </div>
+                      </div>
+                      <p className="-mt-2 text-[11px] text-slate-400">The country code is added to numbers saved without one (e.g. 98765 43210 becomes 91 98765 43210).</p>
+                      <button
+                        onClick={() => setFlag({ contactsTag: tag, contactsDefaultCountryCode: cc })}
+                        disabled={busy === "flag" || (tag === (conn!.contactsTag ?? "Google Contacts") && cc === (conn!.contactsDefaultCountryCode || "91"))}
+                        className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                      >
+                        Save settings
+                      </button>
+                    </>
+                  )}
+                  {provider === "google" && feature === "drive" && (
+                    <div className="rounded-xl border border-slate-200 p-4 text-sm">
+                      <div className="flex items-start gap-3">
+                        <HardDrive size={18} className="mt-0.5 text-emerald-600" />
+                        <div>
+                          <p className="font-bold text-slate-800">Google Drive is ready</p>
+                          <p className="mt-1 text-xs text-slate-500">Look for the <b>From Google Drive</b> button when you add media:</p>
+                          <ul className="mt-1 list-disc pl-4 text-xs text-slate-500">
+                            <li>Templates: the header sample image, video or PDF</li>
+                            <li>Send Message: the template&apos;s header media</li>
+                            <li>Workflows: the media in a message step (the <b>Drive</b> button)</li>
+                          </ul>
+                          <p className="mt-2 text-[11px] text-slate-400">Access is read-only. A file is only downloaded when you pick it.</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {provider === "google" && feature === "calendar" && (
                     <>
                       <Toggle on={conn!.calendarSync} disabled={busy === "flag"} onChange={(v) => setFlag({ calendarSync: v })}
                         label="Add appointments to Google Calendar"
@@ -384,16 +517,16 @@ export default function MeetingSetupPanel({
                         hint="Needs a Microsoft 365 work account. Turning this on turns off Zoom / Google Meet links." />
                     </>
                   )}
-                  <p className="text-[11px] text-slate-400">
+                  {feature === "calendar" && <p className="text-[11px] text-slate-400">
                     Tip: put <code>{"{meeting_link}"}</code> in your booking confirmation message to choose where the link goes. Otherwise it is added at the end.
-                  </p>
+                  </p>}
                 </div>
               )}
 
               {/* Credentials form */}
               {showForm && (
                 <div className="space-y-4">
-                  <Steps provider={provider} redirectUri={redirectUri} />
+                  <Steps provider={provider} redirectUri={redirectUri} feature={feature} />
                   {FIELDS[provider].map((f) => (
                     <div key={f.key}>
                       <label className="mb-1.5 block text-xs font-bold text-slate-600">{f.label}</label>

@@ -115,35 +115,45 @@ export async function zoomCreateMeeting(c: ZoomCreds, m: MeetingInput) {
 /* ------------------------------------------------------------------ Google */
 // The user's own Google Cloud OAuth client; scope calendar.events (also creates Meet links).
 
-export const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/calendar.events", "openid", "email"];
+export const GOOGLE_FEATURE_SCOPES = {
+  calendar: "https://www.googleapis.com/auth/calendar.events",
+  contacts: "https://www.googleapis.com/auth/contacts.readonly",
+  drive: "https://www.googleapis.com/auth/drive.readonly",
+} as const;
+export type GoogleFeature = keyof typeof GOOGLE_FEATURE_SCOPES;
+
+/** Does this Google connection have the permission a feature needs? */
+export const hasGoogleScope = (conn: any, feature: GoogleFeature) =>
+  !!conn?.authorized && (conn.scopes || []).includes(GOOGLE_FEATURE_SCOPES[feature]);
 
 const stateKey = () => crypto.createHash("sha256").update(`meet-oauth:${process.env.NEXTAUTH_SECRET || ""}`).digest();
 
 /** Signed OAuth state so the callback knows which user started it. Valid 15 minutes. */
-export function signState(userId: string) {
-  const payload = `${userId}.${Date.now()}`;
+export function signState(userId: string, feature = "calendar") {
+  const payload = `${userId}.${Date.now()}.${feature}`;
   const sig = crypto.createHmac("sha256", stateKey()).update(payload).digest("base64url");
   return Buffer.from(`${payload}.${sig}`).toString("base64url");
 }
 
-export function verifyState(state: string): string | null {
+export function verifyState(state: string): { userId: string; feature: string } | null {
   try {
-    const [userId, ts, sig] = Buffer.from(state, "base64url").toString().split(".");
-    const expected = crypto.createHmac("sha256", stateKey()).update(`${userId}.${ts}`).digest("base64url");
+    const [userId, ts, feature, sig] = Buffer.from(state, "base64url").toString().split(".");
+    const expected = crypto.createHmac("sha256", stateKey()).update(`${userId}.${ts}.${feature}`).digest("base64url");
     if (!sig || sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
     if (Date.now() - Number(ts) > 15 * 60_000) return null;
-    return userId;
+    return { userId, feature };
   } catch {
     return null;
   }
 }
 
-export function googleAuthUrl(c: GoogleCreds, redirectUri: string, state: string) {
+/** Ask for the given features' permissions, keeping the ones already granted. */
+export function googleAuthUrl(c: GoogleCreds, redirectUri: string, state: string, scopes: string[]) {
   const p = new URLSearchParams({
     client_id: c.clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: GOOGLE_SCOPES.join(" "),
+    scope: Array.from(new Set(["openid", "email", ...scopes])).join(" "),
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
@@ -165,10 +175,11 @@ export async function googleExchangeCode(c: GoogleCreds, code: string, redirectU
       /* ignore */
     }
   }
-  return { refreshToken: data.refresh_token as string | undefined, email };
+  const scopes = String(data.scope || "").split(/\s+/).filter(Boolean);
+  return { refreshToken: data.refresh_token as string | undefined, email, scopes };
 }
 
-async function googleToken(c: GoogleCreds): Promise<string> {
+export async function googleToken(c: GoogleCreds): Promise<string> {
   if (!c.refreshToken) throw new ProviderError("Google is not signed in yet. Press “Sign in with Google”.");
   const data = await request("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -334,7 +345,8 @@ export async function syncNewAppointment(appt: any, timezone?: string): Promise<
     }
 
     // 2. Google Calendar event (and/or Google Meet link).
-    if (google?.authorized && (google.calendarSync || (google.meetingLinks && !meetingUrl))) {
+    const googleCalendarOk = google?.authorized && (!(google.scopes || []).length || hasGoogleScope(google, "calendar"));
+    if (googleCalendarOk && (google.calendarSync || (google.meetingLinks && !meetingUrl))) {
       try {
         const wantMeet = google.meetingLinks && !meetingUrl;
         const g = await googleCreateEvent(decryptCreds<GoogleCreds>(google.credentialsEnc), google.calendarId || "primary", input, {

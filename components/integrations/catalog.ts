@@ -266,12 +266,12 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "google-contacts", name: "Google Contacts", mark: "GC", color: "#1A73E8", category: "data",
     description: "Import and sync your Google contacts.",
-    powers: ["Contacts"], kind: "soon",
+    powers: ["Contacts"], kind: "native",
   },
   {
     id: "google-drive", name: "Google Drive", mark: "GD", color: "#1FA463", category: "data",
     description: "Pick template media and send files straight from Drive.",
-    powers: ["Templates", "Media"], kind: "soon",
+    powers: ["Templates", "Media"], kind: "native",
   },
   {
     id: "notion", name: "Notion", mark: "N", color: "#111111", category: "data",

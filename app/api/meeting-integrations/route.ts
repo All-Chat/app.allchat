@@ -11,7 +11,8 @@ import {
   zoomTest, outlookTest, type GoogleCreds,
 } from "@/lib/meetings";
 
-const PUBLIC = "provider accountLabel authorized calendarSync meetingLinks calendarId lastError lastUsedAt updatedAt";
+const PUBLIC =
+  "provider accountLabel authorized calendarSync meetingLinks calendarId scopes contactsAutoSync contactsTag contactsDefaultCountryCode contactsLastSyncAt contactsLastResult lastError lastUsedAt updatedAt";
 
 async function uid() {
   const s = await getServerSession(authOptions);
@@ -84,6 +85,7 @@ export async function PUT(req: Request) {
           if (!same) {
             update.authorized = false;
             update.accountLabel = "";
+            update.scopes = [];
           }
         }
         update.lastError = "";
@@ -101,6 +103,10 @@ export async function PUT(req: Request) {
       if (body.meetingLinks) await MeetingConnection.updateMany({ userId, provider: { $ne: provider } }, { $set: { meetingLinks: false } });
     }
     if (provider === "google" && typeof body.calendarId === "string") update.calendarId = str(body.calendarId, 300) || "primary";
+    if (provider === "google" && typeof body.contactsAutoSync === "boolean") update.contactsAutoSync = body.contactsAutoSync;
+    if (provider === "google" && typeof body.contactsTag === "string") update.contactsTag = str(body.contactsTag, 40);
+    if (provider === "google" && typeof body.contactsDefaultCountryCode === "string")
+      update.contactsDefaultCountryCode = body.contactsDefaultCountryCode.replace(/\D/g, "").slice(0, 4) || "91";
 
     const saved = await MeetingConnection.findOneAndUpdate(
       { userId, provider },
