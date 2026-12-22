@@ -10,6 +10,7 @@ import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import { CATEGORIES, INTEGRATIONS as ALL_INTEGRATIONS, type CategoryId, type Integration, type StatusKey } from "@/components/integrations/catalog";
 import SetupPanel from "@/components/integrations/SetupPanel";
+import MeetingSetupPanel, { MEETING_APP_IDS, meetingAppConnected, type MeetingConnectionInfo } from "@/components/integrations/MeetingSetupPanel";
 import { useBrand } from "@/components/BrandProvider";
 import { rebrandDeep } from "@/lib/brand";
 
@@ -46,6 +47,19 @@ export default function IntegrationsPage() {
   const [appConnected, setAppConnected] = useState<Record<string, boolean>>({});
   const [activeKeys, setActiveKeys] = useState(0);
   const [setup, setSetup] = useState<Integration | null>(null);
+  const [meetingConns, setMeetingConns] = useState<Record<string, MeetingConnectionInfo>>({});
+
+  const loadMeetingConnections = useCallback(() => {
+    fetch("/api/meeting-integrations", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.success) return;
+        const map: Record<string, MeetingConnectionInfo> = {};
+        for (const c of d.connections || []) map[c.provider] = c;
+        setMeetingConns(map);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadAppConnections = useCallback(() => {
     fetch("/api/integrations")
@@ -63,6 +77,20 @@ export default function IntegrationsPage() {
   useEffect(() => {
     if (status === "unauthenticated") router.push("/");
   }, [status, router]);
+
+  // Back from "Sign in with Google" (Google Calendar / Meet): show the result and reopen the panel.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("google");
+    if (!result) return;
+    const ok = result === "connected";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setToast(ok ? "Google account connected." : params.get("message") || "Google sign-in failed.");
+    setTimeout(() => setToast(null), 5000);
+    const card = ALL_INTEGRATIONS.find((i) => i.id === "google-calendar");
+    if (card) setSetup(card);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   useEffect(() => {
     try {
@@ -84,6 +112,7 @@ export default function IntegrationsPage() {
         .catch(() => null);
 
     loadAppConnections();
+    loadMeetingConnections();
     Promise.all([getJson("/api/settings"), getJson("/api/ecommerce/orders/settings"), getJson("/api/ecommerce/catalogues"), getJson("/api/meta/status"), getJson("/api/web-widget"), getJson("/api/telegram/bot")]).then(
       ([settings, commerce, catalogues, meta, widgets, telegram]) => {
         if (!alive) return;
@@ -118,15 +147,16 @@ export default function IntegrationsPage() {
     return () => {
       alive = false;
     };
-  }, [status, loadAppConnections]);
+  }, [status, loadAppConnections, loadMeetingConnections]);
 
   const isConnected = useCallback(
     (i: Integration) => {
       if (i.statusKey) return connected[i.statusKey];
       if (i.id === "rest-api") return activeKeys > 0;
+      if (MEETING_APP_IDS.includes(i.id)) return meetingAppConnected(i.id, meetingConns);
       return !!appConnected[i.id];
     },
-    [connected, activeKeys, appConnected]
+    [connected, activeKeys, appConnected, meetingConns]
   );
 
   const visible = useMemo(() => {
@@ -183,7 +213,12 @@ export default function IntegrationsPage() {
 
       <Sidebar />
 
-      {setup && <SetupPanel item={setup} onClose={() => setSetup(null)} onChanged={loadAppConnections} />}
+      {setup &&
+        (MEETING_APP_IDS.includes(setup.id) ? (
+          <MeetingSetupPanel item={setup} onClose={() => setSetup(null)} onChanged={loadMeetingConnections} />
+        ) : (
+          <SetupPanel item={setup} onClose={() => setSetup(null)} onChanged={loadAppConnections} />
+        ))}
 
       <main className="md:ml-64 min-h-screen flex flex-col">
         <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:p-10 space-y-6 sm:space-y-8 py-6">

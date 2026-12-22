@@ -51,6 +51,13 @@ const AppointmentSchema = new mongoose.Schema(
       ],
       default: [],
     },
+    // Zoom / Google Meet / Teams link and the calendar events made for it (lib/meetings.ts).
+    meetingUrl: { type: String, default: null },
+    meetingProvider: { type: String, default: null },
+    calendarEvents: {
+      type: [{ provider: String, eventId: String, calendarId: String, _id: false }],
+      default: [],
+    },
     // Older single-reminder fields
     reminderSentAt: { type: Date, default: null },
     reminderError: { type: String, default: null },
