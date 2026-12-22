@@ -19,6 +19,7 @@ import LegalStatusCard from "@/components/LegalStatusCard";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
+import MessageLimit, { useMessageLimits } from "@/components/MessageLimit";
 
 declare global {
   interface Window {
@@ -44,6 +45,7 @@ export default function SettingsPage() {
   const [balance, setBalance] = useState(0);
   const [totalRecharged, setTotalRecharged] = useState(0);
   const [whatsappNumbers, setWhatsappNumbers] = useState<any[]>([]);
+  const messageLimits = useMessageLimits();
   const [pendingRequest, setPendingRequest] = useState<any>(null);
   const [waNumberLimit, setWaNumberLimit] = useState<any>(null);
 
@@ -781,6 +783,12 @@ const handleEmbeddedSignup = () => {
                         <p className="font-mono text-gray-700 flex items-center gap-1">{num.whatsappAccessToken ? <><ShieldCheck size={12} className="text-emerald-500" /> Secured</> : "Missing"}</p>
                       </div>
                     </div>
+
+                    {num.whatsappPhoneNumberId && (
+                      <div className="mt-4 pt-4 border-t border-slate-100">
+                        <MessageLimit data={messageLimits?.[num.whatsappPhoneNumberId]} loading={!messageLimits} />
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

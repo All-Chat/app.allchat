@@ -11,6 +11,7 @@
    ============================================================================ */
 
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import Link from "next/link";
 import ReportViewSwitch, { ReportTabs } from "@/components/reports/ReportViewSwitch";
 import { useSession } from "next-auth/react";
@@ -499,6 +500,7 @@ function ReportsInner() {
                           <th className="pr-3">{scope === "all" ? "Overall" : `Step ${scopeIdx + 1}`}</th>
                           {c.steps.map((_: any, i: number) => <th key={i} className="pr-2 text-center">#{i + 1}</th>)}
                           <th className="pr-4">Next</th>
+                          <th className="pr-4">Message</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -543,6 +545,7 @@ function ReportsInner() {
                                 <td className="pr-4 text-xs text-slate-500 whitespace-nowrap">
                                   {r.enrollmentStatus === "active" ? fmtDate(r.nextRunAt) : <span className="capitalize">{r.enrollmentStatus === "completed" ? "Finished" : `Stopped${r.stopReason ? ` (${r.stopReason.replace(/_/g, " ")})` : ""}`}</span>}
                                 </td>
+                                <td className="pr-4"><MessageContactButton phone={r.phone} /></td>
                               </tr>
                               {isOpen && (
                                 <tr className="bg-amber-50/40">

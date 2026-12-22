@@ -12,6 +12,8 @@ const CampaignSchema = new mongoose.Schema({
   
   variables: { type: [String], default: [] },
   mappedVariables: { type: [[String]], default: [] }, 
+  /** Replace links in the message boxes with trackable ones (see lib/link-tracking.ts) */
+  trackLinks: { type: Boolean, default: false },
   generateOtp: { type: Boolean, default: false },
   otpLength: { type: Number, default: 0 },
 
@@ -33,6 +35,8 @@ const CampaignSchema = new mongoose.Schema({
   },
   
   scheduledAt: { type: Date, default: null },
+  /** Why a scheduled campaign did not start by itself */
+  scheduleNote: { type: String, default: "" },
   totalMessages: { type: Number, default: 0 },
   sentCount: { type: Number, default: 0 },
   failedCount: { type: Number, default: 0 },

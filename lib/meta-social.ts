@@ -155,6 +155,7 @@ const META_PAGES: Record<string, string> = {
   "/meta-ads": "Meta Ads",
   "/meta-ads/create": "Meta Ads",
   "/meta-ads/performance": "Meta Ads",
+  "/meta-ads/results": "Meta Ads",
   "/meta-ads/billing": "Meta Ads",
   "/lead-ads": "Lead Ads",
   "/lead-ads/forms": "Lead Ads",

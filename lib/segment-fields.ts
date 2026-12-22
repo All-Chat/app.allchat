@@ -146,6 +146,7 @@ export const SEGMENT_FIELDS: SegmentField[] = [
   { id: "campaign_delivered", label: "Campaign delivered to them", group: "Campaigns", options: "campaigns", operators: IN_LIST("campaigns") },
   { id: "campaign_read", label: "Read the campaign", group: "Campaigns", options: "campaigns", operators: IN_LIST("campaigns") },
   { id: "campaign_replied", label: "Replied to the campaign", group: "Campaigns", options: "campaigns", operators: IN_LIST("campaigns") },
+  { id: "campaign_clicked", label: "Clicked a link in the campaign", group: "Campaigns", options: "campaigns", help: "Needs click tracking on the template button or the campaign", operators: IN_LIST("campaigns") },
   { id: "campaign_failed", label: "Campaign failed for them", group: "Campaigns", options: "campaigns", operators: IN_LIST("campaigns") },
   { id: "campaign_count", label: "Number of campaigns received", group: "Campaigns", operators: NUMBER },
   { id: "campaign_last_reply", label: "Last campaign reply", group: "Campaigns", operators: DATE_EVER },

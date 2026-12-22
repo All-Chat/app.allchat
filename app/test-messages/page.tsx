@@ -3,6 +3,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
 import { StatCard, AreaChart, DonutChart, ChartCard, bucketByDay } from "@/components/ui/Charts";
@@ -596,7 +597,8 @@ export default function TestMessagesPage() {
                           <td className="px-4 py-3">
                             <span className="text-xs text-slate-500">{formatDateTime(msg.createdAt)}</span>
                           </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-4 py-3 text-center whitespace-nowrap">
+                            <MessageContactButton phone={msg.phone} className="mr-1 align-middle" />
                             <button
                               onClick={() => setViewMessage(msg)}
                               className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -647,6 +649,7 @@ export default function TestMessagesPage() {
                         </p>
                       )}
 
+                      <MessageContactButton phone={msg.phone} className="mb-2 !w-full justify-center py-2" />
                       <button
                         onClick={() => setViewMessage(msg)}
                         className="w-full py-2 bg-slate-50 text-slate-600 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-100 transition-colors"

@@ -23,7 +23,7 @@ export async function GET() {
     if (user.parentTenantId) user = (await User.findOne({ tenantId: user.parentTenantId }).select(PRICE_FIELDS).lean()) || user;
 
     const campaigns = await Campaign.find({ userId }).sort({ createdAt: -1 })
-      .select({ _id: 1, name: 1, templateName: 1, templateCategory: 1, status: 1, totalMessages: 1, sentCount: 1, failedCount: 1, totalDeducted: 1, pricePerMessage: 1, scheduledAt: 1, createdAt: 1, updatedAt: 1, startedAt: 1, completedAt: 1, liveStats: 1, phoneNumbers: { $slice: 1 } })
+      .select({ _id: 1, name: 1, templateName: 1, templateCategory: 1, status: 1, totalMessages: 1, sentCount: 1, failedCount: 1, totalDeducted: 1, pricePerMessage: 1, scheduledAt: 1, scheduleNote: 1, createdAt: 1, updatedAt: 1, startedAt: 1, completedAt: 1, liveStats: 1, phoneNumbers: { $slice: 1 } })
       .lean();
 
     const campaignIds = campaigns.map((c: any) => new mongoose.Types.ObjectId(c._id));

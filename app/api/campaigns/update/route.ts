@@ -57,6 +57,7 @@ export async function POST(req: Request) {
           ? null
           : (formData.get("scheduledAt") as string);
       mediaFile = formData.get("file") as File | null;
+      body.trackLinks = formData.get("trackLinks") === "true";
       body.legalConsent = formData.get("legalConsent");
     } else {
       body = await req.json();
@@ -182,6 +183,7 @@ export async function POST(req: Request) {
       templateCategory,
       variables,
       mappedVariables: mappedVariables || [],
+      trackLinks: body.trackLinks === true,
       generateOtp: generateOtp || false,
       otpLength: generateOtp ? parseInt(otpLength, 10) : 0,
       phoneNumbers,
@@ -191,6 +193,7 @@ export async function POST(req: Request) {
       languageCode: languageCode || "en",
       scheduledAt: scheduledAt || null,
       status: scheduledAt ? "scheduled" : "saved",
+      scheduleNote: "",
       sentCount: 0,
       failedCount: 0,
       totalMessages: phoneNumbers.length,

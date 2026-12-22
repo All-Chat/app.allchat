@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { showOriginalLinks } from "@/lib/link-tracking";
 import Template from "@/models/Template"; // ✅ Import your Template model
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
@@ -96,7 +97,7 @@ export async function GET() {
     }
 
     // 5. Merge Meta data with DB timestamps
-    const finalTemplates = allTemplates.map((metaTpl) => {
+    const finalTemplates = (await showOriginalLinks(allTemplates)).map((metaTpl) => {
       const dbTpl = dbTemplateMap.get(metaTpl.id) || dbTemplateMap.get(metaTpl.name);
       
       return {

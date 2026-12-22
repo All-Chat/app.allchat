@@ -15,6 +15,8 @@ import CampaignReport from "@/models/CampaignReport";
 import SheetCampaign from "@/models/SheetCampaign";
 import SheetMessage from "@/models/SheetMessage";
 import Agent from "@/models/Agent";
+import ChatSetting from "@/models/ChatSetting";
+import { captureAdReferral } from "@/lib/ad-referrals";
 import { getAgentResponse } from "@/lib/ai-agent";
 import {
   startAppointmentBooking,
@@ -1455,6 +1457,15 @@ async function executeWorkflowsForMessage(
 // ===========================================================================
 // AI AGENT HANDLER
 // ===========================================================================
+/** "Pause AI" in Live Chat: a team member is handling this chat. */
+async function isAiPaused(phoneNumberId: string, from: unknown) {
+  return !!(await ChatSetting.exists({
+    phoneNumberId,
+    phone: String(from || "").replace(/\D/g, ""),
+    aiPaused: true,
+  }));
+}
+
 async function handleAIAgentMessage(
   msg: any,
   num: any,
@@ -1476,6 +1487,11 @@ async function handleAIAgentMessage(
     }
 
     console.log(`[AI Agent] Found active agent: ${agent.name}`);
+
+    if (await isAiPaused(num.phoneNumberId, msg.from)) {
+      console.log("[AI Agent] Paused for this chat. Not replying.");
+      return;
+    }
 
     const { text } = parseMessage(msg);
 
@@ -1513,6 +1529,9 @@ async function handleAIAgentMessage(
       console.log("[AI Agent] Fallback message is empty. Aborting send.");
       return;
     }
+
+    // It may have been paused while the AI was writing.
+    if (await isAiPaused(num.phoneNumberId, msg.from)) return;
 
     console.log(`[AI Agent] Sending reply to ${msg.from}...`);
 
@@ -2104,6 +2123,9 @@ export async function POST(req: NextRequest) {
             (contact: any) =>
               String(contact.wa_id) === String(msg.from)
           );
+
+          // Which Facebook / Instagram ad this chat came from, if any.
+          await captureAdReferral(msg, num, senderInfo?.profile?.name || "");
 
           // Meta retries webhooks; only report messages seen for the first time.
           if (saved) emitEvent(num.userId, "message.received", {

@@ -38,7 +38,7 @@ export async function GET(request: Request) {
           status: 1,
           totalMessages: 1,
           totalDeducted: 1,
-          scheduledAt: 1,
+          scheduledAt: 1, scheduleNote: 1,
           createdAt: 1,
           additionalFields: 1,
 

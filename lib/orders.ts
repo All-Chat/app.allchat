@@ -24,6 +24,7 @@ import User from "@/models/User";
 import CommerceSettings from "@/models/CommerceSettings";
 import { COMMERCE_GRAPH_VERSION, resolveWhatsAppCredentials } from "@/lib/commerce";
 import { pushProductsToMeta } from "@/lib/catalog-sync";
+import { withTrackedButtons } from "@/lib/link-tracking";
 
 export type OrderStatus = "NEW" | "CONFIRMED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
 
@@ -77,7 +78,7 @@ async function graphPost(ctx: SendContext, payload: any) {
     {
       method: "POST",
       headers: { Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...payload }),
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...(await withTrackedButtons(ctx.phoneNumberId, payload)) }),
     }
   );
   const data = await res.json().catch(() => ({}));

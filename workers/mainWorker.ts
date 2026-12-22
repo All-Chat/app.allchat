@@ -18,6 +18,7 @@ import mongoose from 'mongoose';
 import { syncCampaignToGoogleSheet } from '../lib/googleSheetSync';
 import { Job, Cache } from '../lib/queue';
 import { getPriceForRecipient } from '../lib/billing';
+import { mergeButtonParams, trackVariableLinks, trackedButtonParams } from '../lib/link-tracking';
 import {
   buildCarouselComponentsFromMeta,
   buildCommerceComponentsForTemplate,
@@ -427,13 +428,27 @@ async function processCampaignLoop(data: any, jobId: any): Promise<'paused' | 'f
           (value: any) => value != null && String(value).trim() !== '',
         );
 
+        // Link click tracking: this person's own links, so we know who clicked.
+        const source = { campaignId: campaign._id, reportId: report._id };
+        if (campaign.trackLinks && campaign.templateCategory !== 'AUTHENTICATION') {
+          variables = await trackVariableLinks(variables, String(report.phone), {
+            ...source, phoneNumberId: PHONE_NUMBER_ID, templateName: tc.templateName,
+          });
+        }
+        const linkButtons = await trackedButtonParams(
+          PHONE_NUMBER_ID, tc.templateName, tc.languageCode || 'en', String(report.phone), source,
+        ).catch((err: any) => {
+          console.error('[link tracking] could not prepare buttons:', err?.message);
+          return [];
+        });
+
         const result = await metaSenderWorker(
-          String(report.phone), variables, tc, ACCESS_TOKEN, PHONE_NUMBER_ID, headerFormat,
+          String(report.phone), variables, tc, ACCESS_TOKEN, PHONE_NUMBER_ID, headerFormat, linkButtons,
         );
         const elapsed = Date.now() - reportStartedAt;
         totalApiMs += elapsed;
         totalApiRequests += 1;
-        return { report, result, elapsed };
+        return { report, result, elapsed, variables };
       });
       const messagesToCreate: any[] = [];
       const reportOps: any[] = [];
@@ -485,6 +500,8 @@ async function processCampaignLoop(data: any, jobId: any): Promise<'paused' | 'f
             status: 'sent',
             templateName: tc.templateName,
             templateLanguage: tc.languageCode,
+            // Shown in Live Chat in place of {{1}}, {{2}}… Never keep OTP codes.
+            templateVariables: campaign.templateCategory === 'AUTHENTICATION' ? undefined : outcome.value.variables,
             whatsappPhoneNumberId: PHONE_NUMBER_ID,
           });
         } else {
@@ -699,6 +716,7 @@ async function metaSenderWorker(
   token: string,
   phoneNumberId: string,
   headerFormat: string,
+  linkButtons: any[] = [],
 ): Promise<{ status: 'sent' | 'failed'; wamid?: string | null; error?: string }> {
   let components = tc.commerceOwnerId
     ? ((await buildCommerceComponentsForTemplate(tc.commerceOwnerId, tc.templateName, variables))?.components
@@ -742,7 +760,7 @@ async function metaSenderWorker(
         template: {
           name: tc.templateName,
           language: { code: tc.languageCode || 'en' },
-          components,
+          components: mergeButtonParams(components, linkButtons),
         },
       });
       const response = await fetch(url, { method: 'POST', headers, body: payload, signal: controller.signal });
@@ -883,7 +901,7 @@ async function generateCountsData(userId: string, page: number, limit: number, c
       { $limit: limit },
       {
         $project: {
-          name: 1, templateName: 1, templateCategory: 1, variables: 1, mappedVariables: 1,
+          name: 1, templateName: 1, templateCategory: 1, variables: 1, mappedVariables: 1, trackLinks: 1,
           generateOtp: 1, otpLength: 1,
           phoneNumbers: { $slice: [{ $ifNull: ['$phoneNumbers', []] }, 15] },
           names: { $slice: [{ $ifNull: ['$names', []] }, 15] },

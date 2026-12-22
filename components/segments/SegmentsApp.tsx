@@ -4,6 +4,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -728,6 +729,7 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
                   </div>
                   <div className="flex flex-wrap gap-1 justify-end">
                     {(c.tags || []).slice(0, 3).map((t: string) => <span key={t} className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] text-slate-600">{t}</span>)}
+                    <MessageContactButton phone={c.phone} />
                   </div>
                 </div>
               ))}

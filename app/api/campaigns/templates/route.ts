@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { showOriginalLinks } from "@/lib/link-tracking";
 import User from "@/models/User";
 import Template from "@/models/Template";
 import { getServerSession } from "next-auth";
@@ -49,7 +50,7 @@ export async function GET(req: Request) {
       .lean();
     const commerceByName = new Map(commerceDocs.map((d) => [d.name, d.commerce]));
 
-    const templates = allTemplates.map((t: any) => ({
+    const templates = (await showOriginalLinks(allTemplates as any[])).map((t: any) => ({
       id: t.id,
       name: t.name,
       category: t.category,

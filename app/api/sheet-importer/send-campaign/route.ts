@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
 import { connectDB } from "@/lib/mongodb";
+import { withTrackedButtons } from "@/lib/link-tracking";
 import SheetSyncConfig from "@/models/SheetSyncConfig";
 import User from "@/models/User";
 import Message from "@/models/Message";
@@ -197,7 +198,7 @@ export async function POST(req: Request) {
         const res = await fetch(`https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`, {
           method: "POST",
           headers: { Authorization: `Bearer ${ACCESS_TOKEN}`, "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(await withTrackedButtons(PHONE_NUMBER_ID, payload)),
         });
         const data = await res.json();
         const wamid = data?.messages?.[0]?.id;
@@ -220,6 +221,7 @@ export async function POST(req: Request) {
             status: "sent",
             templateName,
             templateLanguage: languageCode,
+            templateVariables: cat === "AUTHENTICATION" ? undefined : variables,
             whatsappPhoneNumberId: PHONE_NUMBER_ID,
           });
         } else {

@@ -22,7 +22,8 @@ import LeadType from "@/models/LeadType";
 import Message from "@/models/Message";
 import Template from "@/models/Template";
 import User from "@/models/User";
-import { resolveWhatsAppCredentials, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
+import { withTrackedButtons } from "@/lib/link-tracking";
+import { resolveWhatsAppCredentials, sampleHeaderParam, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
 import { hasSufficientBalanceForCategory, deductBalance } from "@/lib/billing";
 import { setupKindFor, type EventType } from "@/lib/integrations/definitions";
 import { blockedApps, isAppBlocked } from "../integration-access";
@@ -266,7 +267,7 @@ async function graphSend(phoneNumberId: string, token: string, payload: any) {
   const res = await fetch(`https://graph.facebook.com/${COMMERCE_GRAPH_VERSION}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...payload }),
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...(await withTrackedButtons(phoneNumberId, payload)) }),
   });
   const data = await res.json().catch(() => ({}));
   const wamid = data?.messages?.[0]?.id;
@@ -317,6 +318,9 @@ export async function sendTemplateForUser(opts: {
     .sort((a, b) => Number(a) - Number(b))
     .map((_, i) => ({ type: "text", text: String(vars[i] ?? (i === 0 ? opts.contactName : "") ?? "").trim() || "-" }));
 
+  // Photo / video / document header: use the file saved with the template.
+  const header = sampleHeaderParam(template);
+
   const { phoneNumberId, token } = await credentialsFor(opts.userId, opts.phoneNumberId);
   const language = template.language || opts.language || "en_US";
   const wamid = await graphSend(phoneNumberId, token, {
@@ -326,6 +330,7 @@ export async function sendTemplateForUser(opts: {
       name: template.name,
       language: { code: language },
       components: [
+        ...(header ? [header] : []),
         ...(parameters.length ? [{ type: "body", parameters }] : []),
         ...(opts.buttons || []).map((b) =>
           b.type === "quick_reply"

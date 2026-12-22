@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
 import { connectDB } from "@/lib/mongodb";
+import { activateTrackedButtons, discardTrackedButtons, prepareTrackedButtons } from "@/lib/link-tracking";
 import User from "@/models/User";
 import Template from "@/models/Template";
 import { getServerSession } from "next-auth";
@@ -624,6 +625,16 @@ async function handlePOST(req: Request) {
       });
     }
 
+    // "Track clicks" on a link button: Meta approves our short address, which forwards to the real link.
+    let trackedCodes: string[] = [];
+    if (category !== "AUTHENTICATION") {
+      try {
+        trackedCodes = await prepareTrackedButtons({ components, metaComponents, userId: String(userId), wabaId: String(WABA_ID), name: safeName, language });
+      } catch (trackErr: any) {
+        return NextResponse.json({ success: false, message: trackErr?.message || "Could not set up click tracking." }, { status: 400 });
+      }
+    }
+
     const metaPayload = {
       name: safeName,
       category,
@@ -655,6 +666,7 @@ async function handlePOST(req: Request) {
 
       if (!editResponse.ok || editData.error || editData.success === false) {
         console.error("Meta template edit error:", editData.error || editData);
+        await discardTrackedButtons(trackedCodes);
         return NextResponse.json(
           {
             success: false,
@@ -665,6 +677,7 @@ async function handlePOST(req: Request) {
         );
       }
 
+      await activateTrackedButtons({ codes: trackedCodes, wabaId: String(WABA_ID), name: safeName, language });
       await Template.updateMany(
         { userId, metaTemplateId: original.id },
         { $set: { category, components, status: "PENDING" } }
@@ -698,6 +711,7 @@ async function handlePOST(req: Request) {
         "Meta rejected the template.";
 
       console.error("Meta template creation error:", metaData.error || metaData);
+      await discardTrackedButtons(trackedCodes);
 
       return NextResponse.json(
         {
@@ -708,6 +722,8 @@ async function handlePOST(req: Request) {
         { status: 400 }
       );
     }
+
+    await activateTrackedButtons({ codes: trackedCodes, wabaId: String(WABA_ID), name: safeName, language });
 
     // ==========================================
     // 9. SAVE TEMPLATE IN DATABASE

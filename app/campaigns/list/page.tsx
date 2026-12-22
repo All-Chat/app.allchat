@@ -16,6 +16,8 @@ import {
   AlertCircle, Pause, Square, MessageSquare, TrendingUp,
   TrendingDown, Mail, MessageCircle, Copy, Hourglass, MailX, RefreshCw, ListChecks, Plus } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
+import { checkSend, LimitDialog, LimitNote, LowLimitAlert, useMessageLimits } from "@/components/MessageLimit";
+import type { LimitCheck } from "@/lib/message-limit";
 import "react-toastify/dist/ReactToastify.css";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -106,6 +108,7 @@ type Campaign = {
   failedCount: number;
   totalDeducted: number;
   scheduledAt: string;
+  scheduleNote?: string;
   createdAt: string;
   updatedAt?: string;
   startedAt?: string;
@@ -381,13 +384,27 @@ export default function CampaignList() {
 
   /* -------------------- CAMPAIGN ACTIONS -------------------- */
 
+  const messageLimits = useMessageLimits();
+  const [limitDialog, setLimitDialog] = useState<{ check: LimitCheck; go: () => Promise<void> } | null>(null);
+
+  /** Daily limit first: over = error, low = warning the user can accept, otherwise carry on. */
+  const withLimitCheck = async (id: string, go: () => Promise<void>, askFirst = "") => {
+    const check = await checkSend({ campaignId: id });
+    if (check?.status === "over" || check?.status === "low") setLimitDialog({ check, go });
+    else if (!askFirst || confirm(askFirst)) await go();
+  };
+
   const startCampaign = async (id: string) => {
     if (!canSendMessage) {
       toast.error("Insufficient balance.");
       return;
     }
-    if (!confirm("Start this campaign now?")) return;
+    setStartingId(id);
+    await withLimitCheck(id, () => runCampaign(id), "Start this campaign now?");
+    setStartingId((current) => (current === id ? null : current));
+  };
 
+  const runCampaign = async (id: string) => {
     setCampaigns((prev) => prev.map((c) => (c._id === id ? { ...c, status: "running" } : c)));
     setStartingId(id);
 
@@ -423,6 +440,13 @@ export default function CampaignList() {
   };
 
   const handleCampaignAction = async (id: string, action: "pause" | "resume" | "stop") => {
+    if (action !== "resume") return runCampaignAction(id, action);
+    setActionId(id);
+    await withLimitCheck(id, () => runCampaignAction(id, action));
+    setActionId((current) => (current === id ? null : current));
+  };
+
+  const runCampaignAction = async (id: string, action: "pause" | "resume" | "stop") => {
     const newStatus = action === "pause" ? "paused" : action === "resume" ? "running" : "completed";
     setCampaigns((prev) => prev.map((c) => (c._id === id ? { ...c, status: newStatus } : c)));
     setActionId(id);
@@ -621,6 +645,17 @@ export default function CampaignList() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-emerald-50/30 text-gray-900">
       <Sidebar />
+
+      {limitDialog && (
+        <LimitDialog
+          check={limitDialog.check}
+          onClose={() => setLimitDialog(null)}
+          onContinue={() => {
+            setLimitDialog(null);
+            limitDialog.go();
+          }}
+        />
+      )}
 
       {viewCampaign && (
         <div
@@ -836,6 +871,7 @@ export default function CampaignList() {
 
       <div className="md:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
+          <LowLimitAlert limits={messageLimits} />
 
           <PageHeader
             icon={ListChecks}
@@ -883,6 +919,8 @@ export default function CampaignList() {
               ))}
             </div>
           </PageHeader>
+
+          <LimitNote className="rounded-xl border border-slate-200 bg-white px-4 py-3" />
 
           {!canSendMessage && (
             <div className="p-3 sm:p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
@@ -992,6 +1030,11 @@ export default function CampaignList() {
                             <strong>Created:</strong> {formatFullDateTime(c.createdAt)}
                           </span>
                         </div>
+                        {displayStatus === "saved" && c.scheduleNote && (
+                          <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-800">
+                            <strong>Did not start on schedule.</strong> {c.scheduleNote}
+                          </p>
+                        )}
                         {displayStatus === "scheduled" && timers[c._id] && (
                           <div className="mt-2 inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-xs font-bold border border-indigo-100">
                             <Clock size={12} className="animate-pulse" />

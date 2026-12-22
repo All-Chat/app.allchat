@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Sidebar from '@/components/Sidebar'
+import MessageContactButton from '@/components/MessageContactButton'
 import { AlertCircle, ChevronRight, Loader2, MapPin, Package, RefreshCw, Search, Settings, ShoppingCart, X } from 'lucide-react'
 
 type Order = {
@@ -205,10 +206,10 @@ export default function OrdersPage() {
                   const step = checkoutLabel(o)
                   const count = o.items.reduce((s, i) => s + i.quantity, 0)
                   return (
+                    <div key={o._id} className="flex items-center gap-2 pr-5 hover:bg-gray-50">
                     <Link
-                      key={o._id}
                       href={`/ecommerce/orders/${o._id}`}
-                      className="flex flex-col gap-3 p-5 hover:bg-gray-50 sm:flex-row sm:items-center"
+                      className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:flex-row sm:items-center"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -242,6 +243,8 @@ export default function OrdersPage() {
                         <ChevronRight size={18} className="text-gray-300" />
                       </div>
                     </Link>
+                    <MessageContactButton phone={o.phone} />
+                    </div>
                   )
                 })}
               </div>

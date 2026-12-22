@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import MessageContactButton from "@/components/MessageContactButton";
 import PageLoader from "@/components/ui/PageLoader";
 import { AreaChart, DonutChart, ChartCard, StatCard, bucketByDay } from "@/components/ui/Charts";
 import {
@@ -357,9 +358,10 @@ export default function TransactionHistoryPage() {
 
                                 {/* Recipient phone (always show when available) */}
                                 {tx.metadata?.phone && (
-                                  <p className="text-xs text-slate-400 font-mono mt-0.5 flex items-center gap-1">
+                                  <p className="text-xs text-slate-400 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
                                     <Phone size={10} />
                                     To: {tx.metadata.phone}
+                                    <MessageContactButton phone={tx.metadata.phone} className="!px-2 !py-0.5 font-sans !text-[10px]" />
                                   </p>
                                 )}
 

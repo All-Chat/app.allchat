@@ -4,6 +4,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
 import type { KeywordIndex } from './chatbot/search';
 import { useBrand } from './BrandProvider';
 import { rebrand } from '@/lib/brand';
@@ -76,6 +77,8 @@ const formatBeautifully = (text: string) => {
 
 export default function Chatbot() {
   const brand = useBrand();
+  // Live Chat has its Send button in the bottom-right corner: sit above it there.
+  const lift = usePathname() === '/chat' ? 100 : 0;
   const BRAND = brand.name;
   const SUPPORT_EMAIL = brand.supportEmail || DEFAULT_SUPPORT_EMAIL;
   const [isOpen, setIsOpen] = useState(false);
@@ -354,7 +357,7 @@ export default function Chatbot() {
     position: 'fixed' as 'fixed',
     ...(buttonPos
       ? { left: buttonPos.x, top: buttonPos.y }
-      : { right: isMobile ? 20 : 24, bottom: isMobile ? 20 : 24 }),
+      : { right: isMobile ? 20 : 24, bottom: (isMobile ? 20 : 24) + lift }),
     width: btnSize, height: btnSize
   };
 

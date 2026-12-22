@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 import { useState, useEffect } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
@@ -280,6 +281,7 @@ export default function FormResponsesPage() {
                           <p className="text-[10px] text-slate-400">{new Date(res.createdAt).toLocaleString()}</p>
                         </div>
                       </div>
+                      <MessageContactButton phone={res.phone} />
                     </div>
                   ))}
                 </div>
@@ -312,6 +314,7 @@ export default function FormResponsesPage() {
                       <p className="font-bold text-slate-900 text-sm">{selectedResponse.phone}</p>
                       <p className="text-[10px] text-slate-400">{new Date(selectedResponse.createdAt).toLocaleString()}</p>
                     </div>
+                    <MessageContactButton phone={selectedResponse.phone} className="ml-auto" />
                   </div>
                   
                   {Object.entries(selectedResponse.data).map(([key, value]: any) => (

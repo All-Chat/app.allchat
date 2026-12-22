@@ -23,6 +23,11 @@ const CampaignReportSchema = new mongoose.Schema({
   replyTimes: { type: [Date], default: [] },
   tags: { type: [String], default: [] },
   
+  // Link clicks (no defaults: only set once the person clicks)
+  clicks: { type: Number },
+  firstClickAt: { type: Date },
+  lastClickAt: { type: Date },
+
   charged: { type: Boolean, default: false },
   chargedAmount: { type: Number, default: 0 },
   

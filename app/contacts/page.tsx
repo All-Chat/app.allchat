@@ -3,6 +3,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import MessageContactButton from "@/components/MessageContactButton";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
@@ -287,7 +288,8 @@ export default function ContactsPage() {
                         </td>
                         {fields.slice(0, 4).map((f) => <td key={f.key} className="px-3 py-2.5 text-xs text-slate-600">{c.customFields?.[f.key] || "—"}</td>)}
                         <td className="px-3 py-2.5 text-xs text-slate-500 whitespace-nowrap">{new Date(c.createdAt).toLocaleDateString("en-IN")}</td>
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <MessageContactButton phone={c.phone} iconOnly className="mr-1 align-middle" />
                           <button onClick={() => setEditing(c)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${c.name}`}><Pencil size={14} /></button>
                         </td>
                       </tr>

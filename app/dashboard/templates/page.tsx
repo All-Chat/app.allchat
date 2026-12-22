@@ -21,7 +21,7 @@ import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 type HeaderType = "none" | "text" | "image" | "video" | "document";
 type ButtonType = "QUICK_REPLY" | "URL" | "PHONE_NUMBER";
 type SampleSource = "upload" | "url";
-type TemplateButton = { id: string; type: ButtonType; text: string; url?: string; phone?: string };
+type TemplateButton = { id: string; type: ButtonType; text: string; url?: string; phone?: string; trackClicks?: boolean };
 
 const uid = () => Math.random().toString(36).substr(2, 9);
 
@@ -173,7 +173,7 @@ export default function TemplatesPage() {
           ? []
           : btns
               .filter((b) => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(b.type))
-              .map((b) => ({ id: uid(), type: b.type, text: b.text || "", url: b.url, phone: b.phone_number }))
+              .map((b) => ({ id: uid(), type: b.type, text: b.text || "", url: b.url, phone: b.phone_number, trackClicks: b.trackClicks === true }))
       );
     } catch {
       toast.error("Could not load the template.");
@@ -441,7 +441,10 @@ export default function TemplatesPage() {
             type: "BUTTONS",
             buttons: buttons.map((b) => {
               const btn: any = { type: b.type, text: b.text };
-              if (b.type === "URL") btn.url = b.url;
+              if (b.type === "URL") {
+                btn.url = b.url;
+                if (b.trackClicks) btn.trackClicks = true;
+              }
               if (b.type === "PHONE_NUMBER") btn.phone_number = b.phone;
               return btn;
             }),
@@ -959,6 +962,12 @@ export default function TemplatesPage() {
                               </span>
                             </div>
                             {btn.type === "URL" && <input className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" placeholder="https://example.com" value={btn.url || ""} onChange={(e) => updateButton(btn.id, { url: e.target.value })} disabled={isAtLimit} />}
+                            {btn.type === "URL" && (
+                              <label className="flex items-start gap-2 text-[11px] text-gray-600 cursor-pointer">
+                                <input type="checkbox" className="mt-0.5 accent-emerald-600" checked={!!btn.trackClicks} onChange={(e) => updateButton(btn.id, { trackClicks: e.target.checked })} disabled={isAtLimit} />
+                                <span><b>Track clicks</b>: see who tapped this button in the campaign report. The link opens through your dashboard address first.</span>
+                              </label>
+                            )}
                             {btn.type === "PHONE_NUMBER" && <input className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" placeholder="+1234567890" value={btn.phone || ""} onChange={(e) => updateButton(btn.id, { phone: e.target.value })} disabled={isAtLimit} />}
                           </div>
                           <button onClick={() => removeButton(btn.id)} className="text-gray-300 hover:text-red-500 transition mt-1.5 shrink-0"><Trash2 size={14} /></button>
