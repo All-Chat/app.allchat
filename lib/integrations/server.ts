@@ -25,6 +25,7 @@ import User from "@/models/User";
 import { resolveWhatsAppCredentials, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
 import { hasSufficientBalanceForCategory, deductBalance } from "@/lib/billing";
 import { setupKindFor, type EventType } from "@/lib/integrations/definitions";
+import { blockedApps, isAppBlocked } from "../integration-access";
 
 export const APP_NAMES: Record<string, string> = {
   zapier: "Zapier",
@@ -146,9 +147,10 @@ export function emitEvent(userId: any, type: EventType, data: Record<string, any
   void (async () => {
     try {
       const list = await outgoingConnections(String(userId));
+      const blocked = await blockedApps(String(userId));
       await Promise.all(
         list
-          .filter((c: any) => (c.config?.events || []).includes(type))
+          .filter((c: any) => (c.config?.events || []).includes(type) && !blocked.has(c.appId))
           .map((c: any) => deliver(c, type, data))
       );
     } catch (err: any) {
@@ -522,6 +524,10 @@ export async function handleInbound(token: string, rawBody: Record<string, any>)
   const conn: any = await IntegrationConnection.findOne({ token }).select("+token +signingSecret");
   if (!conn) return { ok: false, status: 404, message: "Unknown integration URL" };
   if (!conn.enabled) return { ok: false, status: 403, message: "This integration is turned off in AllChat" };
+  if (await isAppBlocked(String(conn.userId), conn.appId)) {
+    await recordInbound(conn, "rejected", "This app isn't available on the account's plan");
+    return { ok: false, status: 403, message: "This integration isn't available on this AllChat account's plan" };
+  }
 
   const appName = APP_NAMES[conn.appId] || conn.appId;
 

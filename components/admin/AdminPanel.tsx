@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import MetaAdminCard from "@/components/admin/MetaAdminCard";
+import IntegrationAppsEditor from "@/components/admin/IntegrationAppsEditor";
+import ConnectedAppsAdminCard from "@/components/admin/ConnectedAppsAdminCard";
 import "react-toastify/dist/ReactToastify.css";
 
 const PLAN_PRESETS = [
@@ -48,11 +50,12 @@ const LIMIT_STYLE: Record<string, { icon: any; color: string }> = {
   optNumbers: { icon: UserPlus, color: "cyan" }, forms: { icon: ClipboardList, color: "amber" },
   sheetSyncs: { icon: FileSpreadsheet, color: "emerald" }, sheetCampaigns: { icon: ListTree, color: "teal" },
   leadTypes: { icon: Kanban, color: "violet" }, appointments: { icon: CalendarCheck, color: "rose" },
-  segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" }, webWidgets: { icon: MessageCircleCode, color: "teal" }, telegramBroadcasts: { icon: Send, color: "cyan" },
+  segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" }, webWidgets: { icon: MessageCircleCode, color: "teal" }, telegramBroadcasts: { icon: Send, color: "sky" }, telegramReplies: { icon: MessageSquare, color: "sky" },
   contacts: { icon: Users, color: "emerald" }, customFields: { icon: SlidersHorizontal, color: "violet" },
   socialAccounts: { icon: Globe, color: "blue" }, socialPosts: { icon: LayoutGrid, color: "rose" },
   socialReplies: { icon: MessageSquare, color: "indigo" }, metaAdCampaigns: { icon: Megaphone, color: "violet" },
   leadWhatsApp: { icon: Send, color: "emerald" },
+  storeConnections: { icon: Boxes, color: "violet" }, storeMessages: { icon: Send, color: "amber" },
 };
 
 const LIMIT_RESOURCES_CONFIG = LIMIT_RESOURCE_DEFS.map(d => ({ ...d, icon: LIMIT_STYLE[d.key]?.icon || Gauge, color: LIMIT_STYLE[d.key]?.color || "blue" }));
@@ -67,9 +70,9 @@ const makePreset = (label: string, values: Record<string, [number, string]>) => 
 });
 
 const LIMIT_PRESETS = [
-  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], telegramBroadcasts: [2, "month"], webWidgets: [1, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"] }),
-  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], telegramBroadcasts: [10, "month"], webWidgets: [3, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"] }),
-  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], telegramBroadcasts: [50, "month"], webWidgets: [10, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"] }),
+  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], telegramBroadcasts: [2, "month"], telegramReplies: [200, "month"], webWidgets: [1, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"], storeConnections: [1, "total"], storeMessages: [100, "month"] }),
+  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], telegramBroadcasts: [10, "month"], telegramReplies: [2000, "month"], webWidgets: [3, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"], storeConnections: [1, "total"], storeMessages: [1000, "month"] }),
+  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], telegramBroadcasts: [50, "month"], telegramReplies: [20000, "month"], webWidgets: [10, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"], storeConnections: [3, "total"], storeMessages: [10000, "month"] }),
   makePreset("Enterprise", {}),
 ];
 
@@ -88,6 +91,7 @@ function getLimitColor(color: string) {
     amber: { bg: "bg-amber-50", border: "border-amber-200", iconBg: "bg-amber-100", iconText: "text-amber-600", inputBorder: "border-amber-200", inputFocus: "focus/30 focus" },
     indigo: { bg: "bg-indigo-50", border: "border-indigo-200", iconBg: "bg-indigo-100", iconText: "text-indigo-600", inputBorder: "border-indigo-200", inputFocus: "focus/30 focus" },
     teal: { bg: "bg-teal-50", border: "border-teal-200", iconBg: "bg-teal-100", iconText: "text-teal-600", inputBorder: "border-teal-200", inputFocus: "focus/30 focus" },
+    sky: { bg: "bg-sky-50", border: "border-sky-200", iconBg: "bg-sky-100", iconText: "text-sky-600", inputBorder: "border-sky-200", inputFocus: "focus/30 focus" },
   };
   return map[color] || map.orange;
 }
@@ -153,6 +157,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const [editMaxSubUsers, setEditMaxSubUsers] = useState("0");
 
   const [editHideIntegrations, setEditHideIntegrations] = useState(false);
+  const [editDisabledApps, setEditDisabledApps] = useState<string[]>([]);
   const [editHiddenLinks, setEditHiddenLinks] = useState<string[]>([]);   // Disabled: greyed out + locked
   const [editRemovedLinks, setEditRemovedLinks] = useState<string[]>([]); // Hidden: not shown at all
 
@@ -346,6 +351,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setShowPassword(false); setShowAccessToken(false);
     setEditIsTenant(user.isTenant || false); setEditMaxSubUsers(user.maxSubUsers?.toString() || "0");
     setEditHideIntegrations(user.hideIntegrations || false);
+    setEditDisabledApps(user.disabledIntegrations || []);
     setEditHiddenLinks(user.hiddenSidebarLinks || []);
     setEditRemovedLinks(user.removedSidebarLinks || []);
     setEditHiddenReports(user.hiddenReportActions || []);
@@ -421,6 +427,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
 
       if (action === "integrations") { body.hideIntegrations = extraData?.hideIntegrations !== undefined ? extraData.hideIntegrations : editHideIntegrations; }
       if (action === "disconnectGoogle") { body.disconnectGoogle = true; }
+      if (action === "integrationApps") { body.disabledIntegrations = editDisabledApps; }
       if (action === "sidebar") { body.hiddenSidebarLinks = editHiddenLinks; body.removedSidebarLinks = editRemovedLinks; }
       if (action === "reports") { body.hiddenReportActions = editHiddenReports; }
 
@@ -434,7 +441,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         toast.success(`Updated ${data.user.name}`); fetchUsers();
         if (action === "disconnectGoogle") {
           toast.success("Google account disconnected for this user.");
-        } else if (action !== "integrations" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage" && action !== "kyc" && action !== "reset2fa") {
+        } else if (action !== "integrations" && action !== "integrationApps" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage" && action !== "kyc" && action !== "reset2fa") {
           cancelEdit();
         }
       } else { toast.error(data.message || "Failed to update"); }
@@ -1133,6 +1140,21 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 <p className="text-xs text-slate-400 mt-2">User has not connected a Google Account.</p>
                               )}
                             </div>
+
+                            <div className="p-4 bg-white rounded-xl border border-slate-200">
+                              <p className="text-sm font-bold text-gray-900">Apps this customer can use</p>
+                              <p className="text-xs text-slate-400 mt-0.5 mb-4">
+                                Blocked apps show as &quot;not available&quot; on the customer&apos;s Integrations page, can&apos;t be connected, and stop working if already connected (store messages, meeting links, own AI keys, Google Contacts / Drive, form and automation hooks, REST API keys). Sub-users get the same blocks as their main account.
+                              </p>
+                              <IntegrationAppsEditor value={editDisabledApps} onChange={setEditDisabledApps} locked={isReseller ? resellerInfo?.disabledIntegrations || [] : []} />
+                              <div className="flex justify-end gap-3 pt-4 mt-4 border-t border-slate-200">
+                                <button onClick={() => saveUser(user._id, "integrationApps")} disabled={saving === user._id + "integrationApps"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">
+                                  {saving === user._id + "integrationApps" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Apps
+                                </button>
+                              </div>
+                            </div>
+
+                            <ConnectedAppsAdminCard userId={String(user._id)} />
 
                             <MetaAdminCard userId={String(user._id)} />
                           </div>

@@ -13,6 +13,7 @@ import crypto from "crypto";
 import { connectDB } from "./mongodb";
 import MeetingConnection from "../models/MeetingConnection";
 import { encryptSecret, decryptSecret } from "./totp";
+import { blockedApps } from "./integration-access";
 
 export type MeetingProvider = "zoom" | "google" | "outlook";
 export const MEETING_PROVIDERS: MeetingProvider[] = ["zoom", "google", "outlook"];
@@ -70,6 +71,7 @@ async function request(url: string, init: RequestInit & { json?: any; form?: Rec
 
 /** A short, clear error for the dashboard. */
 export function friendlyError(e: any): string {
+  if (/isn't available on your plan/.test(String(e?.message || ""))) return String(e.message);
   if (e?.name === "TimeoutError" || e?.name === "AbortError") return "The provider took too long to answer. Please try again.";
   const m = String(e?.message || "");
   if (/invalid_client|AADSTS7000215|AADSTS700016|AADSTS700038|AADSTS90002|client was not found|unauthorized_client/i.test(m))
@@ -330,10 +332,16 @@ export async function syncNewAppointment(appt: any, timezone?: string): Promise<
       timezone,
     };
 
+    // Apps the admin blocked for this account act as if they were switched off.
+    const blocked = await blockedApps(String(appt.userId));
     const byProvider = (p: MeetingProvider) => conns.find((c) => c.provider === p);
-    const zoom = byProvider("zoom");
-    const google = byProvider("google");
-    const outlook = byProvider("outlook");
+    const zoomRaw = byProvider("zoom");
+    const zoom = zoomRaw && !blocked.has("zoom") ? zoomRaw : null;
+    const googleRaw = byProvider("google");
+    const google = googleRaw
+      ? { ...googleRaw, calendarSync: googleRaw.calendarSync && !blocked.has("google-calendar"), meetingLinks: googleRaw.meetingLinks && !blocked.has("google-meet") }
+      : null;
+    const outlook = byProvider("outlook") && !blocked.has("outlook-calendar") ? byProvider("outlook") : null;
 
     let meetingUrl: string | null = null;
     let meetingProvider: string | null = null;

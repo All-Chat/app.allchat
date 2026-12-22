@@ -17,12 +17,16 @@ import Contact from "../models/Contact";
 import { decryptCreds, googleToken, hasGoogleScope, ProviderError, friendlyError, type GoogleCreds, type GoogleFeature } from "./meetings";
 import { normalizePhone } from "./drip";
 import { checkLimit, incrementUsage } from "./limits";
+import { isAppBlocked } from "./integration-access";
 
 const TIMEOUT_MS = 20_000;
 
 /** Access token for a user's Google connection, if it has the feature's permission. */
 export async function googleAccessFor(userId: any, feature: GoogleFeature) {
   await connectDB();
+  const app = feature === "drive" ? "google-drive" : feature === "contacts" ? "google-contacts" : "google-calendar";
+  if (await isAppBlocked(String(userId), app))
+    throw new ProviderError(`${feature === "drive" ? "Google Drive" : feature === "contacts" ? "Google Contacts" : "Google Calendar"} isn't available on your plan. Contact your admin to turn it on.`, 403);
   const conn: any = await MeetingConnection.findOne({ userId, provider: "google" }).lean();
   if (!conn) throw new ProviderError("Google is not connected. Connect it on the Integrations page.", 412);
   if (!hasGoogleScope(conn, feature)) {

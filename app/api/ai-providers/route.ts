@@ -8,6 +8,7 @@ import { connectDB } from "@/lib/mongodb";
 import AiProvider from "@/models/AiProvider";
 import { encryptSecret } from "@/lib/totp";
 import { PROVIDER_IDS, keyHint, type ProviderId } from "@/lib/ai-providers";
+import { isAppBlocked, blockedApps } from "@/lib/integration-access";
 
 const PUBLIC_FIELDS = "provider keyHint model systemPrompt temperature maxTokens enabled lastTestedAt updatedAt";
 
@@ -22,7 +23,8 @@ export async function GET() {
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     await connectDB();
     const providers = await AiProvider.find({ userId }).select(PUBLIC_FIELDS).lean();
-    return NextResponse.json({ success: true, providers });
+    const blocked = await blockedApps(userId);
+    return NextResponse.json({ success: true, providers, blocked: PROVIDER_IDS.filter((p) => blocked.has(p)) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -39,6 +41,7 @@ export async function PUT(req: Request) {
     if (!PROVIDER_IDS.includes(provider)) {
       return NextResponse.json({ success: false, error: "Unknown provider" }, { status: 400 });
     }
+    if (body.enabled !== false && (await isAppBlocked(userId, provider))) return NextResponse.json({ success: false, error: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
 
     await connectDB();
     const existing: any = await AiProvider.findOne({ userId, provider }).lean();

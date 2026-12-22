@@ -5,6 +5,7 @@ import { storeRoute } from "@/lib/stores/route";
 import { StoreError } from "@/lib/stores/shopify";
 import { sendStoreTemplate, COD_PREFIX, type StoreEvent } from "@/lib/stores/service";
 import { normalizePhone } from "@/lib/integrations/server";
+import { isAppBlocked } from "@/lib/integration-access";
 
 export const POST = storeRoute(
   async (actor, req: Request, ctx: { params: Promise<{ id: string }> }) => {
@@ -12,6 +13,7 @@ export const POST = storeRoute(
     const b = await req.json().catch(() => ({}));
     const conn: any = await StoreConnection.findOne({ _id: id, userId: actor.ownerId }).lean();
     if (!conn) throw new StoreError("Store not found", 404);
+    if (await isAppBlocked(actor.ownerId, conn.platform)) throw new StoreError("This app isn't available on your plan. Contact your admin to turn it on.", 403);
     const event = String(b.event) as StoreEvent;
     if (!conn.events?.[event]?.templateName) throw new StoreError("Choose a template for this message and save first.", 400);
     const to = normalizePhone(b.phone, conn.defaultCountryCode);

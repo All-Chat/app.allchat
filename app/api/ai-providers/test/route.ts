@@ -9,6 +9,7 @@ import AiProvider from "@/models/AiProvider";
 import Agent from "@/models/Agent";
 import { decryptSecret } from "@/lib/totp";
 import { PROVIDER_IDS, providerReply, providerErrorMessage, type ProviderId } from "@/lib/ai-providers";
+import { isAppBlocked } from "@/lib/integration-access";
 
 export async function POST(req: Request) {
   try {
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
     if (!PROVIDER_IDS.includes(provider)) {
       return NextResponse.json({ success: false, error: "Unknown provider" }, { status: 400 });
     }
+    if (await isAppBlocked(userId, provider)) return NextResponse.json({ success: false, error: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
 
     await connectDB();
     let apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";

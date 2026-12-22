@@ -7,6 +7,7 @@ import { connectDB } from '@/lib/mongodb';
 import AiProvider from '@/models/AiProvider';
 import { decryptSecret } from '@/lib/totp';
 import type { AgentProfile } from '@/lib/ai-agent';
+import { isAppBlocked } from './integration-access';
 
 export type ProviderId = 'openai' | 'claude' | 'gemini';
 export const PROVIDER_IDS: ProviderId[] = ['openai', 'claude', 'gemini'];
@@ -187,6 +188,8 @@ export async function getEnabledProvider(userId: any): Promise<ProviderConfig | 
   await connectDB();
   const doc: any = await AiProvider.findOne({ userId, enabled: true }).lean();
   if (!doc) return null;
+  // Blocked by the admin: the built-in AI replies instead.
+  if (await isAppBlocked(String(userId), doc.provider)) return null;
   try {
     return {
       provider: doc.provider,

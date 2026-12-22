@@ -159,6 +159,7 @@ const META_PAGES: Record<string, string> = {
   "/lead-ads": "Lead Ads",
   "/lead-ads/forms": "Lead Ads",
   "/lead-ads/settings": "Lead Ads",
+  "/stores": "E-commerce",
 };
 
 export function pageAllowed(actor: Pick<MetaActor, "blocked">, href: string) {
