@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { pipeline } from '@huggingface/transformers';
+import { getEnabledProvider, providerReply } from '@/lib/ai-providers';
 
 /**
  * AI Agent reply engine (runs locally, no paid API).
@@ -16,6 +17,7 @@ export type AgentTone = 'professional' | 'friendly' | 'formal';
 
 export interface AgentProfile {
   _id?: any;
+  userId?: any;
   name?: string;
   details?: string;
   language?: 'english' | 'hindi' | string;
@@ -611,6 +613,18 @@ export async function answerAgentMessage(userMessage: string, agent: AgentProfil
 
 /** Reply text for a customer message, or null when the fallback message should be sent. */
 export async function getAgentResponse(userMessage: string, agent: AgentProfile): Promise<string | null> {
+  // The user's own AI provider (OpenAI / Claude / Gemini), when one is connected and turned on.
+  // If it fails (bad key, no credit, timeout), the built-in engine answers instead.
+  try {
+    const provider = await getEnabledProvider(agent.userId);
+    if (provider) {
+      const reply = await providerReply(provider, agent, userMessage);
+      console.log(`[AI Agent] source=${provider.provider}${reply ? '' : ' (no answer, fallback)'}`);
+      return reply;
+    }
+  } catch (error) {
+    console.error(`[AI Agent] Own AI provider failed, using built-in engine:`, error);
+  }
   try {
     const { reply, source, score } = await answerAgentMessage(userMessage, agent);
     console.log(`[AI Agent] source=${source}${score !== undefined ? ` score=${score.toFixed(2)}` : ''}`);
@@ -619,4 +633,19 @@ export async function getAgentResponse(userMessage: string, agent: AgentProfile)
     console.error('AI Agent processing error:', error);
     return null;
   }
+}
+
+/** Preview helper: the user's own provider if enabled, else the built-in engine. */
+export async function previewAgentReply(userId: any, userMessage: string, agent: AgentProfile): Promise<{ reply: string | null; source: string }> {
+  try {
+    const provider = await getEnabledProvider(userId);
+    if (provider) {
+      const reply = await providerReply(provider, agent, userMessage);
+      return { reply, source: `ai:${provider.provider}` };
+    }
+  } catch (error) {
+    console.error('[AI Agent] Own AI provider failed in test, using built-in engine:', error);
+  }
+  const answer = await answerAgentMessage(userMessage, agent);
+  return { reply: answer.reply, source: answer.source };
 }

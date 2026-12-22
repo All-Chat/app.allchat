@@ -16,6 +16,7 @@ import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import AiProvidersSection from "@/components/agents/AiProvidersSection";
 
 /* =========================================================
    CONSTANTS
@@ -778,6 +779,9 @@ export default function AgentsPage() {
               </div>
             </aside>
           </div>
+
+          {/* ======================= OWN AI PROVIDERS ======================= */}
+          <AiProvidersSection />
 
           {/* ======================= AGENT LIST ======================= */}
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm">
