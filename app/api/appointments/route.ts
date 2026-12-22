@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Appointment from "@/models/Appointment";
 import { getAppointmentAuth } from "@/lib/appointments-auth";
 import { limitGuard, incrementUsage } from "@/lib/limits";
+import { removeAppointmentEvents } from "@/lib/meetings";
 import {
   createAppointment,
   getAppointmentSettings,
@@ -125,6 +126,7 @@ export async function PATCH(req: NextRequest) {
   if (body.status) {
     if (!["booked", "completed", "cancelled", "no_show"].includes(body.status))
       return NextResponse.json({ success: false, message: "Invalid status" }, { status: 400 });
+    if (body.status === "cancelled" && appt.status !== "cancelled") removeAppointmentEvents(appt.toObject()).catch(() => {});
     appt.status = body.status;
   }
   if (typeof body.notes === "string") appt.notes = body.notes;
@@ -159,6 +161,8 @@ export async function DELETE(req: NextRequest) {
   const auth = await getAppointmentAuth();
   if (!auth) return unauthorized();
   const id = req.nextUrl.searchParams.get("id");
+  const existing = await Appointment.findOne({ _id: id, ...auth.filter }).lean();
+  if (existing) removeAppointmentEvents(existing).catch(() => {});
   const res = await Appointment.deleteOne({ _id: id, ...auth.filter });
   return NextResponse.json({ success: res.deletedCount > 0 });
 }

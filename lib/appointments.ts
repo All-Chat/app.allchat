@@ -14,6 +14,7 @@ import Appointment from "../models/Appointment";
 import CustomerBirthday from "../models/CustomerBirthday";
 import Session from "../models/Session";
 import Message from "../models/Message";
+import { syncNewAppointment, meetingLine } from "./meetings";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -293,6 +294,8 @@ export async function createAppointment(opts: {
     remindersSent: [],
     reminderSentAt: null,
   });
+  // Meeting link + Google / Outlook calendar events (best effort, never blocks the booking).
+  await syncNewAppointment(appt, tz);
   return { ok: true as const, appointment: appt };
 }
 
@@ -594,7 +597,8 @@ async function finishBooking(ctx: BookingCtx, settings: any, state: any) {
       date: formatDateLabel(state.date, true),
       time: formatTimeLabel(state.time),
       service: settings.serviceName || "appointment",
-    }),
+      meeting_link: result.appointment.meetingUrl || "",
+    }) + (String(settings.confirmationMessage || "").includes("{meeting_link}") ? "" : meetingLine(result.appointment.meetingUrl)),
     quick: manageButtons(result.appointment._id),
   });
   await runOutcome(ctx, state, "booked");

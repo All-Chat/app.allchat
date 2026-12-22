@@ -282,13 +282,13 @@ export const INTEGRATIONS: Integration[] = [
   /* ---------------- Calendar & meetings ---------------- */
   {
     id: "google-calendar", name: "Google Calendar", mark: "31", color: "#4285F4", category: "calendar",
-    description: "Two-way sync of appointments and follow-up reminders.",
-    powers: ["Appointments", "Calendar", "Reminders"], kind: "soon", popular: true,
+    description: "Add every booked appointment to your Google Calendar automatically.",
+    powers: ["Appointments", "Calendar"], kind: "native", popular: true,
   },
   {
     id: "outlook-calendar", name: "Outlook Calendar", mark: "OL", color: "#0078D4", category: "calendar",
-    description: "Sync bookings with Microsoft 365 calendars.",
-    powers: ["Appointments", "Calendar"], kind: "soon",
+    description: "Sync bookings with Microsoft 365 calendars, with optional Teams links.",
+    powers: ["Appointments", "Calendar"], kind: "native",
   },
   {
     id: "calendly", name: "Calendly", mark: "C", color: "#006BFF", category: "calendar",
@@ -298,12 +298,12 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "zoom", name: "Zoom", mark: "Zm", color: "#2D8CFF", category: "calendar",
     description: "Create meeting links for appointments and share them on WhatsApp.",
-    powers: ["Appointments"], kind: "soon",
+    powers: ["Appointments"], kind: "native",
   },
   {
     id: "google-meet", name: "Google Meet", mark: "GM", color: "#00897B", category: "calendar",
-    description: "Attach Meet links to bookings automatically.",
-    powers: ["Appointments"], kind: "soon",
+    description: "Attach Google Meet links to bookings and send them on WhatsApp.",
+    powers: ["Appointments"], kind: "native",
   },
 
   /* ---------------- Forms & surveys ---------------- */

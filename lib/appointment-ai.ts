@@ -36,6 +36,7 @@ import {
   zonedToUtc,
 } from "./appointments";
 import { parseMessage, parseName, toMin, type When } from "./appointment-nlu";
+import { meetingLine, removeAppointmentEvents } from "./meetings";
 
 const TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -329,7 +330,11 @@ async function book(ctx: BookingCtx, settings: any, state: any) {
   if (!result.ok) return showTimesForDay(ctx, settings, state, date, "Sorry, that slot was just taken. 😕");
 
   await saveState(ctx.customerPhone, null);
-  await say(ctx, { text: fillPlaceholders(settings.confirmationMessage, vars), quick: manageButtons(result.appointment._id) });
+  const meetVars = { ...vars, meeting_link: result.appointment.meetingUrl || "" };
+  const confirmText =
+    fillPlaceholders(settings.confirmationMessage, meetVars) +
+    (String(settings.confirmationMessage || "").includes("{meeting_link}") ? "" : meetingLine(result.appointment.meetingUrl));
+  await say(ctx, { text: confirmText, quick: manageButtons(result.appointment._id) });
   await runOutcome(ctx, state, "booked");
 }
 
@@ -508,7 +513,12 @@ export async function handleAiReply(ctx: BookingCtx, state: any, msg: any) {
   if (state.stage === "manage" || state.stage === "cancel_confirm") {
     if (state.stage === "cancel_confirm") {
       if (id === "appt_cancel_yes" || p.intent === "yes") {
-        await Appointment.updateOne({ _id: state.existingId, phone: ctx.customerPhone }, { $set: { status: "cancelled" } });
+        const cancelled = await Appointment.findOneAndUpdate(
+          { _id: state.existingId, phone: ctx.customerPhone },
+          { $set: { status: "cancelled" } },
+          { returnDocument: "after" }
+        ).lean();
+        removeAppointmentEvents(cancelled).catch(() => {});
         await saveState(ctx.customerPhone, null);
         await say(ctx, { text: `Your ${service} has been cancelled. ❌ Message us anytime to book again.` });
         await runOutcome(ctx, state, "cancelled");
