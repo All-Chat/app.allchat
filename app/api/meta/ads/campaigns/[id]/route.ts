@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { metaRoute, MetaError, graph, requirePage, requireCan } from "@/lib/meta-social";
-import { campaignAds, DATE_PRESETS, toMinor } from "@/lib/meta-ads";
+import { campaignAds, campaignRegions, DATE_PRESETS, toMinor } from "@/lib/meta-ads";
 import { logActivity } from "@/lib/activity";
 import { adContext } from "../../_shared";
 
@@ -24,7 +24,8 @@ export const GET = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   const { token, account } = await adContext(actor.ownerId, u.searchParams.get("act"));
   await owned(token, id, account.id);
   const preset = DATE_PRESETS.includes(u.searchParams.get("preset") || "") ? u.searchParams.get("preset")! : "last_30d";
-  return Response.json({ ads: await campaignAds(id, token, preset) });
+  const [ads, regions] = await Promise.all([campaignAds(id, token, preset), campaignRegions(id, token, preset).catch(() => [])]);
+  return Response.json({ ads, regions });
 });
 
 /** { status: "ACTIVE"|"PAUSED" } and/or { name } and/or { budget } (same type as it was set with). Also works for an ad id with ?level=ad. */

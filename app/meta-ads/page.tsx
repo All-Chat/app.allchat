@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Target, Rocket, Search, RefreshCw, ChevronRight, Pencil, Trash2, Check, X, Wallet, Eye, Radio, MousePointerClick, Percent, Coins, Trophy,
-  AlertTriangle, ExternalLink, ImageOff, Megaphone,
+  AlertTriangle, ExternalLink, ImageOff, Megaphone, MapPin,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, Toggle, Spinner, EmptyState, fmtNum, fmtMoney, fmtPct } from "@/components/meta/MetaUI";
 import { useAdAccount, AdAccountPicker, PresetPicker, OBJECTIVE_LABEL, effective } from "@/components/meta/AdsBar";
@@ -25,6 +25,7 @@ export default function AdCampaignsPage() {
   const [filter, setFilter] = useState<"all" | "ACTIVE" | "PAUSED" | "issues">("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [ads, setAds] = useState<Record<string, any[] | "loading">>({});
+  const [regions, setRegions] = useState<Record<string, any[]>>({});
   const [goLive, setGoLive] = useState<any | null>(null);
   const [editing, setEditing] = useState<{ id: string; field: "budget" | "name"; value: string } | null>(null);
   const [delId, setDelId] = useState<string | null>(null);
@@ -92,6 +93,7 @@ export default function AdCampaignsPage() {
     try {
       const r = await api(`/api/meta/ads/campaigns/${id}?act=${act}&preset=${preset}`);
       setAds((a) => ({ ...a, [id]: r.ads }));
+      setRegions((x) => ({ ...x, [id]: r.regions || [] }));
     } catch (e: any) {
       show(e.message, "error");
       setAds((a) => ({ ...a, [id]: [] }));
@@ -353,6 +355,24 @@ export default function AdCampaignsPage() {
                                         </div>
                                       </div>
                                     ))}
+                                  </div>
+                                )}
+                                {ads[c.id] !== "loading" && (
+                                  <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-slate-100">
+                                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                                      <MapPin className="h-3.5 w-3.5 text-emerald-600" /> Where it was shown
+                                    </p>
+                                    {(regions[c.id] || []).length === 0 ? (
+                                      <p className="text-[11px] text-slate-500">No deliveries in this period yet. Once the ads run, the states/regions they were shown in appear here.</p>
+                                    ) : (
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {(regions[c.id] || []).slice(0, 12).map((r: any) => (
+                                          <span key={r.region} className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800" title={`${fmtNum(r.reach)} reached · ${fmtMoney(r.spend, cur)}`}>
+                                            {r.region} · {fmtNum(r.impressions)} views · {fmtMoney(r.spend, cur)}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                                 <a
