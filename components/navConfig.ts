@@ -64,6 +64,10 @@ import {
   ClipboardList,
   RefreshCcw,
   CreditCard,
+  MessageCircleCode,
+  Send,
+  RadioTower,
+  Settings2,
 } from "lucide-react";
 import { MetaIcon } from "@/components/meta/BrandIcons";
 
@@ -96,6 +100,16 @@ export const categories: NavCategory[] = [
       { name: "View Templates", icon: ScanEye, href: "/dashboard/view-templates" },
       { name: "Send Test Message", icon: FlaskConical, href: "/send-message" },
       { name: "Test Message Report", icon: MessageSquareText, href: "/test-messages" },
+      { name: "Website Chat Widget", icon: MessageCircleCode, href: "/web-widget" },
+    ],
+  },
+  {
+    title: "Telegram",
+    icon: Send,
+    items: [
+      { name: "Telegram Inbox", icon: Inbox, href: "/telegram" },
+      { name: "Telegram Broadcasts", icon: RadioTower, href: "/telegram/broadcasts" },
+      { name: "Bot Settings", icon: Settings2, href: "/telegram/settings" },
     ],
   },
   {

@@ -106,29 +106,59 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   return Response.json({ success: true, post });
 });
 
-/** Remove from AllChat. ?remote=1 also deletes the published post from Facebook/Instagram where Meta allows it. */
+/**
+ * Delete a post. ?from= says where:
+ *  - "allchat"   (default) remove it from AllChat only; it stays live on Facebook/Instagram
+ *  - "facebook"  delete it from the Facebook Page(s)
+ *  - "instagram" delete it from the Instagram account(s)
+ *  - "both"      delete it from Facebook and Instagram
+ * After a platform delete the post stays in AllChat while it is still live somewhere else;
+ * once nothing is live any more, it is removed from AllChat too. (?remote=1 = "both", for old clients.)
+ */
 export const DELETE = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   requirePage(actor, "/social/calendar", "/social/publish");
   await requireCan(actor, "publish");
   const post = await load(actor.ownerId, (await params).id);
-  const remote = new URL(req.url).searchParams.get("remote") === "1";
+  const q = new URL(req.url).searchParams;
+  const raw = q.get("from") || (q.get("remote") === "1" ? "both" : "allchat");
+  const from = ["allchat", "facebook", "instagram", "both"].includes(raw) ? raw : "allchat";
+
+  if (from === "allchat") {
+    await post.deleteOne();
+    return Response.json({ success: true, removed: true, deleted: [], notes: [] });
+  }
+
+  const platforms = from === "both" ? ["facebook", "instagram"] : [from];
   const notes: string[] = [];
-  if (remote) {
-    for (const t of post.targets) {
-      if (!t.remoteId) continue;
-      if (t.platform === "instagram") {
-        notes.push(`${t.name}: Instagram doesn't allow deleting posts through the API — delete it in the Instagram app.`);
-        continue;
-      }
-      const acc = await MetaSocialAccount.findOne({ userId: actor.ownerId, accountId: t.accountId });
-      if (!acc) continue;
-      try {
-        await graph(`/${t.remoteId}`, { token: accountToken(acc), method: "DELETE" });
-      } catch (e: any) {
-        notes.push(`${t.name}: ${e.message}`);
-      }
+  const deleted: string[] = [];
+  for (const t of post.targets) {
+    if (!t.remoteId || !platforms.includes(t.platform)) continue;
+    const acc = await MetaSocialAccount.findOne({ userId: actor.ownerId, accountId: t.accountId });
+    if (!acc) {
+      notes.push(`${t.name}: this account is no longer connected, so delete it in the ${t.platform === "instagram" ? "Instagram" : "Facebook"} app.`);
+      continue;
+    }
+    try {
+      await graph(`/${t.remoteId}`, { token: accountToken(acc), method: "DELETE" });
+      t.status = "deleted";
+      t.remoteId = null;
+      t.permalink = null;
+      t.error = null;
+      t.deletedAt = new Date();
+      deleted.push(t.name);
+    } catch (e: any) {
+      const where = t.platform === "instagram" ? "Instagram" : "Facebook";
+      notes.push(`${t.name}: ${where} didn't allow the delete (${e.message}). You can delete it in the ${where} app.`);
     }
   }
-  await post.deleteOne();
-  return Response.json({ success: true, notes });
+
+  const stillLive = post.targets.some((t) => !!t.remoteId);
+  const hadFailures = notes.length > 0;
+  if (!stillLive && !hadFailures) {
+    await post.deleteOne();
+    return Response.json({ success: true, removed: true, deleted, notes });
+  }
+  post.markModified("targets");
+  await post.save();
+  return Response.json({ success: true, removed: false, deleted, notes, post });
 });

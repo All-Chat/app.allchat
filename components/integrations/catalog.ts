@@ -10,7 +10,7 @@
 
 export type IntegrationKind = "native" | "soon";
 
-export type StatusKey = "whatsapp" | "googleSheets" | "razorpay" | "metaCatalog" | "facebook" | "instagram" | "metaAds" | "metaLeads";
+export type StatusKey = "whatsapp" | "googleSheets" | "razorpay" | "metaCatalog" | "facebook" | "instagram" | "metaAds" | "metaLeads" | "webWidget" | "telegram";
 
 export interface Integration {
   id: string;
@@ -75,8 +75,8 @@ export const INTEGRATIONS: Integration[] = [
   },
   {
     id: "telegram", name: "Telegram", mark: "TG", color: "#229ED9", category: "channels",
-    description: "Connect a Telegram bot to answer and broadcast from AllChat.",
-    powers: ["Live Chat", "Broadcasts"], kind: "soon",
+    description: "Connect your Telegram bot to answer customers in a Telegram inbox and send broadcasts from AllChat.",
+    powers: ["Telegram Inbox", "Broadcasts"], kind: "native", href: "/telegram/settings", statusKey: "telegram",
   },
   {
     id: "sms", name: "SMS (MSG91 / Twilio)", mark: "SMS", color: "#F22F46", category: "channels",
@@ -91,7 +91,7 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "web-widget", name: "Website Chat Widget", mark: "</>", color: "#0F766E", category: "channels",
     description: "A WhatsApp chat button and QR for your website that opens a chat with you.",
-    powers: ["Leads", "Live Chat"], kind: "soon",
+    powers: ["Leads", "Live Chat", "QR Code"], kind: "native", href: "/web-widget", statusKey: "webWidget",
   },
   {
     id: "rcs", name: "RCS Business Messaging", mark: "RCS", color: "#4285F4", category: "channels",

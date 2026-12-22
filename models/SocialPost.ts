@@ -6,11 +6,13 @@ export interface ISocialPostTarget {
   accountId: string;
   platform: "facebook" | "instagram";
   name: string;
-  status: "pending" | "published" | "failed";
+  /** "deleted" = was published, then deleted from Facebook/Instagram from AllChat. */
+  status: "pending" | "published" | "failed" | "deleted";
   remoteId?: string | null;
   permalink?: string | null;
   error?: string | null;
   publishedAt?: Date | null;
+  deletedAt?: Date | null;
 }
 
 /** A post made in the AllChat publisher: drafted, scheduled or published to one or more accounts. */
@@ -40,11 +42,12 @@ const TargetSchema = new Schema<ISocialPostTarget>(
     accountId: { type: String, required: true },
     platform: { type: String, enum: ["facebook", "instagram"], required: true },
     name: { type: String, default: "" },
-    status: { type: String, enum: ["pending", "published", "failed"], default: "pending" },
+    status: { type: String, enum: ["pending", "published", "failed", "deleted"], default: "pending" },
     remoteId: { type: String, default: null },
     permalink: { type: String, default: null },
     error: { type: String, default: null },
     publishedAt: { type: Date, default: null },
+    deletedAt: { type: Date, default: null },
   },
   { _id: false }
 );
