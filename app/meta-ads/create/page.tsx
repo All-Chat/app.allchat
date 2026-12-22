@@ -2,24 +2,32 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { mediaSrc } from "@/components/meta/mediaSrc";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Rocket, MousePointerClick, Megaphone, Heart, UserPlus, Wallet, Users, LayoutTemplate, Image as ImageIcon, ClipboardCheck, Check, ChevronLeft,
   ChevronRight, Search, X, MapPin, Sparkles, Info, AlertTriangle, ImagePlus, Globe, MoreHorizontal, ThumbsUp, MessageCircle, Share2, PauseCircle,
-  PartyPopper, ShieldAlert, Hash, Languages, Ban, Eye, RotateCcw, Link2, Crosshair, ShieldCheck,
+  PartyPopper, ShieldAlert, Hash, Languages, Ban, Eye, RotateCcw, Link2, Crosshair, ShieldCheck, Film, GalleryHorizontal, Repeat2,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, Spinner, fmtMoney, fmtNum, AccountAvatar, accountLabel } from "@/components/meta/MetaUI";
 import { useAdAccount, AdAccountPicker } from "@/components/meta/AdsBar";
-import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
+import MediaCheck from "@/components/meta/MediaCheck";
+import { FacebookIcon, InstagramIcon, MessengerIcon } from "@/components/meta/BrandIcons";
 
 const OBJECTIVES = [
   { id: "OUTCOME_TRAFFIC", label: "Traffic", icon: MousePointerClick, text: "Send people to your website or WhatsApp link.", tone: "from-sky-500 to-blue-600" },
   { id: "OUTCOME_LEADS", label: "Leads", icon: UserPlus, text: "Collect names & phone numbers with an instant form. Leads land in your CRM.", tone: "from-emerald-500 to-teal-600" },
   { id: "OUTCOME_ENGAGEMENT", label: "Engagement", icon: Heart, text: "Get more likes, comments and shares.", tone: "from-pink-500 to-rose-600" },
   { id: "OUTCOME_AWARENESS", label: "Awareness", icon: Megaphone, text: "Show your ad to as many people as possible.", tone: "from-violet-500 to-purple-600" },
+  { id: "MESSAGES", label: "Messages", icon: MessageCircle, text: "Start chats on WhatsApp, Messenger or Instagram. New chats land in AllChat.", tone: "from-[#25D366] to-emerald-600" },
 ] as const;
+
+type Format = "image" | "video" | "carousel" | "existing";
+type Destination = "website" | "whatsapp" | "messenger" | "instagram";
+type Card = { imageUrl: string; headline: string; description: string; link: string };
+const newCard = (): Card => ({ imageUrl: "", headline: "", description: "", link: "" });
 
 const STEPS = [
   { label: "Goal", icon: Rocket },
@@ -147,6 +155,19 @@ export default function CreateAdPage() {
   const [link, setLink] = useState("");
   const [cta, setCta] = useState("LEARN_MORE");
   const [leadFormId, setLeadFormId] = useState("");
+  const [format, setFormat] = useState<Format>("image");
+  const [destination, setDestination] = useState<Destination>("website");
+  const [videoUrl, setVideoUrl] = useState("");
+  const [thumbUrl, setThumbUrl] = useState("");
+  const [cards, setCards] = useState<Card[]>([newCard(), newCard()]);
+  const [existingPostId, setExistingPostId] = useState("");
+  const [existingPlatform, setExistingPlatform] = useState<"facebook" | "instagram">("facebook");
+  const [bidStrategy, setBidStrategy] = useState<"LOWEST_COST_WITHOUT_CAP" | "COST_CAP">("LOWEST_COST_WITHOUT_CAP");
+  const [bidAmount, setBidAmount] = useState<number>(0);
+  const [previews, setPreviews] = useState<{ format: string; label: string; src: string | null; error?: string | null }[] | null>(null);
+  const [previewTab, setPreviewTab] = useState(0);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState("");
 
   const [forms, setForms] = useState<any[] | null>(null);
   const [estimate, setEstimate] = useState<{
@@ -159,7 +180,8 @@ export default function CreateAdPage() {
     droppedCountries?: string[];
   } | null>(null);
   const [estimating, setEstimating] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const uploading = uploadingKey === "main";
   const [creating, setCreating] = useState(false);
   const [done, setDone] = useState<any | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -198,14 +220,20 @@ export default function CreateAdPage() {
     endTime: endTime ? new Date(endTime).toISOString() : undefined,
     audience: { countries, locations, ageMin, ageMax, genders: gender ? [gender] : [], interests, locales, advantageAudience: advantage },
     placements: { automatic: autoPlacements, facebook: fbPos, instagram: igForPage ? igPos : [] },
-    creative: { pageId, instagramId: igId || undefined, imageUrl, primaryText, headline, description, link, cta, leadFormId: leadFormId || undefined, urlTags },
+    creative: {
+      pageId, instagramId: igId || undefined, imageUrl, primaryText, headline, description, link, cta, leadFormId: leadFormId || undefined, urlTags,
+      format, destination, videoUrl, thumbUrl: thumbUrl || undefined, cards: format === "carousel" ? cards : undefined,
+      existingPostId: format === "existing" ? existingPostId : undefined, existingPlatform,
+    },
+    bid: bidStrategy === "COST_CAP" && bidAmount > 0 ? { strategy: bidStrategy, amount: bidAmount } : { strategy: "LOWEST_COST_WITHOUT_CAP" as const },
   });
 
   // ---- Auto-save the unfinished campaign in this browser ----
   const DRAFT_KEY = "allchat:meta-ad-draft";
   const snapshot = () => ({
     step, objective, name, special, budgetType, budget, startTime, endTime, countries, locations, ageMin, ageMax, gender, interests, locales, advantage,
-    autoPlacements, fbPos, igPos, pageId, imageUrl, primaryText, headline, description, link, cta, leadFormId, urlTags, savedAt: Date.now(),
+    autoPlacements, fbPos, igPos, pageId, imageUrl, primaryText, headline, description, link, cta, leadFormId, urlTags,
+    format, destination, videoUrl, thumbUrl, cards, existingPostId, existingPlatform, bidStrategy, bidAmount, savedAt: Date.now(),
   });
   const restore = (d: any) => {
     setObjective(d.objective); setName(d.name); setSpecial(d.special || []); setBudgetType(d.budgetType); setBudget(d.budget);
@@ -215,6 +243,9 @@ export default function CreateAdPage() {
     setFbPos(d.fbPos || []); setIgPos(d.igPos || []); if (d.pageId) setPageId(d.pageId); setImageUrl(d.imageUrl || ""); setPrimaryText(d.primaryText || "");
     setHeadline(d.headline || ""); setDescription(d.description || ""); setLink(d.link || ""); setCta(d.cta || "LEARN_MORE");
     setLeadFormId(d.leadFormId || ""); setUrlTags(d.urlTags || ""); setStep(Math.min(5, d.step || 0));
+    setFormat(d.format || "image"); setDestination(d.destination || "website"); setVideoUrl(d.videoUrl || ""); setThumbUrl(d.thumbUrl || "");
+    setCards(d.cards?.length ? d.cards : [newCard(), newCard()]); setExistingPostId(d.existingPostId || ""); setExistingPlatform(d.existingPlatform || "facebook");
+    setBidStrategy(d.bidStrategy || "LOWEST_COST_WITHOUT_CAP"); setBidAmount(d.bidAmount || 0);
   };
   useEffect(() => {
     try {
@@ -231,7 +262,30 @@ export default function CreateAdPage() {
     const t = setTimeout(() => localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot())), 800);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, objective, name, special, budgetType, budget, startTime, endTime, countries, locations, ageMin, ageMax, gender, interests, locales, advantage, autoPlacements, fbPos, igPos, pageId, imageUrl, primaryText, headline, description, link, cta, leadFormId, urlTags, savedDraft, done]);
+  }, [step, objective, name, special, budgetType, budget, startTime, endTime, countries, locations, ageMin, ageMax, gender, interests, locales, advantage, autoPlacements, fbPos, igPos, pageId, imageUrl, primaryText, headline, description, link, cta, leadFormId, urlTags, format, destination, videoUrl, thumbUrl, cards, existingPostId, existingPlatform, bidStrategy, bidAmount, savedDraft, done]);
+
+  // "Boost post" from the Content Calendar: /meta-ads/create?boost=<post id>&platform=facebook|instagram&page=<page id>
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const boost = q.get("boost");
+    if (!boost) return;
+    setObjective("OUTCOME_ENGAGEMENT");
+    setFormat("existing");
+    setExistingPostId(boost);
+    setExistingPlatform(q.get("platform") === "instagram" ? "instagram" : "facebook");
+    if (q.get("page")) setPageId(q.get("page")!);
+    setName(`Boost · ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`);
+    setSavedDraft(null);
+  }, []);
+
+  // Messages goal always uses a chat; Leads never boosts an old post
+  useEffect(() => {
+    if (objective === "MESSAGES" && destination === "website") setDestination("whatsapp");
+    if (objective !== "MESSAGES" && objective !== "OUTCOME_TRAFFIC" && destination !== "website") setDestination("website");
+    if (objective === "OUTCOME_TRAFFIC" && (destination === "messenger" || destination === "instagram")) setDestination("website");
+    if (objective === "OUTCOME_LEADS" && format === "existing") setFormat("image");
+  }, [objective, destination, format]);
+  useEffect(() => setPreviews(null), [format, destination, imageUrl, cards, existingPostId, primaryText, headline, description, cta, pageId]);
 
   // Map positions for the chosen places (asked from Meta once per place)
   useEffect(() => {
@@ -307,18 +361,49 @@ export default function CreateAdPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [act, step, countries, locations, ageMin, ageMax, gender, interests, locales, advantage, objective, budget, budgetType, endTime]);
 
-  const uploadImage = async (f: File) => {
-    setUploading(true);
+  /** Upload any ad file; `want` checks it is a photo or a video. */
+  const uploadFile = async (f: File, want: "image" | "video", onUrl: (url: string) => void, key = "main") => {
+    setUploadingKey(key);
     try {
       const fd = new FormData();
       fd.append("file", f);
       const r = await api("/api/meta/media", { method: "POST", body: fd });
-      if (r.kind !== "image") throw new Error("Please choose a photo (JPG or PNG).");
-      setImageUrl(r.url);
+      if (r.kind !== want) throw new Error(want === "image" ? "Please choose a photo (JPG or PNG)." : "Please choose a video (MP4 or MOV).");
+      onUrl(r.url);
     } catch (e: any) {
       show(e.message, "error");
     } finally {
-      setUploading(false);
+      setUploadingKey(null);
+    }
+  };
+  const uploadImage = (f: File) => uploadFile(f, "image", setImageUrl, "main");
+
+  // Recent posts to boost
+  const [posts, setPosts] = useState<any[] | null>(null);
+  const postAccount = existingPlatform === "instagram" ? igForPage?.id : pageId;
+  useEffect(() => {
+    if (format !== "existing" || !postAccount) return;
+    setPosts(null);
+    api(`/api/meta/feed?accountId=${postAccount}`)
+      .then((r) => setPosts(r.posts || []))
+      .catch((e) => {
+        setPosts([]);
+        show(e.message, "error");
+      });
+  }, [format, postAccount, show]);
+
+  const loadPreviews = async () => {
+    setPreviewing(true);
+    setPreviewError("");
+    try {
+      const r = await api("/api/meta/ads/preview", { method: "POST", json: draft() });
+      setPreviews(r.previews || []);
+      if (r.error) setPreviewError(r.error);
+      setPreviewTab(0);
+    } catch (e: any) {
+      setPreviewError(e.message);
+    } finally {
+      setPreviewing(false);
     }
   };
 
@@ -337,12 +422,24 @@ export default function CreateAdPage() {
     if (s === 3 && !autoPlacements && !fbPos.length && !igPos.length) e.push("Pick at least one placement.");
     if (s === 4) {
       if (!pageId) e.push("Choose the Facebook Page the ad runs from.");
-      if (!imageUrl) e.push("Add an image.");
-      if (!primaryText.trim()) e.push("Write the primary text.");
-      if (!headline.trim()) e.push("Write a headline.");
-      if (objective === "OUTCOME_LEADS" && !leadFormId) e.push("Choose an instant form.");
-      if (objective !== "OUTCOME_LEADS" && !/^https?:\/\//.test(link)) e.push("Add the website link (https://…).");
+      if (format === "existing") {
+        if (!existingPostId) e.push("Choose the post to boost.");
+      } else {
+        if (format === "image" && !imageUrl) e.push("Add an image.");
+        if (format === "video" && !videoUrl) e.push("Add a video.");
+        if (format === "carousel") {
+          const filled = cards.filter((c) => c.imageUrl);
+          if (filled.length < 2) e.push("Add images to at least 2 carousel cards.");
+          if (filled.some((c) => !c.headline.trim())) e.push("Give every carousel card a headline.");
+        }
+        if (!primaryText.trim()) e.push("Write the primary text.");
+        if (format !== "carousel" && !headline.trim()) e.push("Write a headline.");
+        if (objective === "OUTCOME_LEADS" && !leadFormId) e.push("Choose an instant form.");
+        if (objective !== "OUTCOME_LEADS" && destination === "website" && !/^https?:\/\//.test(link)) e.push("Add the website link (https://…).");
+      }
+      if (destination === "instagram" && !igForPage) e.push("Instagram Direct needs an Instagram account linked to this Page.");
     }
+    if (s === 1 && bidStrategy === "COST_CAP" && !(bidAmount > 0)) e.push("Enter your cost per result goal.");
     return e;
   };
   const errs = stepErrors(step);
@@ -583,6 +680,33 @@ export default function CreateAdPage() {
                     </button>
                   </p>
                 )}
+                <Field label="Bid strategy" hint="How Meta spends your budget in the ad auction.">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        ["LOWEST_COST_WITHOUT_CAP", "Highest volume", "Get the most results for your budget. Recommended for most ads."],
+                        ["COST_CAP", "Cost per result goal", "Keep the average cost of a result near an amount you choose. May spend less."],
+                      ] as const
+                    ).map(([v, l, t]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setBidStrategy(v)}
+                        className={`rounded-2xl border p-4 text-left ${bidStrategy === v ? "border-emerald-400 bg-emerald-50/50 ring-4 ring-emerald-500/10" : "border-slate-200"}`}
+                      >
+                        <p className="font-semibold text-slate-900">{l}</p>
+                        <p className="text-xs text-slate-500">{t}</p>
+                      </button>
+                    ))}
+                  </div>
+                  {bidStrategy === "COST_CAP" && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span className="text-sm text-slate-600">Average cost per {objective === "OUTCOME_LEADS" ? "lead" : objective === "MESSAGES" ? "conversation" : objective === "OUTCOME_TRAFFIC" ? "link click" : "result"}</span>
+                      <input type="number" min={1} value={bidAmount || ""} onChange={(e) => setBidAmount(Number(e.target.value))} className={`${input} w-32`} placeholder={cur === "INR" ? "e.g. 50" : "e.g. 2"} />
+                      <span className="text-sm text-slate-500">{cur}</span>
+                    </div>
+                  )}
+                </Field>
               </div>
             )}
 
@@ -877,92 +1001,322 @@ export default function CreateAdPage() {
                     </div>
                   </Field>
                 </div>
-                <Field label="Image" hint="1080×1080 (square) works everywhere. Keep text on the image short.">
-                  <div className="flex items-center gap-4">
-                    <button
-                      onClick={() => fileRef.current?.click()}
-                      className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-emerald-300"
-                    >
-                      {uploading ? (
-                        <Spinner className="h-5 w-5 text-emerald-600" />
-                      ) : imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={imageUrl} alt="" className="h-full w-full object-cover" />
-                      ) : (
-                        <ImagePlus className="h-6 w-6 text-slate-400" />
-                      )}
-                    </button>
-                    <div className="flex-1 space-y-2">
-                      <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="…or paste a public image link" className={input} />
-                      {imageUrl && (
-                        <button onClick={() => setImageUrl("")} className="text-xs text-slate-500 hover:text-rose-600">
-                          Remove image
+
+                {/* Where people go */}
+                {(objective === "OUTCOME_TRAFFIC" || objective === "MESSAGES") && (
+                  <Field label={objective === "MESSAGES" ? "Where should chats start?" : "Where should people go?"}>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {(
+                        [
+                          ...(objective === "OUTCOME_TRAFFIC" ? ([["website", "Website", Globe, "Your site or landing page"]] as const) : []),
+                          ["whatsapp", "WhatsApp", MessageCircle, "Opens a WhatsApp chat — lands in Live Chat"],
+                          ...(objective === "MESSAGES"
+                            ? ([
+                                ["messenger", "Messenger", MessengerIcon, "Opens Messenger — lands in Social Inbox"],
+                                ["instagram", "Instagram Direct", InstagramIcon, igForPage ? "Opens an Instagram DM" : "Link an Instagram account first"],
+                              ] as const)
+                            : []),
+                        ] as [Destination, string, any, string][]
+                      ).map(([v, l, I, t]) => (
+                        <button
+                          key={v}
+                          type="button"
+                          disabled={v === "instagram" && !igForPage}
+                          onClick={() => setDestination(v)}
+                          className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition disabled:opacity-40 ${
+                            destination === v ? "border-emerald-400 bg-emerald-50/60 ring-4 ring-emerald-500/10" : "border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
+                          <I className={`mt-0.5 h-4 w-4 shrink-0 ${v === "whatsapp" ? "text-[#25D366]" : v === "messenger" ? "text-[#0084FF]" : v === "instagram" ? "text-pink-600" : "text-sky-600"}`} />
+                          <span>
+                            <span className="block text-sm font-semibold text-slate-800">{l}</span>
+                            <span className="text-[11px] text-slate-500">{t}</span>
+                          </span>
                         </button>
-                      )}
+                      ))}
                     </div>
-                    <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0])} />
-                  </div>
-                </Field>
-                <Field label="Primary text" hint={`${primaryText.length} characters · the first ~125 show before "See more"`}>
-                  <textarea value={primaryText} onChange={(e) => setPrimaryText(e.target.value)} rows={3} className={input} placeholder="Tell people what you offer and why they should act now." />
-                </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Headline" hint={`${headline.length}/40 recommended`}>
-                    <input value={headline} onChange={(e) => setHeadline(e.target.value)} className={input} placeholder="e.g. 20% off this week" />
-                  </Field>
-                  <Field label="Description (optional)">
-                    <input value={description} onChange={(e) => setDescription(e.target.value)} className={input} placeholder="e.g. Free delivery across India" />
-                  </Field>
-                </div>
-                {objective === "OUTCOME_LEADS" ? (
-                  <Field label="Instant form" hint="Leads from this form sync into AllChat → Lead Ads automatically.">
-                    {forms === null ? (
-                      <Spinner className="h-4 w-4 text-emerald-600" />
-                    ) : pageForms.length === 0 ? (
-                      <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                        No active instant forms on {pageAcc?.name}. Create one in Meta Business Suite → Instant forms, then come back.
-                      </p>
-                    ) : (
-                      <select value={leadFormId} onChange={(e) => setLeadFormId(e.target.value)} className={input}>
-                        <option value="">Choose a form…</option>
-                        {pageForms.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name}
-                          </option>
-                        ))}
-                      </select>
+                    {destination === "whatsapp" && (
+                      <p className="mt-2 text-[11px] text-slate-500">Your Facebook Page must be connected to your WhatsApp Business number (Page settings → Linked accounts → WhatsApp).</p>
                     )}
                   </Field>
-                ) : (
-                  <>
-                  <Field label="Website link" hint="Tip: use a wa.me link to open a WhatsApp chat with your business.">
-                    <input value={link} onChange={(e) => setLink(e.target.value)} className={input} placeholder="https://yourwebsite.com/offer" />
+                )}
+
+                {/* Format */}
+                <Field label="Ad format">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(
+                      [
+                        ["image", "Single image", ImageIcon],
+                        ["video", "Video", Film],
+                        ["carousel", "Carousel", GalleryHorizontal],
+                        ...(objective !== "OUTCOME_LEADS" ? ([["existing", "Use existing post", Repeat2]] as const) : []),
+                      ] as [Format, string, any][]
+                    ).map(([v, l, I]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setFormat(v)}
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                          format === v ? "border-emerald-400 bg-emerald-600 text-white shadow-md shadow-emerald-600/20" : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        <I className="h-4 w-4" /> {l}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+
+                {format === "image" && (
+                  <Field label="Image" hint="1080×1080 (1:1) works everywhere; 1080×1350 (4:5) takes more space in feeds. Keep text on the image short.">
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-emerald-300"
+                      >
+                        {uploading ? (
+                          <Spinner className="h-5 w-5 text-emerald-600" />
+                        ) : imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={mediaSrc(imageUrl)} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <ImagePlus className="h-6 w-6 text-slate-400" />
+                        )}
+                      </button>
+                      <div className="flex-1 space-y-2">
+                        <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="…or paste a public image link" className={input} />
+                        {imageUrl && <MediaCheck url={imageUrl} kind="image" />}
+                        {imageUrl && (
+                          <button type="button" onClick={() => setImageUrl("")} className="text-xs text-slate-500 hover:text-rose-600">
+                            Remove image
+                          </button>
+                        )}
+                      </div>
+                      <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0])} />
+                    </div>
                   </Field>
-                  <Field label="Tracking parameters (optional)" hint="Added to the link so Google Analytics shows these visits came from this ad.">
-                    <div className="flex flex-wrap gap-2">
-                      <input value={urlTags} onChange={(e) => setUrlTags(e.target.value)} className={`${input} flex-1`} placeholder="utm_source=facebook&utm_medium=paid" />
-                      {!urlTags && (
-                        <button
-                          type="button"
-                          onClick={() => setUrlTags(`utm_source=facebook&utm_medium=paid&utm_campaign=${encodeURIComponent((name || "allchat").toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").slice(0, 40))}`)}
-                          className={btn.secondary}
-                        >
-                          <Link2 className="h-4 w-4" /> Add UTM tags
+                )}
+
+                {format === "video" && (
+                  <Field label="Video" hint="MP4 or MOV. Vertical 9:16 works best for Reels and Stories; square 1:1 or 4:5 for feeds. Shorter than 15 s gets watched most.">
+                    <div className="flex flex-wrap items-start gap-4">
+                      {videoUrl ? (
+                        <video src={mediaSrc(videoUrl)} controls className="h-40 w-auto max-w-[220px] rounded-2xl bg-black" />
+                      ) : (
+                        <label className="flex h-40 w-32 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500 hover:border-emerald-300">
+                          {uploadingKey === "video" ? <Spinner className="h-5 w-5 text-emerald-600" /> : <Film className="h-6 w-6 text-slate-400" />}
+                          Upload video
+                          <input type="file" accept="video/mp4,video/quicktime" className="hidden" onChange={(e) => e.target.files?.[0] && uploadFile(e.target.files[0], "video", setVideoUrl, "video")} />
+                        </label>
+                      )}
+                      <div className="min-w-[200px] flex-1 space-y-2">
+                        <input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="…or paste a public video link (https://)" className={input} />
+                        {videoUrl && <MediaCheck url={videoUrl} kind="video" />}
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                            {uploadingKey === "thumb" ? <Spinner className="h-3.5 w-3.5" /> : <ImagePlus className="h-3.5 w-3.5" />} {thumbUrl ? "Change cover" : "Custom cover (optional)"}
+                            <input type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && uploadFile(e.target.files[0], "image", setThumbUrl, "thumb")} />
+                          </label>
+                          {thumbUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={mediaSrc(thumbUrl)} alt="" className="h-9 w-9 rounded-lg object-cover" />
+                          )}
+                          {videoUrl && (
+                            <button type="button" onClick={() => (setVideoUrl(""), setThumbUrl(""))} className="text-xs text-slate-500 hover:text-rose-600">
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400">Without a cover, Meta picks a frame from the video.</p>
+                      </div>
+                    </div>
+                  </Field>
+                )}
+
+                {format === "carousel" && (
+                  <Field label={`Carousel cards (${cards.length}/10)`} hint="2–10 cards, each with its own image and headline. Square 1080×1080 images. Meta can show the best-performing card first.">
+                    <div className="space-y-3">
+                      {cards.map((card, i) => (
+                        <div key={i} className="flex flex-wrap items-start gap-3 rounded-2xl border border-slate-200 p-3">
+                          <div className="flex flex-col items-center gap-1">
+                            <span className="text-[10px] font-bold text-slate-400">CARD {i + 1}</span>
+                            <label className="flex h-20 w-20 cursor-pointer items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-emerald-300">
+                              {uploadingKey === `card${i}` ? (
+                                <Spinner className="h-4 w-4 text-emerald-600" />
+                              ) : card.imageUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={mediaSrc(card.imageUrl)} alt="" className="h-full w-full object-cover" />
+                              ) : (
+                                <ImagePlus className="h-5 w-5 text-slate-400" />
+                              )}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png"
+                                className="hidden"
+                                onChange={(e) =>
+                                  e.target.files?.[0] && uploadFile(e.target.files[0], "image", (url) => setCards((cs) => cs.map((c, j) => (j === i ? { ...c, imageUrl: url } : c))), `card${i}`)
+                                }
+                              />
+                            </label>
+                          </div>
+                          <div className="grid min-w-[220px] flex-1 gap-2 sm:grid-cols-2">
+                            <input value={card.headline} onChange={(e) => setCards((cs) => cs.map((c, j) => (j === i ? { ...c, headline: e.target.value } : c)))} placeholder="Headline" maxLength={60} className={`${input} py-2`} />
+                            <input value={card.description} onChange={(e) => setCards((cs) => cs.map((c, j) => (j === i ? { ...c, description: e.target.value } : c)))} placeholder="Description (optional)" className={`${input} py-2`} />
+                            {destination === "website" && objective !== "OUTCOME_LEADS" && (
+                              <input value={card.link} onChange={(e) => setCards((cs) => cs.map((c, j) => (j === i ? { ...c, link: e.target.value } : c)))} placeholder="Card link (optional, uses the main link)" className={`${input} py-2 sm:col-span-2`} />
+                            )}
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <button type="button" disabled={i === 0} onClick={() => setCards((cs) => { const n = [...cs]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n; })} className={btn.ghost} title="Move up">
+                              ↑
+                            </button>
+                            <button type="button" disabled={i === cards.length - 1} onClick={() => setCards((cs) => { const n = [...cs]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n; })} className={btn.ghost} title="Move down">
+                              ↓
+                            </button>
+                            <button type="button" disabled={cards.length <= 2} onClick={() => setCards((cs) => cs.filter((_, j) => j !== i))} className={`${btn.ghost} hover:text-rose-600`} title="Remove card">
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {cards.length < 10 && (
+                        <button type="button" onClick={() => setCards((cs) => [...cs, newCard()])} className={btn.secondary}>
+                          + Add card
                         </button>
                       )}
                     </div>
                   </Field>
+                )}
+
+                {format === "existing" && (
+                  <Field label="Choose a post to boost" hint="Likes, comments and shares the post already has stay on it. Boosted Instagram posts need their original caption and media.">
+                    {igForPage && (
+                      <div className="mb-3 flex w-fit rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+                        {(["facebook", "instagram"] as const).map((pl) => (
+                          <button
+                            key={pl}
+                            type="button"
+                            onClick={() => (setExistingPlatform(pl), setExistingPostId(""))}
+                            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${existingPlatform === pl ? "bg-white shadow" : "text-slate-500"}`}
+                          >
+                            {pl === "facebook" ? <FacebookIcon className="h-3.5 w-3.5 text-[#1877F2]" /> : <InstagramIcon className="h-3.5 w-3.5 text-pink-600" />}
+                            {pl === "facebook" ? "Facebook posts" : "Instagram posts"}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {posts === null ? (
+                      <Spinner className="h-5 w-5 text-emerald-600" />
+                    ) : posts.length === 0 ? (
+                      <p className="text-xs text-slate-500">No posts found on this account yet.</p>
+                    ) : (
+                      <div className="grid max-h-[420px] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
+                        {posts.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setExistingPostId(p.id)}
+                            className={`overflow-hidden rounded-xl border text-left transition ${existingPostId === p.id ? "border-emerald-500 ring-4 ring-emerald-500/15" : "border-slate-200 hover:border-slate-300"}`}
+                          >
+                            <div className="relative aspect-square bg-slate-100">
+                              {p.image ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={p.image} alt="" className="h-full w-full object-cover" />
+                              ) : (
+                                <p className="line-clamp-6 p-2 text-[11px] text-slate-600">{p.text}</p>
+                              )}
+                              {existingPostId === p.id && (
+                                <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-white">
+                                  <Check className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-2">
+                              <p className="truncate text-[11px] text-slate-700">{p.text || "No caption"}</p>
+                              <p className="text-[10px] text-slate-400">
+                                ❤ {fmtNum(p.likes)} · 💬 {fmtNum(p.comments)} · {new Date(p.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+                )}
+
+                {format !== "existing" && (
+                  <>
+                    <Field label="Primary text" hint={`${primaryText.length} characters · the first ~125 show before "See more"`}>
+                      <textarea value={primaryText} onChange={(e) => setPrimaryText(e.target.value)} rows={3} className={input} placeholder="Tell people what you offer and why they should act now." />
+                    </Field>
+                    {format !== "carousel" && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Headline" hint={`${headline.length}/40 recommended`}>
+                          <input value={headline} onChange={(e) => setHeadline(e.target.value)} className={input} placeholder="e.g. 20% off this week" />
+                        </Field>
+                        <Field label="Description (optional)" hint="Shown under the headline on some placements">
+                          <input value={description} onChange={(e) => setDescription(e.target.value)} className={input} placeholder="e.g. Free delivery across India" />
+                        </Field>
+                      </div>
+                    )}
+                    {objective === "OUTCOME_LEADS" ? (
+                      <Field label="Instant form" hint="Leads from this form sync into AllChat → Lead Ads automatically.">
+                        {forms === null ? (
+                          <Spinner className="h-4 w-4 text-emerald-600" />
+                        ) : pageForms.length === 0 ? (
+                          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                            No active instant forms on {pageAcc?.name}. Create one in Meta Business Suite → Instant forms, then come back.
+                          </p>
+                        ) : (
+                          <select value={leadFormId} onChange={(e) => setLeadFormId(e.target.value)} className={input}>
+                            <option value="">Choose a form…</option>
+                            {pageForms.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </Field>
+                    ) : destination === "website" ? (
+                      <>
+                        <Field label="Website link" hint="The page people land on after tapping the ad.">
+                          <input value={link} onChange={(e) => setLink(e.target.value)} className={input} placeholder="https://yourwebsite.com/offer" />
+                        </Field>
+                        <Field label="Tracking parameters (optional)" hint="Added to the link so Google Analytics shows these visits came from this ad.">
+                          <div className="flex flex-wrap gap-2">
+                            <input value={urlTags} onChange={(e) => setUrlTags(e.target.value)} className={`${input} flex-1`} placeholder="utm_source=facebook&utm_medium=paid" />
+                            {!urlTags && (
+                              <button
+                                type="button"
+                                onClick={() => setUrlTags(`utm_source=facebook&utm_medium=paid&utm_campaign=${encodeURIComponent((name || "allchat").toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").slice(0, 40))}`)}
+                                className={btn.secondary}
+                              >
+                                <Link2 className="h-4 w-4" /> Add UTM tags
+                              </button>
+                            )}
+                          </div>
+                        </Field>
+                      </>
+                    ) : (
+                      <p className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800">
+                        <MessageCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        The button opens a {destination === "whatsapp" ? "WhatsApp chat with your business — it shows up in Live Chat" : destination === "messenger" ? "Messenger chat with your Page — it shows up in Social Inbox" : "DM to your Instagram account — it shows up in Social Inbox"}.
+                      </p>
+                    )}
+                    {(objective === "OUTCOME_LEADS" || destination === "website") && (
+                      <Field label="Button">
+                        <select value={cta} onChange={(e) => setCta(e.target.value)} className={input}>
+                          {CTAS.filter(([v]) => v !== "WHATSAPP_MESSAGE").map(([v, l]) => (
+                            <option key={v} value={v}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    )}
                   </>
                 )}
-                <Field label="Button">
-                  <select value={cta} onChange={(e) => setCta(e.target.value)} className={input}>
-                    {CTAS.map(([v, l]) => (
-                      <option key={v} value={v}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
               </div>
             )}
 
@@ -989,6 +1343,53 @@ export default function CreateAdPage() {
                   )}
                   <p className="mt-2 text-[11px] text-emerald-800/70">This is Meta&apos;s own description — the ad is delivered exactly to these places.</p>
                 </div>
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <Eye className="h-4 w-4 text-sky-600" /> Preview made by Meta
+                    </p>
+                    <button type="button" onClick={loadPreviews} disabled={previewing || format === "video"} className={btn.secondary}>
+                      {previewing ? <Spinner /> : <Eye className="h-4 w-4" />} {previews ? "Refresh previews" : "Show previews"}
+                    </button>
+                  </div>
+                  {format === "video" ? (
+                    <p className="mt-2 text-xs text-slate-500">Video previews are made by Meta after the video is uploaded — open the campaign in Meta Ads Manager once it&apos;s created.</p>
+                  ) : previewError && !previews?.some((x) => x.src) ? (
+                    <p className="mt-2 text-xs text-rose-600">{previewError}</p>
+                  ) : previews ? (
+                    <>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {previews.map((pv, i) => (
+                          <button
+                            key={pv.format}
+                            type="button"
+                            onClick={() => setPreviewTab(i)}
+                            className={`rounded-full px-3 py-1 text-xs font-semibold ${previewTab === i ? "bg-slate-900 text-white" : pv.src ? "bg-slate-100 text-slate-600" : "bg-slate-50 text-slate-300"}`}
+                          >
+                            {pv.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-3 flex justify-center rounded-2xl bg-slate-50 p-3">
+                        {previews[previewTab]?.src ? (
+                          <iframe
+                            key={previews[previewTab].src!}
+                            src={previews[previewTab].src!}
+                            title={previews[previewTab].label}
+                            className="h-[620px] w-[340px] rounded-xl border-0 bg-white"
+                            sandbox="allow-scripts allow-same-origin allow-popups"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <p className="py-10 text-xs text-slate-500">{previews[previewTab]?.error || "Meta has no preview for this placement with this ad."}</p>
+                        )}
+                      </div>
+                      <p className="mt-2 text-[11px] text-slate-400">Exactly how Meta will show the ad. You may need to be logged in to Facebook in this browser to see it.</p>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-xs text-slate-500">See the ad as it will look in Facebook and Instagram feeds, Stories and Reels — nothing is created.</p>
+                  )}
+                </div>
                 <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200 text-sm">
                   <RV k="Ad account" v={`${account?.name} (${cur})`} />
                   <RV k="Goal" v={`${objectiveInfo.label} · "${name}"`} onEdit={() => setStep(0)} />
@@ -1013,7 +1414,18 @@ export default function CreateAdPage() {
                     onEdit={() => setStep(2)}
                   />
                   <RV k="Placements" v={autoPlacements ? "Advantage+ (automatic)" : [...fbPos.map((p) => `FB ${p}`), ...(igForPage ? igPos.map((p) => `IG ${p}`) : [])].join(", ")} onEdit={() => setStep(3)} />
-                  <RV k="Ad" v={`${headline || "—"} · ${CTAS.find((c) => c[0] === cta)?.[1]}`} onEdit={() => setStep(4)} />
+                  <RV
+                    k="Ad"
+                    v={[
+                      { image: "Single image", video: "Video", carousel: `Carousel · ${cards.filter((c) => c.imageUrl).length} cards`, existing: `Boosting an existing ${existingPlatform === "instagram" ? "Instagram" : "Facebook"} post` }[format],
+                      objective === "OUTCOME_LEADS" ? "Instant form" : destination === "website" ? link.replace(/^https?:\/\//, "").split("/")[0] : { whatsapp: "Opens WhatsApp", messenger: "Opens Messenger", instagram: "Opens Instagram Direct" }[destination],
+                      format !== "existing" && format !== "carousel" ? headline : "",
+                      bidStrategy === "COST_CAP" ? `cost goal ${fmtMoney(bidAmount, cur)}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    onEdit={() => setStep(4)}
+                  />
                 </dl>
                 {allErrs.length > 0 ? (
                   <ul className="space-y-1">
@@ -1086,22 +1498,63 @@ export default function CreateAdPage() {
                   </div>
                   <MoreHorizontal className="h-4 w-4 text-slate-400" />
                 </div>
-                <p className="whitespace-pre-wrap px-3 pb-2 text-[13px] leading-snug">{primaryText || <span className="text-slate-400">Your primary text…</span>}</p>
-                {imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={imageUrl} alt="" className="aspect-square w-full object-cover" />
+                {format === "existing" ? (
+                  (() => {
+                    const p = (posts || []).find((x) => x.id === existingPostId);
+                    return p ? (
+                      <>
+                        <p className="line-clamp-3 whitespace-pre-wrap px-3 pb-2 text-[13px] leading-snug">{p.text}</p>
+                        {p.image && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={p.image} alt="" className="aspect-square w-full object-cover" />
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex aspect-square w-full items-center justify-center bg-slate-100 text-xs text-slate-400">Choose a post to boost</div>
+                    );
+                  })()
                 ) : (
-                  <div className="flex aspect-square w-full items-center justify-center bg-slate-100 text-slate-300">
-                    <ImageIcon className="h-10 w-10" />
-                  </div>
+                  <>
+                    <p className="whitespace-pre-wrap px-3 pb-2 text-[13px] leading-snug">{primaryText || <span className="text-slate-400">Your primary text…</span>}</p>
+                    {format === "video" && videoUrl ? (
+                      <video src={mediaSrc(videoUrl)} poster={thumbUrl ? mediaSrc(thumbUrl) : undefined} muted autoPlay loop playsInline className="aspect-square w-full bg-black object-cover" />
+                    ) : format === "carousel" ? (
+                      <div className="flex gap-1.5 overflow-x-auto px-3 pb-1">
+                        {cards.map((c, i) => (
+                          <div key={i} className="w-[70%] shrink-0 overflow-hidden rounded-lg border border-slate-200">
+                            {c.imageUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={mediaSrc(c.imageUrl)} alt="" className="aspect-square w-full object-cover" />
+                            ) : (
+                              <div className="flex aspect-square w-full items-center justify-center bg-slate-100 text-slate-300">
+                                <ImageIcon className="h-8 w-8" />
+                              </div>
+                            )}
+                            <p className="truncate bg-slate-50 px-2 py-1.5 text-xs font-semibold">{c.headline || `Card ${i + 1}`}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={mediaSrc(imageUrl)} alt="" className="aspect-square w-full object-cover" />
+                    ) : (
+                      <div className="flex aspect-square w-full items-center justify-center bg-slate-100 text-slate-300">
+                        <ImageIcon className="h-10 w-10" />
+                      </div>
+                    )}
+                  </>
                 )}
                 <div className="flex items-center gap-3 bg-slate-50 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[10px] uppercase text-slate-500">{objective === "OUTCOME_LEADS" ? "Instant form" : link.replace(/^https?:\/\//, "").split("/")[0] || "yourwebsite.com"}</p>
+                    <p className="truncate text-[10px] uppercase text-slate-500">
+                      {objective === "OUTCOME_LEADS" ? "Instant form" : destination === "whatsapp" ? "WhatsApp" : destination === "messenger" ? "Messenger" : destination === "instagram" ? "Instagram" : link.replace(/^https?:\/\//, "").split("/")[0] || "yourwebsite.com"}
+                    </p>
                     <p className="truncate text-sm font-semibold">{headline || "Your headline"}</p>
                     {description && <p className="truncate text-xs text-slate-500">{description}</p>}
                   </div>
-                  <span className="shrink-0 rounded-md bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800">{CTAS.find((c) => c[0] === cta)?.[1]}</span>
+                  <span className="shrink-0 rounded-md bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800">
+                    {objective !== "OUTCOME_LEADS" && destination === "whatsapp" ? "Send WhatsApp message" : objective !== "OUTCOME_LEADS" && destination === "messenger" ? "Send message" : objective !== "OUTCOME_LEADS" && destination === "instagram" ? "Send message" : format === "existing" ? "Boost post" : CTAS.find((c) => c[0] === cta)?.[1]}
+                  </span>
                 </div>
                 <div className="flex justify-around border-t border-slate-100 py-1.5 text-xs font-semibold text-slate-500">
                   <span className="flex items-center gap-1">

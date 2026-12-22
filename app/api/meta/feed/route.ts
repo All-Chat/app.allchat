@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 /** Recent posts of one account, straight from Meta, with comment and like counts. */
 export const GET = metaRoute(async (actor, req: Request) => {
-  requirePage(actor, "/social/comments", "/social/insights");
+  requirePage(actor, "/social/comments", "/social/insights", "/meta-ads/create");
   const u = new URL(req.url);
   const acc = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const token = accountToken(acc);

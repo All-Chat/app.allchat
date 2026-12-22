@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { mediaSrc } from "@/components/meta/mediaSrc";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -13,6 +14,7 @@ import {
   MetaPage, useMetaStatus, useToast, api, card, btn, input, AccountAvatar, accountLabel, Spinner, NoAccounts, SocialAccount,
 } from "@/components/meta/MetaUI";
 import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
+import MediaCheck, { useMediaInfo } from "@/components/meta/MediaCheck";
 
 type PostType = "feed" | "reel" | "story" | "video";
 type Media = { url: string; type: "image" | "video"; name?: string };
@@ -53,6 +55,13 @@ function Composer() {
   const [altText, setAltText] = useState("");
   const [collabs, setCollabs] = useState("");
   const [shareToFeed, setShareToFeed] = useState(true);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverMode, setCoverMode] = useState<"auto" | "frame" | "image">("auto");
+  const [thumbSec, setThumbSec] = useState(0);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const [linkCard, setLinkCard] = useState<{ url: string; site: string; title: string; description: string; image: string } | null>(null);
+  const [linkLoading, setLinkLoading] = useState(false);
+  const [bestHours, setBestHours] = useState<{ utcHour: number; followers: number }[]>([]);
   const [sets, setSets] = useState<HashSet[]>([]);
   const [showSets, setShowSets] = useState(false);
   const [newSetName, setNewSetName] = useState("");
@@ -159,6 +168,13 @@ function Composer() {
         setAltText(post.igOptions?.altText || "");
         setCollabs((post.igOptions?.collaborators || []).join(", "));
         setShareToFeed(post.igOptions?.shareToFeed !== false);
+        if (post.igOptions?.coverUrl) {
+          setCoverMode("image");
+          setCoverUrl(post.igOptions.coverUrl);
+        } else if (post.igOptions?.thumbOffset) {
+          setCoverMode("frame");
+          setThumbSec(Math.round(post.igOptions.thumbOffset / 1000));
+        }
         setLink(post.link || "");
         setFirstComment(post.firstComment || "");
         setShowFirst(!!post.firstComment);
@@ -227,6 +243,39 @@ function Composer() {
       return n;
     });
 
+  // Facebook link card, a moment after the link is typed
+  useEffect(() => {
+    if (!/^https?:\/\/[^\s]+\.[^\s]+/.test(link)) {
+      setLinkCard(null);
+      return;
+    }
+    setLinkLoading(true);
+    const t = setTimeout(() => {
+      api(`/api/meta/link-preview?url=${encodeURIComponent(link.trim())}`)
+        .then(setLinkCard)
+        .catch(() => setLinkCard(null))
+        .finally(() => setLinkLoading(false));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [link]);
+
+  // Best times from the first chosen Instagram account
+  const firstIg = chosen.find((a) => a.platform === "instagram")?.id;
+  useEffect(() => {
+    if (!firstIg) return setBestHours([]);
+    api(`/api/meta/best-times?accountId=${firstIg}`)
+      .then((r) => setBestHours(r.hours || []))
+      .catch(() => setBestHours([]));
+  }, [firstIg]);
+  const bestLocal = useMemo(() => {
+    const off = -new Date().getTimezoneOffset() / 60;
+    return [...bestHours]
+      .sort((a, b) => b.followers - a.followers)
+      .slice(0, 3)
+      .map((h) => Math.round((h.utcHour + off + 24) % 24))
+      .sort((a, b) => a - b);
+  }, [bestHours]);
+
   // ---- Checks shown live ----
   const issues: string[] = [];
   const warnings: string[] = [];
@@ -256,7 +305,13 @@ function Composer() {
         postType,
         caption: split ? fbCaption || igCaption : caption,
         captions: split ? { facebook: fbCaption, instagram: igCaption } : { facebook: "", instagram: "" },
-        igOptions: { altText: altText.trim(), collaborators: collabList.slice(0, 3), shareToFeed },
+        igOptions: {
+          altText: altText.trim(),
+          collaborators: collabList.slice(0, 3),
+          shareToFeed,
+          coverUrl: coverMode === "image" ? coverUrl : "",
+          thumbOffset: coverMode === "frame" ? thumbSec * 1000 : 0,
+        },
         link: postType === "feed" ? link : "",
         firstComment: showFirst ? firstComment : "",
         media,
@@ -504,6 +559,10 @@ function Composer() {
                     <LinkIcon className="h-3.5 w-3.5" /> Link <span className="font-normal text-slate-400">(Facebook only, optional)</span>
                   </label>
                   <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://yourwebsite.com/offer" className={input} />
+                  {linkLoading && <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400"><Spinner className="h-3 w-3" /> Reading the link…</p>}
+                  {!linkLoading && linkCard && !media.length && (
+                    <p className="mt-1.5 text-[11px] text-slate-500">Facebook will show this link as a card{linkCard.title ? `: “${linkCard.title}”` : ""}. Add a photo instead if you want a bigger post.</p>
+                  )}
                 </div>
               )}
 
@@ -559,6 +618,31 @@ function Composer() {
                       <input value={collabs} onChange={(e) => setCollabs(e.target.value)} placeholder="@partnerbrand, @creator" className={input} />
                       <p className="mt-1 text-[11px] text-slate-500">They get an invite; once accepted the post shows on their profile too.</p>
                     </div>
+                  )}
+                  {(postType === "reel" || postType === "video") && media.some((m) => m.type === "video") && (
+                    <ReelCover
+                      videoUrl={media.find((m) => m.type === "video")!.url}
+                      mode={coverMode}
+                      setMode={setCoverMode}
+                      sec={thumbSec}
+                      setSec={setThumbSec}
+                      coverUrl={coverUrl}
+                      uploading={coverUploading}
+                      onUpload={async (f) => {
+                        setCoverUploading(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append("file", f);
+                          const r = await api("/api/meta/media", { method: "POST", body: fd });
+                          if (r.kind !== "image") throw new Error("Choose a JPG or PNG image for the cover.");
+                          setCoverUrl(r.url);
+                        } catch (e: any) {
+                          show(e.message, "error");
+                        } finally {
+                          setCoverUploading(false);
+                        }
+                      }}
+                    />
                   )}
                   {(postType === "reel" || postType === "video") && (
                     <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3 text-sm md:col-span-2">
@@ -627,11 +711,14 @@ function Composer() {
                     <div key={m.url + i} className="group relative aspect-square overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
                       {m.type === "image" ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={m.url} alt="" className="h-full w-full object-cover" />
+                        <img src={mediaSrc(m.url)} alt="" className="h-full w-full object-cover" />
                       ) : (
-                        <video src={m.url} className="h-full w-full object-cover" muted />
+                        <video src={mediaSrc(m.url)} className="h-full w-full object-cover" muted />
                       )}
                       <span className="absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 text-[10px] font-bold text-white">{i + 1}</span>
+                      <span className="absolute bottom-7 left-1.5">
+                        <MediaCheck url={m.url} kind={m.type} use={postType === "story" ? "story" : postType === "reel" || (postType === "video" && hasIG) ? "reel" : hasIG ? "feed" : "ad"} compact />
+                      </span>
                       {m.type === "video" && <Film className="absolute bottom-1.5 left-1.5 h-4 w-4 text-white drop-shadow" />}
                       <div className="absolute inset-x-0 bottom-0 flex justify-end gap-1 bg-gradient-to-t from-black/60 to-transparent p-1.5 opacity-0 transition group-hover:opacity-100">
                         <button onClick={() => move(i, -1)} className="rounded bg-white/90 px-1.5 text-xs font-bold" title="Move left">
@@ -678,6 +765,27 @@ function Composer() {
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <input type="datetime-local" value={when} min={toLocalInput(new Date())} onChange={(e) => setWhen(e.target.value)} className={`${input} max-w-xs`} />
                   <span className="text-xs text-slate-500">Your time zone: {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+                  {bestLocal.length > 0 && (
+                    <div className="flex w-full flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-emerald-700">⭐ Best times (your Instagram followers are online):</span>
+                      {bestLocal.map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          className="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                          onClick={() => {
+                            const x = new Date();
+                            x.setMinutes(0, 0, 0);
+                            x.setHours(h);
+                            if (x.getTime() < Date.now() + 10 * 60000) x.setDate(x.getDate() + 1);
+                            setWhen(toLocalInput(x));
+                          }}
+                        >
+                          {new Date(2000, 0, 1, h).toLocaleTimeString("en-IN", { hour: "numeric" })}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex gap-1.5">
                     {[
                       ["Tomorrow 10am", 1, 10],
@@ -746,13 +854,83 @@ function Composer() {
                   </button>
                 ))}
               </div>
-              <Preview platform={preview} account={previewAcc} type={postType} caption={preview === "instagram" ? igText : fbText} media={media} link={link} />
+              <Preview platform={preview} account={previewAcc} type={postType} caption={preview === "instagram" ? igText : fbText} media={media} link={link} linkCard={linkCard} />
               <p className="mt-3 text-center text-[11px] text-slate-400">Preview is approximate — Meta decides the final look.</p>
             </div>
           </aside>
         </div>
       )}
     </MetaPage>
+  );
+}
+
+/** Reel cover: let Instagram choose, pick a moment of the video, or upload an image. */
+function ReelCover({
+  videoUrl,
+  mode,
+  setMode,
+  sec,
+  setSec,
+  coverUrl,
+  uploading,
+  onUpload,
+}: {
+  videoUrl: string;
+  mode: "auto" | "frame" | "image";
+  setMode: (m: "auto" | "frame" | "image") => void;
+  sec: number;
+  setSec: (n: number) => void;
+  coverUrl: string;
+  uploading: boolean;
+  onUpload: (f: File) => void;
+}) {
+  const info = useMediaInfo(videoUrl, "video");
+  const max = Math.max(0, Math.floor(info?.duration || 0));
+  return (
+    <div className="rounded-xl bg-slate-50 p-4 md:col-span-2">
+      <p className="mb-2 text-sm font-semibold text-slate-800">Reel cover (Instagram)</p>
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {(
+          [
+            ["auto", "Let Instagram choose"],
+            ["frame", "Pick a moment"],
+            ["image", "Upload an image"],
+          ] as const
+        ).map(([v, l]) => (
+          <button key={v} type="button" onClick={() => setMode(v)} className={`rounded-full px-3 py-1 text-xs font-semibold ${mode === v ? "bg-slate-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {mode === "frame" && (
+        <div className="flex flex-wrap items-center gap-4">
+          <video key={`${videoUrl}#${sec}`} src={`${mediaSrc(videoUrl)}#t=${sec}`} muted preload="metadata" className="h-28 w-auto rounded-lg bg-black" />
+          <div className="min-w-[200px] flex-1">
+            <input type="range" min={0} max={max} value={Math.min(sec, max)} onChange={(e) => setSec(Number(e.target.value))} className="w-full accent-emerald-600" />
+            <p className="text-xs text-slate-500">
+              Cover from {sec}s{max ? ` of ${max}s` : ""}
+            </p>
+          </div>
+        </div>
+      )}
+      {mode === "image" && (
+        <div className="flex items-center gap-3">
+          {coverUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={mediaSrc(coverUrl)} alt="" className="h-28 w-[63px] rounded-lg object-cover" />
+          ) : (
+            <span className="flex h-28 w-[63px] items-center justify-center rounded-lg border-2 border-dashed border-slate-300 text-slate-400">
+              <ImagePlus className="h-5 w-5" />
+            </span>
+          )}
+          <label className={`${btn.secondary} cursor-pointer`}>
+            {uploading ? <Spinner /> : <Upload className="h-4 w-4" />} {coverUrl ? "Change image" : "Upload image"}
+            <input type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0])} />
+          </label>
+          <p className="text-[11px] text-slate-500">9:16, 1080×1920 works best.</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -802,7 +980,23 @@ function CaptionBox({ platform, value, onChange }: { platform: "facebook" | "ins
   );
 }
 
-function Preview({ platform, account, type, caption, media, link }: { platform: "facebook" | "instagram"; account?: SocialAccount; type: PostType; caption: string; media: Media[]; link: string }) {
+function Preview({
+  platform,
+  account,
+  type,
+  caption,
+  media,
+  link,
+  linkCard,
+}: {
+  platform: "facebook" | "instagram";
+  account?: SocialAccount;
+  type: PostType;
+  caption: string;
+  media: Media[];
+  link: string;
+  linkCard?: { site: string; title: string; description: string; image: string } | null;
+}) {
   const first = media[0];
   const name = account ? (platform === "instagram" ? account.username || account.name : account.name) : platform === "instagram" ? "your_account" : "Your Page";
   const pic = account?.picture;
@@ -810,9 +1004,9 @@ function Preview({ platform, account, type, caption, media, link }: { platform: 
     first ? (
       first.type === "image" ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={first.url} alt="" className={`w-full object-cover ${cls}`} />
+        <img src={mediaSrc(first.url)} alt="" className={`w-full object-cover ${cls}`} />
       ) : (
-        <video src={first.url} className={`w-full object-cover ${cls}`} muted autoPlay loop playsInline />
+        <video src={mediaSrc(first.url)} className={`w-full object-cover ${cls}`} muted autoPlay loop playsInline />
       )
     ) : (
       <div className={`flex w-full items-center justify-center bg-slate-100 text-slate-300 ${cls}`}>
@@ -897,9 +1091,9 @@ function Preview({ platform, account, type, caption, media, link }: { platform: 
             <div key={i} className="relative aspect-square bg-slate-100">
               {m.type === "image" ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={m.url} alt="" className="h-full w-full object-cover" />
+                <img src={mediaSrc(m.url)} alt="" className="h-full w-full object-cover" />
               ) : (
-                <video src={m.url} className="h-full w-full object-cover" muted />
+                <video src={mediaSrc(m.url)} className="h-full w-full object-cover" muted />
               )}
               {i === 3 && media.length > 4 && <div className="absolute inset-0 flex items-center justify-center bg-black/50 text-xl font-bold text-white">+{media.length - 4}</div>}
             </div>
@@ -908,9 +1102,16 @@ function Preview({ platform, account, type, caption, media, link }: { platform: 
       ) : first ? (
         visual("max-h-[380px]")
       ) : link ? (
-        <div className="mx-3 mb-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <p className="truncate text-[10px] uppercase text-slate-500">{link.replace(/^https?:\/\//, "").split("/")[0]}</p>
-          <p className="text-xs font-semibold text-slate-700">Link preview</p>
+        <div className="overflow-hidden border-y border-slate-200 bg-slate-50">
+          {linkCard?.image && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={linkCard.image} alt="" className="aspect-[1.91/1] w-full object-cover" />
+          )}
+          <div className="px-3 py-2">
+            <p className="truncate text-[10px] uppercase text-slate-500">{linkCard?.site || link.replace(/^https?:\/\//, "").split("/")[0]}</p>
+            <p className="line-clamp-2 text-xs font-semibold text-slate-800">{linkCard?.title || "Link preview"}</p>
+            {linkCard?.description && <p className="line-clamp-1 text-[11px] text-slate-500">{linkCard.description}</p>}
+          </div>
         </div>
       ) : null}
       <div className="mx-3 flex justify-around border-t border-slate-100 py-1.5 text-xs font-semibold text-slate-500">

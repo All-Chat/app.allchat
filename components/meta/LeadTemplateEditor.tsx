@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { mediaSrc } from "@/components/meta/mediaSrc";
 import { useEffect, useState } from "react";
 import { Trash2, Upload, AlertTriangle } from "lucide-react";
 import { input, Spinner } from "./MetaUI";
@@ -141,7 +142,7 @@ export default function LeadTemplateEditor({ value, onChange, disabled }: { valu
                 <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2">
                   {(info?.headerType || v.headerType) === "IMAGE" ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={v.media.url} alt="" className="h-12 w-12 rounded-lg object-cover" />
+                    <img src={mediaSrc(v.media.url)} alt="" className="h-12 w-12 rounded-lg object-cover" />
                   ) : (
                     <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-100">📎</span>
                   )}

@@ -2,11 +2,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { mediaSrc } from "@/components/meta/mediaSrc";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CalendarRange, ChevronLeft, ChevronRight, PenSquare, List, CalendarDays, X, ExternalLink, RotateCcw, Trash2, Send, Pencil, Undo2,
-  CheckCircle2, XCircle, Clock, Loader2, FileText, Film, Clapperboard, CircleDashed, LayoutGrid, Copy,
+  CheckCircle2, XCircle, Clock, Loader2, FileText, Film, Clapperboard, CircleDashed, LayoutGrid, Copy, Rocket,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, PlatformIcon, fmtDateTime, Spinner, EmptyState } from "@/components/meta/MetaUI";
 
@@ -248,7 +249,7 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {open && <Drawer p={open} onClose={() => setOpen(null)} act={act} acting={acting} />}
+      {open && <Drawer p={open} onClose={() => setOpen(null)} act={act} acting={acting} accounts={status?.accounts || []} />}
     </MetaPage>
   );
 }
@@ -272,9 +273,9 @@ function Thumb({ p }: { p: any }) {
     <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-slate-100">
       {m?.type === "image" ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={m.url} alt="" className="h-full w-full object-cover" />
+        <img src={mediaSrc(m.url)} alt="" className="h-full w-full object-cover" />
       ) : m?.type === "video" ? (
-        <video src={m.url} className="h-full w-full object-cover" muted />
+        <video src={mediaSrc(m.url)} className="h-full w-full object-cover" muted />
       ) : (
         <FileText className="m-3.5 h-5 w-5 text-slate-400" />
       )}
@@ -282,7 +283,7 @@ function Thumb({ p }: { p: any }) {
   );
 }
 
-function Drawer({ p, onClose, act, acting }: { p: any; onClose: () => void; act: (p: any, a: string) => void; acting: string | null }) {
+function Drawer({ p, onClose, act, acting, accounts }: { p: any; onClose: () => void; act: (p: any, a: string) => void; acting: string | null; accounts: any[] }) {
   const [confirm, setConfirm] = useState(false);
   const editable = p.status === "draft" || p.status === "scheduled" || p.status === "failed";
   const hasRemote = p.targets.some((t: any) => t.remoteId);
@@ -313,9 +314,9 @@ function Drawer({ p, onClose, act, acting }: { p: any; onClose: () => void; act:
                 <div key={i} className="aspect-square overflow-hidden rounded-lg bg-slate-100">
                   {m.type === "image" ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={m.url} alt="" className="h-full w-full object-cover" />
+                    <img src={mediaSrc(m.url)} alt="" className="h-full w-full object-cover" />
                   ) : (
-                    <video src={m.url} className="h-full w-full object-cover" muted controls />
+                    <video src={mediaSrc(m.url)} className="h-full w-full object-cover" muted controls />
                   )}
                 </div>
               ))}
@@ -359,11 +360,22 @@ function Drawer({ p, onClose, act, acting }: { p: any; onClose: () => void; act:
                     )}
                   </div>
                   {t.error && <p className="mt-1.5 text-xs text-rose-600">{t.error}</p>}
-                  {t.permalink && (
-                    <a href={t.permalink} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
-                      View on {t.platform === "instagram" ? "Instagram" : "Facebook"} <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                    {t.permalink && (
+                      <a href={t.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
+                        View on {t.platform === "instagram" ? "Instagram" : "Facebook"} <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    {t.status === "published" && t.remoteId && p.postType !== "story" && (t.platform === "instagram" || String(t.remoteId).includes("_")) && (
+                      <Link
+                        href={`/meta-ads/create?boost=${encodeURIComponent(t.remoteId)}&platform=${t.platform}&page=${encodeURIComponent(accounts.find((a) => a.id === t.accountId)?.pageId || t.accountId)}`}
+                        className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 hover:bg-violet-100"
+                        title="Show this post to more people as an ad"
+                      >
+                        <Rocket className="h-3 w-3" /> Boost post
+                      </Link>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

@@ -14,7 +14,15 @@ export const OBJECTIVES = {
   OUTCOME_AWARENESS: { label: "Awareness", optimization: "REACH", hint: "Show your ad to as many people as possible" },
   OUTCOME_ENGAGEMENT: { label: "Engagement", optimization: "POST_ENGAGEMENT", hint: "Get more likes, comments and shares" },
   OUTCOME_LEADS: { label: "Leads", optimization: "LEAD_GENERATION", hint: "Collect leads with an instant form" },
+  MESSAGES: { label: "Messages", optimization: "CONVERSATIONS", hint: "Start chats on WhatsApp, Messenger or Instagram" },
 } as const;
+
+/** The objective Meta stores: "Messages" campaigns are Engagement campaigns with a chat destination. */
+export const metaObjective = (o: string) => (o === "MESSAGES" ? "OUTCOME_ENGAGEMENT" : o);
+
+export type AdFormat = "image" | "video" | "carousel" | "existing";
+export type AdDestination = "website" | "whatsapp" | "messenger" | "instagram";
+export type CarouselCard = { imageUrl: string; headline: string; description?: string; link?: string };
 export type Objective = keyof typeof OBJECTIVES;
 
 export const CTAS = ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "BOOK_TRAVEL", "CONTACT_US", "DOWNLOAD", "GET_OFFER", "GET_QUOTE", "SUBSCRIBE", "APPLY_NOW", "ORDER_NOW", "WHATSAPP_MESSAGE"];
@@ -161,7 +169,17 @@ export type CreateCampaignInput = {
     leadFormId?: string;
     /** Added to the link, e.g. utm_source=facebook&utm_medium=paid */
     urlTags?: string;
+    format?: AdFormat;
+    destination?: AdDestination;
+    videoUrl?: string;
+    thumbUrl?: string;
+    cards?: CarouselCard[];
+    /** Boost an existing post: Facebook post id ("pageid_postid") or Instagram media id. */
+    existingPostId?: string;
+    existingPlatform?: "facebook" | "instagram";
   };
+  /** Highest volume (default), or keep the average cost per result near an amount. */
+  bid?: { strategy: "LOWEST_COST_WITHOUT_CAP" | "COST_CAP"; amount?: number };
 };
 
 export type TargetLocation = {
@@ -280,6 +298,165 @@ export function buildTargeting(input: CreateCampaignInput) {
   return t;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Where the ad sends people. */
+function destinationOf(input: CreateCampaignInput): AdDestination {
+  if (input.objective === "MESSAGES") return input.creative.destination && input.creative.destination !== "website" ? input.creative.destination : "whatsapp";
+  if (input.objective === "OUTCOME_TRAFFIC" && input.creative.destination === "whatsapp") return "whatsapp";
+  return "website";
+}
+
+const isWebsite = (input: CreateCampaignInput) => destinationOf(input) === "website" && input.objective !== "OUTCOME_LEADS";
+
+/** The button Meta needs for each destination. */
+function ctaFor(input: CreateCampaignInput, link?: string) {
+  const c = input.creative;
+  if (input.objective === "OUTCOME_LEADS") return { type: c.cta || "SIGN_UP", value: { lead_gen_form_id: c.leadFormId } };
+  switch (destinationOf(input)) {
+    case "whatsapp":
+      return { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
+    case "messenger":
+      return { type: "MESSAGE_PAGE", value: { app_destination: "MESSENGER" } };
+    case "instagram":
+      return { type: "INSTAGRAM_MESSAGE", value: { app_destination: "INSTAGRAM_DIRECT" } };
+    default:
+      return { type: c.cta || "LEARN_MORE", value: { link } };
+  }
+}
+
+function landingLink(input: CreateCampaignInput) {
+  if (input.objective === "OUTCOME_LEADS") return input.creative.link || "https://fb.me/";
+  switch (destinationOf(input)) {
+    case "whatsapp":
+      return "https://api.whatsapp.com/send";
+    case "messenger":
+      return "https://fb.com/messenger_doc/";
+    case "instagram":
+      return "https://www.instagram.com/";
+    default:
+      return input.creative.link || "";
+  }
+}
+
+async function uploadImage(actId: string, token: string, url: string) {
+  const bytes = await imageBytes(url);
+  const img = await graph(`/${actId}/adimages`, { token, method: "POST", body: { bytes: bytes.toString("base64") } });
+  const hash = (Object.values(img.images || {})[0] as any)?.hash;
+  if (!hash) throw new MetaError("Meta did not accept the ad image.");
+  return hash as string;
+}
+
+/** Upload an ad video from a public URL and wait until Meta has processed it. */
+async function uploadVideo(actId: string, token: string, url: string) {
+  const v = await graph(`/${actId}/advideos`, { token, method: "POST", body: { file_url: url } });
+  for (let i = 0; i < 60; i++) {
+    const st = await graph(`/${v.id}`, { token, params: { fields: "status" } }).catch(() => null);
+    const state = st?.status?.video_status;
+    if (state === "ready") return v.id as string;
+    if (state === "error") throw new MetaError("Meta could not process the video. Use an MP4 or MOV file.");
+    await sleep(i < 5 ? 2000 : 5000);
+  }
+  throw new MetaError("Meta is still processing the video. Try again in a few minutes.");
+}
+
+async function videoThumb(token: string, videoId: string) {
+  const t = await graph(`/${videoId}/thumbnails`, { token }).catch(() => ({ data: [] }));
+  const list: any[] = t.data || [];
+  return (list.find((x) => x.is_preferred) || list[0])?.uri as string | undefined;
+}
+
+/**
+ * The creative for any format. `preview` builds it without uploading (picture URLs instead of
+ * image hashes) so Meta can draw a preview before anything is created.
+ */
+export async function buildCreativeSpec(actId: string, token: string, input: CreateCampaignInput, preview = false): Promise<any> {
+  const c = input.creative;
+  const format: AdFormat = c.format || "image";
+
+  if (format === "existing") {
+    if (!c.existingPostId) throw new MetaError("Choose the post to boost.");
+    if (c.existingPlatform === "instagram") {
+      if (!c.instagramId) throw new MetaError("This Page has no Instagram account linked.");
+      return { object_id: c.pageId, instagram_user_id: c.instagramId, source_instagram_media_id: c.existingPostId };
+    }
+    return { object_story_id: c.existingPostId.includes("_") ? c.existingPostId : `${c.pageId}_${c.existingPostId}` };
+  }
+
+  const link = landingLink(input);
+  const cta = ctaFor(input, link);
+  const spec: any = { page_id: c.pageId };
+  if (c.instagramId) spec.instagram_user_id = c.instagramId;
+
+  if (format === "video") {
+    if (!c.videoUrl) throw new MetaError("Add a video for the ad.");
+    if (preview) throw new MetaError("Video previews appear in Meta Ads Manager after the campaign is created.");
+    const videoId = await uploadVideo(actId, token, c.videoUrl);
+    const thumb = c.thumbUrl || (await videoThumb(token, videoId));
+    spec.video_data = {
+      video_id: videoId,
+      ...(thumb ? { image_url: thumb } : {}),
+      message: c.primaryText,
+      title: c.headline,
+      link_description: c.description || undefined,
+      call_to_action: cta,
+    };
+  } else if (format === "carousel") {
+    const cards = (c.cards || []).filter((x) => x?.imageUrl).slice(0, 10);
+    if (cards.length < 2) throw new MetaError("A carousel needs at least 2 cards.");
+    const child_attachments = [];
+    for (const card of cards) {
+      const cardLink = isWebsite(input) ? card.link || link : link;
+      child_attachments.push({
+        link: cardLink,
+        ...(preview ? { picture: card.imageUrl } : { image_hash: await uploadImage(actId, token, card.imageUrl) }),
+        name: card.headline || c.headline,
+        description: card.description || undefined,
+        call_to_action: isWebsite(input) ? { type: c.cta || "LEARN_MORE", value: { link: cardLink } } : cta,
+      });
+    }
+    spec.link_data = { link, message: c.primaryText, child_attachments, multi_share_optimized: true, multi_share_end_card: false, call_to_action: cta };
+  } else {
+    if (!c.imageUrl) throw new MetaError("Add an image for the ad.");
+    spec.link_data = {
+      link,
+      message: c.primaryText,
+      name: c.headline,
+      description: c.description || undefined,
+      call_to_action: cta,
+      ...(preview ? { picture: c.imageUrl } : { image_hash: await uploadImage(actId, token, c.imageUrl) }),
+    };
+  }
+  const urlTags = String(c.urlTags || "").replace(/^[?&]+/, "").trim();
+  return { object_story_spec: spec, ...(isWebsite(input) && urlTags ? { url_tags: urlTags.slice(0, 500) } : {}) };
+}
+
+/** Meta's own previews of the ad for the main placements (iframe links from facebook.com). */
+export const PREVIEW_FORMATS = [
+  ["MOBILE_FEED_STANDARD", "Facebook Feed"],
+  ["INSTAGRAM_STANDARD", "Instagram Feed"],
+  ["INSTAGRAM_STORY", "Instagram Stories"],
+  ["INSTAGRAM_REELS", "Instagram Reels"],
+  ["FACEBOOK_STORY_MOBILE", "Facebook Stories"],
+] as const;
+
+export async function generatePreviews(actId: string, token: string, input: CreateCampaignInput) {
+  const creative = await buildCreativeSpec(actId, token, input, true);
+  const out = await Promise.all(
+    PREVIEW_FORMATS.map(async ([format, label]) => {
+      try {
+        const r = await graph(`/${actId}/generatepreviews`, { token, params: { creative, ad_format: format } });
+        const body: string = r.data?.[0]?.body || "";
+        const src = (body.match(/src="([^"]+)"/) || [])[1]?.replace(/&amp;/g, "&") || null;
+        return { format, label, src: src && src.startsWith("https://www.facebook.com/") ? src : null, error: null as string | null };
+      } catch (e: any) {
+        return { format, label, src: null, error: e?.message || "Preview not available" };
+      }
+    })
+  );
+  return out;
+}
+
 /** Campaign → ad set → creative → ad, all PAUSED. If any step fails the campaign is removed again. */
 export async function createFullCampaign(actId: string, token: string, currency: string, input: CreateCampaignInput) {
   const obj = OBJECTIVES[input.objective];
@@ -287,43 +464,52 @@ export async function createFullCampaign(actId: string, token: string, currency:
   if (!input.name?.trim()) throw new MetaError("Give the campaign a name.");
   if (!(input.budget > 0)) throw new MetaError("Enter a budget.");
   if (input.budgetType === "lifetime" && !input.endTime) throw new MetaError("A lifetime budget needs an end date.");
-  if (input.objective === "OUTCOME_LEADS" && !input.creative.leadFormId) throw new MetaError("Choose an instant form for a Leads campaign.");
-  if (input.objective !== "OUTCOME_LEADS" && !input.creative.link) throw new MetaError("Add the website link people go to.");
-  if (!input.creative.imageUrl) throw new MetaError("Add an image for the ad.");
+  const format = input.creative.format || "image";
+  if (input.objective === "OUTCOME_LEADS" && !input.creative.leadFormId && format !== "existing") throw new MetaError("Choose an instant form for a Leads campaign.");
+  if (isWebsite(input) && format !== "existing" && !input.creative.link) throw new MetaError("Add the website link people go to.");
+  if (destinationOf(input) === "instagram" && !input.creative.instagramId) throw new MetaError("Instagram Direct ads need an Instagram account linked to the Page.");
 
   const targeting = buildTargeting(input);
   const budgetField = input.budgetType === "daily" ? "daily_budget" : "lifetime_budget";
   const status = "PAUSED";
+  const costCap = input.bid?.strategy === "COST_CAP" && Number(input.bid.amount) > 0;
 
   const campaign = await graph(`/${actId}/campaigns`, {
     token,
     method: "POST",
     body: {
       name: input.name.trim(),
-      objective: input.objective,
+      objective: metaObjective(input.objective),
       status,
       special_ad_categories: input.specialAdCategories?.length ? input.specialAdCategories : [],
       [budgetField]: toMinor(input.budget, currency),
-      bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+      bid_strategy: costCap ? "COST_CAP" : "LOWEST_COST_WITHOUT_CAP",
     },
   });
 
   try {
+    const dest = destinationOf(input);
     const adsetBody: any = {
       name: `${input.name.trim()} · Ad set`,
       campaign_id: campaign.id,
       billing_event: "IMPRESSIONS",
+      // Traffic to WhatsApp still optimises for link clicks; Messages optimises for conversations
       optimization_goal: obj.optimization,
       targeting,
       status,
       start_time: input.startTime || undefined,
       end_time: input.endTime || undefined,
+      ...(costCap ? { bid_amount: toMinor(Number(input.bid!.amount), currency) } : {}),
     };
     if (input.objective === "OUTCOME_LEADS") {
       adsetBody.promoted_object = { page_id: input.creative.pageId };
       adsetBody.destination_type = "ON_AD";
+    } else if (dest !== "website") {
+      adsetBody.promoted_object = { page_id: input.creative.pageId };
+      adsetBody.destination_type = dest === "whatsapp" ? "WHATSAPP" : dest === "messenger" ? "MESSENGER" : "INSTAGRAM_DIRECT";
+    } else if (input.objective === "OUTCOME_ENGAGEMENT") {
+      adsetBody.destination_type = "ON_POST";
     }
-    if (input.objective === "OUTCOME_ENGAGEMENT") adsetBody.destination_type = "ON_POST";
     const adset = await graph(`/${actId}/adsets`, { token, method: "POST", body: adsetBody });
 
     // Read back what Meta actually saved, so the person sees the real delivery locations
@@ -335,25 +521,8 @@ export async function createFullCampaign(actId: string, token: string, currency:
       /* not critical */
     }
 
-    const bytes = await imageBytes(input.creative.imageUrl);
-    const img = await graph(`/${actId}/adimages`, { token, method: "POST", body: { bytes: bytes.toString("base64") } });
-    const hash = (Object.values(img.images || {})[0] as any)?.hash;
-    if (!hash) throw new MetaError("Meta did not accept the ad image.");
-
-    const c = input.creative;
-    const link = input.objective === "OUTCOME_LEADS" ? c.link || "https://fb.me/" : c.link;
-    const cta: any = { type: c.cta || "LEARN_MORE", value: input.objective === "OUTCOME_LEADS" ? { lead_gen_form_id: c.leadFormId } : { link } };
-    const spec: any = {
-      page_id: c.pageId,
-      link_data: { image_hash: hash, link, message: c.primaryText, name: c.headline, description: c.description || undefined, call_to_action: cta },
-    };
-    const urlTags = String(c.urlTags || "").replace(/^[?&]+/, "").trim();
-    if (c.instagramId) spec.instagram_user_id = c.instagramId;
-    const creative = await graph(`/${actId}/adcreatives`, {
-      token,
-      method: "POST",
-      body: { name: `${input.name.trim()} · Creative`, object_story_spec: spec, url_tags: input.objective !== "OUTCOME_LEADS" && urlTags ? urlTags.slice(0, 500) : undefined },
-    });
+    const creativeSpec = await buildCreativeSpec(actId, token, input);
+    const creative = await graph(`/${actId}/adcreatives`, { token, method: "POST", body: { name: `${input.name.trim()} · Creative`, ...creativeSpec } });
 
     const ad = await graph(`/${actId}/ads`, {
       token,

@@ -10,7 +10,7 @@
 
 export type IntegrationKind = "native" | "soon";
 
-export type StatusKey = "whatsapp" | "googleSheets" | "razorpay" | "metaCatalog";
+export type StatusKey = "whatsapp" | "googleSheets" | "razorpay" | "metaCatalog" | "facebook" | "instagram" | "metaAds" | "metaLeads";
 
 export interface Integration {
   id: string;
@@ -64,14 +64,14 @@ export const INTEGRATIONS: Integration[] = [
     powers: ["Live Chat", "Campaigns", "Templates"], kind: "native", href: "/settings", statusKey: "whatsapp", popular: true,
   },
   {
-    id: "instagram", name: "Instagram Direct", mark: "IG", color: "#E1306C", category: "channels",
-    description: "Reply to Instagram DMs and story mentions from the same team inbox.",
-    powers: ["Live Chat", "Leads"], kind: "soon", popular: true,
+    id: "instagram", name: "Instagram", mark: "IG", color: "#E1306C", category: "channels",
+    description: "Publish posts, reels, stories and carousels, reply to DMs and comments, and see insights — all from AllChat.",
+    powers: ["Social Inbox", "Posts & Reels", "Comments", "Insights"], kind: "native", href: "/social/accounts", statusKey: "instagram", popular: true,
   },
   {
-    id: "messenger", name: "Facebook Messenger", mark: "FB", color: "#0084FF", category: "channels",
-    description: "Handle Facebook Page messages alongside WhatsApp chats.",
-    powers: ["Live Chat", "Leads"], kind: "soon",
+    id: "messenger", name: "Facebook Pages & Messenger", mark: "FB", color: "#1877F2", category: "channels",
+    description: "Connect your Pages to publish posts and videos, answer Messenger chats and comments, and track Page insights.",
+    powers: ["Social Inbox", "Posts & Videos", "Comments", "Insights"], kind: "native", href: "/social/accounts", statusKey: "facebook", popular: true,
   },
   {
     id: "telegram", name: "Telegram", mark: "TG", color: "#229ED9", category: "channels",
@@ -207,14 +207,19 @@ export const INTEGRATIONS: Integration[] = [
 
   /* ---------------- Lead sources & ads ---------------- */
   {
+    id: "meta-ads", name: "Meta Ads (Facebook & Instagram)", mark: "Ads", color: "#0866FF", category: "leads",
+    description: "Create and run ad campaigns — image, video, carousel or boosted posts — with budgets, audiences, map targeting and live results.",
+    powers: ["Ad Campaigns", "Ad Performance", "Billing"], kind: "native", href: "/meta-ads", statusKey: "metaAds", popular: true,
+  },
+  {
     id: "fb-lead-ads", name: "Facebook & Instagram Lead Ads", mark: "LA", color: "#1877F2", category: "leads",
-    description: "New ad leads land in your Lead Pipeline and get an instant WhatsApp welcome.",
-    powers: ["Lead Pipeline", "Drip Campaigns"], kind: "soon", popular: true,
+    description: "New ad leads land in your Lead Pipeline and All Contacts, with an optional instant WhatsApp welcome.",
+    powers: ["Lead Pipeline", "Contacts", "WhatsApp"], kind: "native", href: "/lead-ads/settings", statusKey: "metaLeads", popular: true,
   },
   {
     id: "ctwa", name: "Click-to-WhatsApp Ads", mark: "CTW", color: "#128C7E", category: "leads",
-    description: "Track which ad started each chat and auto-tag the contact.",
-    powers: ["Live Chat", "Tags"], kind: "soon",
+    description: "Create ads whose button opens a WhatsApp chat with you — new chats land in Live Chat.",
+    powers: ["Live Chat", "Meta Ads"], kind: "native", href: "/meta-ads/create", statusKey: "metaAds",
   },
   {
     id: "google-lead-forms", name: "Google Ads Lead Forms", mark: "G", color: "#FBBC04", category: "leads",
