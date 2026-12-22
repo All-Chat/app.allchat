@@ -10,8 +10,7 @@ import {
   CheckCircle2, XCircle, Wallet, AlertCircle, IndianRupee,
   ArrowRight, TrendingUp, CreditCard, Info, Users, Clock, PlusCircle, Trash2, Pencil, Cog, Plug } from "lucide-react";
 import Link from "next/link";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import Sidebar from "@/components/Sidebar";
 import SecurityCard from "@/components/SecurityCard";
 import BusinessDetailsCard from "@/components/BusinessDetailsCard";
@@ -1010,7 +1009,6 @@ const handleEmbeddedSignup = () => {
 
         </div>
       </div>
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

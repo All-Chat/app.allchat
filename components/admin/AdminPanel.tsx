@@ -22,13 +22,12 @@ import {
   RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
   History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   CheckCircle2, XCircle, MessageSquare, Gift, Sparkles,
-  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal, MessageCircleCode
+  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal, MessageCircleCode, Cpu,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
+import { toast } from "react-toastify";
 import MetaAdminCard from "@/components/admin/MetaAdminCard";
 import IntegrationAppsEditor from "@/components/admin/IntegrationAppsEditor";
 import ConnectedAppsAdminCard from "@/components/admin/ConnectedAppsAdminCard";
-import "react-toastify/dist/ReactToastify.css";
 
 const PLAN_PRESETS = [
   { label: "1 Hour", value: "1h" }, { label: "6 Hours", value: "6h" }, { label: "1 Day", value: "1d" }, { label: "3 Days", value: "3d" },
@@ -576,6 +575,9 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                 </Link>
                 <Link href="/admin/campaign-management" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-emerald-200 text-[#0aa955] text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-emerald-50 transition-all w-full sm:w-auto">
                   <ClipboardList size={16} /> Campaign Management
+                </Link>
+                <Link href="/admin/workers" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-amber-200 text-amber-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-amber-50 transition-all w-full sm:w-auto">
+                  <Cpu size={16} /> Workers
                 </Link>
               </>
             )}
@@ -1506,7 +1508,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         </div>
       )}
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

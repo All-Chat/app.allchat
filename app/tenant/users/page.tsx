@@ -9,8 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import {
   Users, UserPlus, Loader2, X, Search, Eye, EyeOff, KeyRound, Gauge, LayoutGrid, User as UserIcon,
   Trash2, Ban, Play, ArrowLeftRight, Wand2, Copy, RotateCcw, Phone, Infinity as InfinityIcon, Check,
@@ -178,7 +177,6 @@ export default function TenantUsersPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
-      <ToastContainer position="top-right" autoClose={3000} />
       <Sidebar />
       <main className="md:ml-64 min-h-screen">
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:p-10">

@@ -24,8 +24,7 @@ import {
   LayoutTemplate, MessageSquare, Droplets, Plus, ChevronDown, Check, AlertTriangle, Filter, FilterX, CheckCircle,
   Clock, Ban, FileSpreadsheet, ExternalLink, Link2, X, Layers, ChevronLeft, ChevronRight,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 
 const fmtDate = (d: any) => (d ? new Date(d).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—");
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10}%` : "0%");
@@ -235,7 +234,6 @@ function ReportsInner() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
-      <ToastContainer position="bottom-right" autoClose={3000} />
       <Sidebar />
 
       {/* Excel download dialog */}

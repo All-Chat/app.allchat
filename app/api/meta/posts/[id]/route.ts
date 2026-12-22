@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import mongoose from "mongoose";
-import { after } from "next/server";
+import { handOver } from "@/lib/work/hand-over";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
 import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
-import { publishPost, validatePost } from "@/lib/meta-publish";
+import { validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
 export const maxDuration = 600;
@@ -50,7 +50,7 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
     post.attempts = 0;
     post.markModified("targets");
     await post.save();
-    after(() => publishPost(String(post._id)).catch(() => {}));
+    await handOver("social", "publish", { postId: String(post._id) }, `post:${post._id}`);
     return Response.json({ success: true, post });
   }
 
@@ -102,7 +102,7 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   post.attempts = 0;
   await post.save();
   if (goingOut) countUsage(actor.ownerId, "socialPosts");
-  if (action === "publish") after(() => publishPost(String(post._id)).catch(() => {}));
+  if (action === "publish") await handOver("social", "publish", { postId: String(post._id) }, `post:${post._id}`);
   return Response.json({ success: true, post });
 });
 

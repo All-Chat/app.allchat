@@ -11,8 +11,7 @@ import {
   Play, Pause, RefreshCw, Clock, Database, Loader2, 
   ArrowLeft, CheckCircle, User, Phone, Tag, AlertCircle
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import Link from "next/link";
 
 function ManageContent() {
@@ -319,7 +318,6 @@ function ManageContent() {
 
         </div>
       </div>
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

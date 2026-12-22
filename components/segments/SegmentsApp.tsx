@@ -11,8 +11,7 @@ import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import * as XLSX from "xlsx";
 import {
   Filter, Plus, Trash2, Pencil, Copy, Download, Loader2, X, Users, ChevronDown, Search,
@@ -462,7 +461,6 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
-      <ToastContainer position="top-right" autoClose={3000} />
       <Sidebar />
       <main className="md:ml-64 min-h-screen flex flex-col">
         <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:p-10 py-6 space-y-6">

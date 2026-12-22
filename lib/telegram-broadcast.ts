@@ -5,6 +5,7 @@
  * reached yet; scheduled ones are started by the background loop in instrumentation.ts).
  */
 import { promises as fs } from "fs";
+import { handOver } from "@/lib/work/hand-over";
 import { TelegramBot, TelegramBroadcast, TelegramChat, TelegramMessage } from "@/models/Telegram";
 import { TgError, sendRich, tg, botToken, buttonsMarkup, fillVars, toTelegramHtml, type RichMedia, type TgButton } from "@/lib/telegram";
 import { isTgMediaName, readTgMedia, removeTgMedia, tgMediaPath } from "@/lib/telegram-media";
@@ -171,8 +172,8 @@ export async function runDueBroadcasts() {
     { $set: { "edit.status": "done" } }
   );
   const due = await TelegramBroadcast.find({ status: "scheduled", scheduledAt: { $lte: new Date() } }).select("_id").limit(5).lean();
-  // Not awaited: each run claims its broadcast, so a long one never holds up the others
-  for (const d of due) runBroadcast(String(d._id)).catch(() => {});
+  // One job each, so several Telegram workers send them side by side
+  for (const d of due) await handOver("telegram", "broadcast", { id: String(d._id) }, `tg:${d._id}`);
   return due.length;
 }
 

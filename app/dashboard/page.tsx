@@ -43,8 +43,7 @@ import {
   ArrowLeft,
   MoreVertical,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import MessageLimit, { LowLimitAlert, useMessageLimits } from "@/components/MessageLimit";
 import { StatCard, BarChart, DonutChart, ProgressRing, ChartCard } from "@/components/ui/Charts";
@@ -174,7 +173,7 @@ export default function DashboardPage() {
     }
   };
 
-  const fetchDashboardStats = async () => {
+  const fetchDashboardStats = async (again = false) => {
     try {
       const res = await fetch("/api/dashboard/stats", { cache: "no-store" });
       const data = await res.json();
@@ -187,6 +186,8 @@ export default function DashboardPage() {
         });
         setCampaignsData(data.campaigns);
         setPhoneDetails(data.phoneDetails);
+        // Saved numbers came first; the new ones are ready a moment later
+        if (data.refreshing && again) setTimeout(() => fetchDashboardStats(), 2500);
 
         if (data.billing) {
           setBillingData({
@@ -207,9 +208,10 @@ export default function DashboardPage() {
   useEffect(() => {
     if (status === "authenticated") {
       fetchTemplates();
-      fetchDashboardStats();
+      fetchDashboardStats(true);
 
       const interval = setInterval(() => {
+        if (document.hidden) return;
         fetchTemplates();
         fetchDashboardStats();
       }, 30000);
@@ -891,7 +893,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={2000} />
     </div>
   );
 }

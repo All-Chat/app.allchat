@@ -21,8 +21,7 @@ import {
   Clock, MessageSquare, LayoutTemplate, Users, ArrowDown, Send, AlertCircle, Check, ArrowUp,
   ClipboardPaste, Filter, Link as LinkIcon, Image as ImageIcon, Film, FileText, Columns3, Eye, Copy, Save, Sheet, RefreshCw,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 
 type Unit = "minutes" | "hours" | "days";
 type Contact = { phone: string; name: string; fields?: Record<string, string> };
@@ -590,7 +589,6 @@ function CreateDripCampaignInner() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
-      <ToastContainer position="top-right" autoClose={3000} />
       <Sidebar />
       <main className="md:ml-64 p-4 sm:p-6 lg:p-10">
         <div className="max-w-5xl mx-auto space-y-6">

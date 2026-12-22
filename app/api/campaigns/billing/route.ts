@@ -2,12 +2,15 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
-import CampaignReport from "@/models/CampaignReport";
+import { NO_STATS, readCampaignStats } from "@/lib/campaign-stats";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getPriceForRecipient } from "@/lib/billing";
-import mongoose from "mongoose";
+import { Job } from "@/lib/queue";
+
+/** A free worker takes a new campaign within a second or two. */
+const WAITING_AFTER_MS = 4000;
 
 export async function GET() {
   try {
@@ -26,29 +29,14 @@ export async function GET() {
       .select({ _id: 1, name: 1, templateName: 1, templateCategory: 1, status: 1, totalMessages: 1, sentCount: 1, failedCount: 1, totalDeducted: 1, pricePerMessage: 1, scheduledAt: 1, scheduleNote: 1, createdAt: 1, updatedAt: 1, startedAt: 1, completedAt: 1, liveStats: 1, phoneNumbers: { $slice: 1 } })
       .lean();
 
-    const campaignIds = campaigns.map((c: any) => new mongoose.Types.ObjectId(c._id));
+    const { stats: statsMap, refreshing } = await readCampaignStats(campaigns as any[]);
 
-    // ✅ FIX: Aggregate count AND chargedAmount (which is 0 for refunded messages)
-    const statsAgg = await CampaignReport.aggregate([
-      { $match: { campaignId: { $in: campaignIds } } },
-      { 
-        $group: { 
-          _id: { campaignId: "$campaignId", status: "$status" }, 
-          count: { $sum: 1 },
-          totalCharged: { $sum: "$chargedAmount" } // ✅ Sum up the actual charged amount
-        } 
-      }
-    ]);
-
-    const statsMap: Record<string, any> = {};
-    statsAgg.forEach((item: any) => {
-      const cid = item._id.campaignId.toString();
-      const status = (item._id.status || "pending").toLowerCase();
-      if (!statsMap[cid]) statsMap[cid] = { sent: 0, delivered: 0, read: 0, replied: 0, failed: 0, invalid: 0, duplicate: 0, docCount: 0, totalCharged: 0 };
-      if (statsMap[cid].hasOwnProperty(status)) statsMap[cid][status] += item.count;
-      statsMap[cid].docCount += item.count;
-      statsMap[cid].totalCharged += item.totalCharged || 0;
-    });
+    // Started, but every worker is busy: the card tells the user to wait
+    const running = campaigns.filter((c: any) => c.status === "running").map((c: any) => String(c._id));
+    const line: any[] = running.length
+      ? await Job.find({ queue: "campaign-processing", status: "pending", "data.campaignId": { $in: running }, createdAt: { $lt: new Date(Date.now() - WAITING_AFTER_MS) } }).select("data.campaignId").lean()
+      : [];
+    const waiting = new Set(line.map((j) => String(j.data?.campaignId)));
 
     const mappedCampaigns = campaigns.map((c: any) => {
       const rawCategory = String(c.templateCategory || "").trim().toUpperCase();
@@ -56,7 +44,7 @@ export async function GET() {
       // Same rule as the actual charge: the recipient's country price, else the category price
       const currentPrice = getPriceForRecipient(user, category, c.phoneNumbers?.[0]);
 
-      const stats = statsMap[c._id.toString()] || {};
+      const stats = statsMap.get(String(c._id)) || NO_STATS;
       const docCount = stats.docCount || 0;
       const totalMessages = c.totalMessages || docCount || 0;
 
@@ -80,12 +68,12 @@ export async function GET() {
       }
 
       // ✅ CRITICAL FIX: Use the exact totalCharged amount from the aggregation. This is already Net (Spend - Refunds).
-      const finalTotalDeducted = Number(stats.totalCharged || 0);
+      const finalTotalDeducted = Number(stats.charged || 0);
 
-      return { ...c, status: finalStatus, currentPrice, totalDeducted: finalTotalDeducted, liveStats: finalLiveStats };
+      return { ...c, status: finalStatus, currentPrice, waiting: finalStatus === "running" && waiting.has(String(c._id)), totalDeducted: finalTotalDeducted, liveStats: finalLiveStats };
     });
 
-    return NextResponse.json({ success: true, campaigns: mappedCampaigns });
+    return NextResponse.json({ success: true, campaigns: mappedCampaigns, refreshing });
   } catch (error) {
     console.error("Error in campaign billing:", error);
     return NextResponse.json({ success: false }, { status: 500 });

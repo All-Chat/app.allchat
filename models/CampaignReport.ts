@@ -35,5 +35,7 @@ const CampaignReportSchema = new mongoose.Schema({
 });
 
 CampaignReportSchema.index({ campaignId: 1, phone: 1 }, { unique: true });
+// The sender asks for "the next waiting people of this campaign" for every 20 messages
+CampaignReportSchema.index({ campaignId: 1, status: 1, index: 1 });
 
 export default mongoose.models.CampaignReport || mongoose.model("CampaignReport", CampaignReportSchema);

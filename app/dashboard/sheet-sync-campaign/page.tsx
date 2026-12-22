@@ -13,8 +13,7 @@ import Link from "next/link";
 import {
   ArrowLeft, Save, Clock, Loader2, Database, FileSpreadsheet, 
   Tag, Link as LinkIcon, Sparkles, Image as ImageIcon, Film, FileText, Upload, X, FilePlus2 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
@@ -432,7 +431,6 @@ export default function CreateSheetCampaign() {
 
         </div>
       </div>
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

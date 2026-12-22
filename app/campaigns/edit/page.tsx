@@ -19,8 +19,7 @@ import {
   Ban, ShieldCheck, Plus, ChevronDown,
   Gauge, Infinity as InfinityIcon, Filter, Scissors
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSearchParams } from "next/navigation";
 
 function EditCampaignContent() {
@@ -1166,7 +1165,6 @@ function EditCampaignContent() {
         </div>
       )}
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

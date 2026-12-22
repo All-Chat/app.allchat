@@ -17,6 +17,9 @@ const JobSchema = new mongoose.Schema({
   opts: { type: Object, default: {} },
 });
 
+// "The oldest waiting job of this queue": asked every second by the workers
+JobSchema.index({ queue: 1, status: 1, createdAt: 1 });
+
 const CacheSchema = new mongoose.Schema({
   key: { type: String, required: true, unique: true, index: true },
   value: { type: String, required: true },

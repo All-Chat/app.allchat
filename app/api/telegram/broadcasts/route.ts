@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { after } from "next/server";
+import { handOver } from "@/lib/work/hand-over";
 import { TelegramBroadcast, TelegramChat } from "@/models/Telegram";
 import { tgRoute, requireBot, requireLimit, countUsage, TgError } from "@/lib/telegram";
-import { parseBroadcastInput, broadcastView, runBroadcast, parseWhen } from "@/lib/telegram-broadcast";
+import { parseBroadcastInput, broadcastView, parseWhen } from "@/lib/telegram-broadcast";
 
 export const runtime = "nodejs";
 export const maxDuration = 800;
@@ -47,13 +47,14 @@ export const POST = tgRoute(
       media: input.media || undefined,
       buttons: input.buttons,
       clicks: input.buttons.map(() => 0),
-      status: action === "schedule" ? "scheduled" : "draft",
-      scheduledAt,
+      // "Send" = due now: the Telegram worker starts it at once
+      status: action === "draft" ? "draft" : "scheduled",
+      scheduledAt: action === "send" ? new Date() : scheduledAt,
       createdBy: actor.actorId,
       createdByName: actor.actorName,
     });
     if (action !== "draft") countUsage(actor.ownerId, "telegramBroadcasts");
-    if (action === "send") after(() => runBroadcast(String(b._id)));
+    if (action === "send") await handOver("telegram", "broadcast", { id: String(b._id) }, `tg:${b._id}`);
     return Response.json({ success: true, broadcast: broadcastView(b) });
   },
   { pages: ["/telegram/broadcasts"] }

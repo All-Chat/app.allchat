@@ -1,13 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Shopify and WooCommerce call this address with order / fulfillment / checkout events.
 // The token in the path finds the store; the signature proves the event really came from it.
-// We answer straight away (Shopify allows 5 seconds) and send WhatsApp messages just after.
-import { NextResponse, after } from "next/server";
+// We answer straight away (Shopify allows 5 seconds) and the e-commerce worker sends the WhatsApp messages.
+import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import StoreConnection from "@/models/StoreConnection";
 import { verifyShopifyWebhook } from "@/lib/stores/shopify";
 import { verifyWooWebhook } from "@/lib/stores/woocommerce";
-import { handleShopifyWebhook, handleWooWebhook, storeCreds } from "@/lib/stores/service";
+import { storeCreds } from "@/lib/stores/service";
+import { handOver } from "@/lib/work/hand-over";
 import { isAppBlocked } from "@/lib/integration-access";
 
 export const runtime = "nodejs";
@@ -33,7 +34,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string 
     } catch {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
-    after(() => handleShopifyWebhook(conn, topic, body).catch((e) => console.error(`[Stores] Shopify ${topic}:`, e?.message)));
+    await handOver("ecommerce", "store-event", { connectionId: String(conn._id), topic, body });
     return NextResponse.json({ ok: true });
   }
 
@@ -48,7 +49,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string 
   } catch {
     return NextResponse.json({ ok: false }, { status: 400 });
   }
-  after(() => handleWooWebhook(conn, topic, body).catch((e) => console.error(`[Stores] WooCommerce ${topic}:`, e?.message)));
+  await handOver("ecommerce", "store-event", { connectionId: String(conn._id), topic, body });
   return NextResponse.json({ ok: true });
 }
 

@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { connectDB } from "@/lib/mongodb";
+import { forgetCampaignStats } from "@/lib/campaign-stats";
 import Campaign from "@/models/Campaign";
 import ScheduledTrigger from "@/models/ScheduledTrigger";
 import User from "@/models/User";
@@ -232,6 +233,8 @@ export async function POST(req: Request) {
         },
         { status: 404 }
       );
+
+    await forgetCampaignStats(id);
 
     // ─── Handle scheduled trigger ───
     try {

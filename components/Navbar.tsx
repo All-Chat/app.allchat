@@ -21,8 +21,7 @@ import {
   Loader2,
   Undo2,
 } from "lucide-react";
-import { ToastContainer, toast } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession, signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
 import CommandPalette, { pushRecent } from "./CommandPalette";
@@ -366,7 +365,6 @@ export default function Navbar() {
         </div>
       )}
 
-      <ToastContainer position="top-right" autoClose={2000} theme={resolvedTheme === "dark" ? "dark" : "light"} />
     </>
   );
 }

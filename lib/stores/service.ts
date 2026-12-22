@@ -417,7 +417,7 @@ export async function handleCodReply(userId: string, from: string, payload: stri
 
 /* ------------------------------------------------------------------ cart reminders */
 
-/** Every minute (instrumentation.ts): remind carts whose delay has passed. */
+/** Every minute (e-commerce worker): remind carts whose delay has passed. */
 export async function runDueCartReminders() {
   await connectDB();
   // Carts older than 3 days without a reminder are too late to chase.
@@ -462,4 +462,12 @@ export async function runDueCartReminders() {
     }
   }
   return sent;
+}
+
+/** A store event the webhook already checked (e-commerce worker). */
+export async function handleStoreEvent(connectionId: string, topic: string, body: any) {
+  await connectDB();
+  const conn: any = await StoreConnection.findById(connectionId).select("+webhookToken +webhookSecret");
+  if (!conn) return;
+  await (conn.platform === "shopify" ? handleShopifyWebhook(conn, topic, body) : handleWooWebhook(conn, topic, body));
 }

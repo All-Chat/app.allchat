@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { after } from "next/server";
+import { handOver } from "@/lib/work/hand-over";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
 import { metaRoute, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
-import { publishPost, validatePost } from "@/lib/meta-publish";
+import { validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
 export const maxDuration = 600;
@@ -67,7 +67,7 @@ export const POST = metaRoute(async (actor, req: Request) => {
   if (action === "publish") {
     // Instagram videos can take minutes to process: answer now, publish in the background.
     await SocialPost.updateOne({ _id: post._id }, { $set: { status: "scheduled" } });
-    after(() => publishPost(String(post._id)).catch((e) => console.error("[Social] publish:", e?.message)));
+    await handOver("social", "publish", { postId: String(post._id) }, `post:${post._id}`);
   }
   return Response.json({ success: true, post });
 });

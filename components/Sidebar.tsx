@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, allNavLinks, type NavLink, type NavCategory } from "./navConfig";
@@ -15,6 +15,7 @@ import { useHiddenLinks, isLinkDisabled as linkDisabled, isPathDisabled } from "
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const { data: session } = useSession();
 
   const [mounted, setMounted] = useState(false);
@@ -170,6 +171,8 @@ export default function Sidebar() {
     return (
       <Link
         href={item.href}
+        // Loads the page while the mouse is on its way, so a click opens it at once
+        onMouseEnter={() => router.prefetch(item.href)}
         className={`group relative flex items-center gap-3 py-2 px-3 rounded-xl whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
           isActive
             ? "bg-gradient-to-r from-emerald-500 to-emerald-600 text-white font-semibold shadow-md shadow-emerald-500/25"

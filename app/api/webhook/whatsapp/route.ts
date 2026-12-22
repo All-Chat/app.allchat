@@ -29,6 +29,7 @@ import mongoose from "mongoose";
 import { Job, Cache } from "@/lib/queue";
 import { describeOrder, saveWhatsAppOrder, onOrderReceived, handleCheckoutReply } from "@/lib/orders";
 import { emitEvent } from "@/lib/integrations/server";
+import { storeDeliveryUpdates } from "@/lib/delivery-updates";
 import { handleCodReply, COD_PREFIX } from "@/lib/stores/service";
 import { isActionStep, runActionStep, exitTargets } from "@/lib/workflow-actions";
 
@@ -53,31 +54,6 @@ const TransactionSchema = new mongoose.Schema({
 const Transaction =
   mongoose.models.Transaction ||
   mongoose.model("Transaction", TransactionSchema);
-
-const statusPriority: Record<string, number> = {
-  pending: 1,
-  queued: 2,
-  sent: 3,
-  delivered: 4,
-  read: 5,
-};
-
-function shouldUpdateStatus(currentStatus: string, newStatus: string): boolean {
-  const currentPriority = statusPriority[currentStatus] || 0;
-  const newPriority = statusPriority[newStatus] || 0;
-
-  if (newStatus === "failed" || newStatus === "invalid") {
-    return (
-      currentPriority < 4 &&
-      currentStatus !== "failed" &&
-      currentStatus !== "invalid"
-    );
-  }
-
-  if (currentStatus === "failed" || currentStatus === "invalid") return false;
-
-  return newPriority > currentPriority;
-}
 
 function normalizePhone(val: any): string {
   return String(val || "").replace(/\D/g, "").slice(-10);
@@ -218,89 +194,6 @@ async function chargeOutgoingMessage(
   } catch (err) {
     console.error("Error charging outgoing message:", err);
   }
-}
-
-// ===========================================================================
-// REFUND HANDLER — FOR FAILED CAMPAIGN MESSAGES
-// ===========================================================================
-async function processBalanceRefund(
-  campaignId: any,
-  reportId: any,
-  prevStatus: string,
-  newStatus: string,
-  errorText: string | null,
-  wamid: string,
-  reportDataItem: any
-) {
-  try {
-    if (
-      (newStatus === "failed" || newStatus === "invalid") &&
-      ["sent", "delivered", "read"].includes(prevStatus)
-    ) {
-      const campaign: any = await Campaign.findById(campaignId)
-        .select("pricePerMessage userId name templateName")
-        .lean();
-
-      if (!campaign) return;
-
-      const refundAmount =
-        Number(reportDataItem?.chargedAmount) ||
-        Number(campaign.pricePerMessage || 0);
-
-      if (refundAmount <= 0) return;
-
-      let payerId = campaign.userId;
-
-      try {
-        const campaignUser = await User.findById(campaign.userId)
-          .select("parentTenantId")
-          .lean();
-
-        if (campaignUser?.parentTenantId) {
-          const parent = await User.findOne({
-            tenantId: campaignUser.parentTenantId,
-          })
-            .select("_id")
-            .lean();
-
-          if (parent) payerId = parent._id;
-        }
-      } catch (e) {}
-
-      try {
-        await User.updateOne(
-          { _id: payerId },
-          { $inc: { balance: refundAmount } }
-        );
-
-        await Campaign.updateOne(
-          { _id: campaignId },
-          { $inc: { totalDeducted: -refundAmount } }
-        );
-
-        await CampaignReport.updateOne(
-          { _id: reportId },
-          { $set: { charged: false, chargedAmount: 0 } }
-        );
-
-        await Transaction.create({
-          userId: payerId,
-          type: "refund",
-          amount: refundAmount,
-          description: "Refund: Message failed to deliver",
-          status: "success",
-          createdAt: new Date(),
-          metadata: {
-            campaignName: campaign.name,
-            templateName: campaign.templateName,
-            phone: reportDataItem?.phone,
-            wamid,
-            reason: errorText,
-          },
-        });
-      } catch (e) {}
-    }
-  } catch (err) {}
 }
 
 // ===========================================================================
@@ -2212,107 +2105,8 @@ export async function POST(req: NextRequest) {
         }
 
         // -------------------- Status callbacks --------------------
-        for (const statusObj of value.statuses || []) {
-          const { id, status, recipient_id, errors } = statusObj;
-
-          if (["sent", "delivered", "read", "failed"].includes(status)) {
-            emitEvent(num.userId, "message.status", {
-              messageId: id,
-              phone: recipient_id,
-              status,
-              error: status === "failed" ? errors?.[0]?.title || errors?.[0]?.message || "Failed" : null,
-              at: statusObj.timestamp ? new Date(parseInt(statusObj.timestamp) * 1000).toISOString() : new Date().toISOString(),
-            });
-          }
-
-          if (status === "delivered" || status === "read") {
-            await Message.updateOne(
-              { whatsappMessageId: id },
-              {
-                $set: {
-                  status,
-                  error: null,
-                },
-              }
-            );
-          } else if (status === "failed") {
-            await Message.updateOne(
-              { whatsappMessageId: id },
-              {
-                $set: {
-                  status,
-                  // Keep Meta's reason, e.g. "(131053) Media upload error: …"
-                  error: [
-                    errors?.[0]?.code ? `(${errors[0].code})` : "",
-                    errors?.[0]?.title || errors?.[0]?.message || "Failed",
-                    errors?.[0]?.error_data?.details || "",
-                  ].filter(Boolean).join(" ").slice(0, 1000),
-                  errorCode: errors?.[0]?.code ?? null,
-                },
-              }
-            );
-          }
-
-          try {
-            let errorText = null;
-
-            if (status === "failed" || status === "invalid") {
-              errorText = errors?.[0]?.message || "Failed";
-            }
-
-            const report = await CampaignReport.findOne({
-              sentWamid: id,
-            });
-
-            if (report && shouldUpdateStatus(report.status, status)) {
-              const prevStatus = report.status;
-              const updateSet: any = {
-                status,
-                error: errorText,
-              };
-
-              if (status === "delivered") {
-                updateSet.deliveredAt = new Date(
-                  parseInt(statusObj.timestamp) * 1000
-                );
-              }
-
-              if (status === "read") {
-                updateSet.readAt = new Date(
-                  parseInt(statusObj.timestamp) * 1000
-                );
-              }
-
-              await CampaignReport.updateOne(
-                { _id: report._id },
-                { $set: updateSet }
-              );
-
-              await processBalanceRefund(
-                report.campaignId,
-                report._id,
-                prevStatus,
-                status,
-                errorText,
-                id,
-                report
-              );
-
-              await Cache.deleteOne({
-                key: `billing:${num.userId}`,
-              }).catch(() => {});
-
-              await Cache.deleteOne({
-                key: `dashboard:${num.userId}`,
-              }).catch(() => {});
-            }
-          } catch (campErr) {
-            console.error(
-              "Failed to update campaign status:",
-              campErr
-            );
-          }
-        }
+        // Only stored here; the delivery worker saves them (lib/delivery-updates.ts)
+        if (value.statuses?.length) await storeDeliveryUpdates(num.userId, value.statuses);
       }
     }
 

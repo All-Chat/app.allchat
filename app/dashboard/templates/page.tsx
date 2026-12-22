@@ -13,8 +13,7 @@ import {
   Type, Image, Video, FileText, MousePointerClick, ExternalLink, Phone,
   Trash2, Send, Loader2, Upload, X, Globe, AlertTriangle, CheckCircle2,
   Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces, LayoutTemplate, List, ListOrdered, Quote } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 
@@ -1102,7 +1101,6 @@ export default function TemplatesPage() {
           </div>
         </div>
       </main>
-      <ToastContainer position="bottom-right" theme="light" autoClose={5000} />
     </div>
   );
 }

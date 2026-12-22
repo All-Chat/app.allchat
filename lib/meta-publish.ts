@@ -3,6 +3,7 @@
  * Publishing to Facebook Pages and Instagram.
  * Media must be at a public https URL: Meta downloads it from there.
  */
+import { handOver } from "@/lib/work/hand-over";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
 import SocialPost, { ISocialPost } from "@/models/SocialPost";
 import { graph, accountToken, GRAPH_VERSION, MetaError, IG_CAPTION_MAX, IG_HASHTAG_MAX, hashtagCount } from "@/lib/meta-social";
@@ -218,11 +219,9 @@ export async function publishDuePosts() {
     { $set: { status: "failed" } }
   );
   const due = await SocialPost.find({ status: "scheduled", scheduledAt: { $lte: new Date() } }).select("_id").limit(20).lean();
-  let n = 0;
-  for (const p of due) {
-    if (await publishPost(String(p._id))) n++;
-  }
-  return n;
+  // One job each, so a slow video doesn't hold up the other posts
+  for (const p of due) await handOver("social", "publish", { postId: String(p._id) }, `post:${p._id}`);
+  return due.length;
 }
 
 /** Clean and check a post before saving. Returns the errors that block publishing. */

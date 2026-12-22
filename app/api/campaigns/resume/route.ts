@@ -2,8 +2,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
-import CampaignReport from "@/models/CampaignReport";
-import { Job, campaignQueue } from "@/lib/queue";
+import { Job } from "@/lib/queue";
+import { releaseInterrupted, startCampaign } from "@/lib/start-campaign";
 import { campaignNumber, checkCampaign } from "@/lib/message-limit";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
@@ -40,19 +40,19 @@ export async function POST(req: Request) {
     );
 
     // 2. Reset any "queued" reports back to "pending" so they actually get sent!
-    await CampaignReport.updateMany(
-      { campaignId, status: "queued" },
-      { $set: { status: "pending" } }
-    );
+    // (not the ones a worker is sending right now, or they would be sent twice)
+    await releaseInterrupted(campaignId);
 
     // 3. Create a new master job if one doesn't already exist
+    await Job.updateMany({ queue: "campaign-processing", "data.campaignId": campaignId, status: "paused" }, { $set: { status: "pending" } });
     const existingJob = await Job.findOne({ queue: "campaign-processing", "data.campaignId": campaignId, status: { $in: ["pending", "processing"] } }).lean();
     if (!existingJob) {
-      await campaignQueue.add('process-campaign', {
-        campaignId,
-        userId: session.user.id,
-        // Note: Credentials are refetched by the worker or passed here if available
-      });
+      // Start it the normal way, so the job has the number, token and payer it needs.
+      const { status, body } = await startCampaign(campaignId, session.user.id);
+      if (!body.success) {
+        await Campaign.updateOne({ _id: campaignId, status: "running" }, { $set: { status: "paused" } });
+        return NextResponse.json(body, { status });
+      }
     }
 
     return NextResponse.json({ success: true, message: "Campaign resumed. Worker will continue sending." });
