@@ -37,6 +37,24 @@ export async function tg<T = any>(token: string, method: string, body?: Record<s
   } catch {
     throw new TgError("Couldn't reach Telegram. Please try again.", 502);
   }
+  return tgResult<T>(res);
+}
+
+/** Same as tg(), but uploads a file (multipart) in `fileField`. */
+export async function tgUpload<T = any>(token: string, method: string, fields: Record<string, unknown>, fileField: string, bytes: Buffer, fileName: string): Promise<T> {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+  fd.append(fileField, new Blob([new Uint8Array(bytes)]), fileName);
+  let res: Response;
+  try {
+    res = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", body: fd, cache: "no-store" });
+  } catch {
+    throw new TgError("Couldn't reach Telegram. Please try again.", 502);
+  }
+  return tgResult<T>(res);
+}
+
+async function tgResult<T>(res: Response): Promise<T> {
   const data: any = await res.json().catch(() => ({}));
   if (!data?.ok) {
     const code = data?.error_code || res.status;
@@ -169,6 +187,102 @@ export async function sendText(bot: any, chat: any, text: string, by: { id?: str
     const msg = await TelegramMessage.create({ ...base, status: "failed", error });
     if (blocked) await TelegramChat.updateOne({ _id: chat._id }, { $set: { blocked: true } });
     return { msg, ok: false as const, blocked, error };
+  }
+}
+
+/* ------------------------------ Formatting & variables ------------------------------ */
+
+export { TG_VARIABLES, fillVars, toTelegramHtml } from "@/lib/telegram-format";
+import { fillVars, toTelegramHtml } from "@/lib/telegram-format";
+
+export type TgButton = { type: "url" | "reply"; label: string; url?: string };
+
+/** Buttons under a message. Reply buttons carry "bc:<broadcastId>:<index>" so taps can be counted. */
+export function buttonsMarkup(buttons: TgButton[] | undefined, broadcastId?: unknown) {
+  const rows = (buttons || [])
+    .map((b, i) =>
+      b.type === "url" && b.url
+        ? [{ text: b.label.slice(0, 64), url: b.url }]
+        : b.type === "reply" && broadcastId
+          ? [{ text: b.label.slice(0, 64), callback_data: `bc:${String(broadcastId)}:${i}` }]
+          : null
+    )
+    .filter(Boolean);
+  return rows.length ? { inline_keyboard: rows } : undefined;
+}
+
+export type RichMedia = { kind: "photo" | "video" | "animation" | "document"; name: string; fileName: string; fileId?: string };
+
+const MEDIA_SEND: Record<RichMedia["kind"], { method: string; field: string; store: string }> = {
+  photo: { method: "sendPhoto", field: "photo", store: "photo" },
+  video: { method: "sendVideo", field: "video", store: "video" },
+  animation: { method: "sendAnimation", field: "animation", store: "video" },
+  document: { method: "sendDocument", field: "document", store: "document" },
+};
+
+function fileIdOf(r: any, kind: RichMedia["kind"]) {
+  if (kind === "photo") return r?.photo?.[r.photo.length - 1]?.file_id || "";
+  if (kind === "animation") return r?.animation?.file_id || r?.document?.file_id || "";
+  return r?.[kind]?.file_id || "";
+}
+
+/**
+ * Send a formatted message (text, or a photo / video / GIF / file with caption) to one chat,
+ * with variables filled in. The first send of a file uploads it; pass the returned fileId
+ * for every next person so it isn't uploaded again.
+ */
+export async function sendRich(
+  bot: any,
+  chat: any,
+  input: { text: string; media?: RichMedia | null; readFile?: (name: string) => Promise<Buffer>; buttons?: TgButton[] },
+  by: { id?: string | null; name?: string; broadcastId?: any } = {}
+) {
+  const personal = fillVars(input.text || "", chat);
+  const html = toTelegramHtml(personal);
+  const token = botToken(bot);
+  const m = input.media || null;
+  const spec = m ? MEDIA_SEND[m.kind] : null;
+  const base = {
+    userId: bot.userId,
+    chat: chat._id,
+    direction: "out",
+    kind: spec ? spec.store : "text",
+    text: personal,
+    fileName: m?.fileName || "",
+    sentBy: by.id || null,
+    sentByName: by.name || "",
+    broadcastId: by.broadcastId || null,
+  };
+
+  const reply_markup = buttonsMarkup(input.buttons, by.broadcastId);
+  const send = async (parse: boolean) => {
+    if (!m || !spec) return tg(token, "sendMessage", { chat_id: chat.chatId, text: parse ? html : personal, parse_mode: parse ? "HTML" : undefined, reply_markup });
+    const fields = { chat_id: chat.chatId, caption: (parse ? html : personal) || undefined, parse_mode: parse && personal ? "HTML" : undefined, reply_markup };
+    if (m.fileId) return tg(token, spec.method, { ...fields, [spec.field]: m.fileId });
+    if (!input.readFile) throw new TgError("The file is missing. Attach it again.");
+    return tgUpload(token, spec.method, fields, spec.field, await input.readFile(m.name), m.fileName);
+  };
+
+  try {
+    let r: any;
+    try {
+      r = await send(true);
+    } catch (e: any) {
+      // Formatting Telegram can't read (e.g. a stray < or unclosed tag): send it as plain text instead
+      if (e instanceof TgError && /parse entities|can't find end/i.test(e.message)) r = await send(false);
+      else throw e;
+    }
+    const fileId = m ? fileIdOf(r, m.kind) : "";
+    const msg = await TelegramMessage.create({ ...base, status: "sent", fileId, tgMessageId: r?.message_id ?? null });
+    await TelegramChat.updateOne({ _id: chat._id }, { $set: { lastMessageAt: new Date(), lastText: preview(base.kind, personal), lastDirection: "out", blocked: false } });
+    return { msg, ok: true as const, fileId };
+  } catch (e: any) {
+    if (e instanceof TgError && e.code === 429) throw e;
+    const blocked = e instanceof TgError && e.code === 403;
+    const error = blocked ? "This person stopped or blocked your bot, so Telegram won't deliver messages." : e?.message || "Sending failed";
+    const msg = await TelegramMessage.create({ ...base, status: "failed", error });
+    if (blocked) await TelegramChat.updateOne({ _id: chat._id }, { $set: { blocked: true } });
+    return { msg, ok: false as const, blocked, error, fileId: "" };
   }
 }
 
