@@ -295,6 +295,8 @@ export async function sendTemplateForUser(opts: {
   contactName?: string;
   phoneNumberId?: string;
   source: string;
+  /** Optional button parameters: quick-reply payloads, or a URL button's {{1}} suffix. */
+  buttons?: ({ index: number; type: "quick_reply"; payload: string } | { index: number; type: "url"; text: string })[];
 }) {
   await connectDB();
   const filter: any = { userId: opts.userId, name: opts.templateName };
@@ -321,7 +323,14 @@ export async function sendTemplateForUser(opts: {
     template: {
       name: template.name,
       language: { code: language },
-      components: parameters.length ? [{ type: "body", parameters }] : [],
+      components: [
+        ...(parameters.length ? [{ type: "body", parameters }] : []),
+        ...(opts.buttons || []).map((b) =>
+          b.type === "quick_reply"
+            ? { type: "button", sub_type: "quick_reply", index: String(b.index), parameters: [{ type: "payload", payload: b.payload }] }
+            : { type: "button", sub_type: "url", index: String(b.index), parameters: [{ type: "text", text: b.text }] }
+        ),
+      ],
     },
   });
 

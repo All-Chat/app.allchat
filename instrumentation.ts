@@ -446,6 +446,26 @@ export async function register() {
     }
 
     // ==========================================
+    // Online stores (Shopify / WooCommerce): cart-recovery reminders when due (every minute).
+    // Each cart is claimed before sending, so it is never reminded twice.
+    // ==========================================
+    if (!g.__storeCartLoopStarted) {
+      g.__storeCartLoopStarted = true;
+      const runCarts = async () => {
+        try {
+          const { runDueCartReminders } = await import("@/lib/stores/service");
+          const n = await runDueCartReminders();
+          if (n) console.log(`🛒 [Stores] sent ${n} cart reminder(s)`);
+        } catch (error: any) {
+          console.error("[Stores] Cart loop error:", error?.message || error);
+        } finally {
+          setTimeout(runCarts, 60000);
+        }
+      };
+      setTimeout(runCarts, 25000);
+    }
+
+    // ==========================================
     // Telegram broadcasts: start scheduled ones when due (every 30 seconds).
     // Each broadcast is claimed before sending, so it never goes out twice.
     // ==========================================

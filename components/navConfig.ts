@@ -141,6 +141,7 @@ export const categories: NavCategory[] = [
       { name: "WhatsApp Templates", icon: GalleryHorizontal, href: "/ecommerce/templates" },
       { name: "WhatsApp Shop", icon: Store, href: "/ecommerce/whatsapp" },
       { name: "Orders", icon: ShoppingCart, href: "/ecommerce/orders" },
+      { name: "Online Stores", icon: ShoppingBag, href: "/stores" },
     ],
   },
   {

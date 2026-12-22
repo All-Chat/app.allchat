@@ -27,6 +27,7 @@ import mongoose from "mongoose";
 import { Job, Cache } from "@/lib/queue";
 import { describeOrder, saveWhatsAppOrder, onOrderReceived, handleCheckoutReply } from "@/lib/orders";
 import { emitEvent } from "@/lib/integrations/server";
+import { handleCodReply, COD_PREFIX } from "@/lib/stores/service";
 import { isActionStep, runActionStep, exitTargets } from "@/lib/workflow-actions";
 
 export const runtime = "nodejs";
@@ -1084,6 +1085,12 @@ async function executeWorkflowsForMessage(
     const buttonPayload = extractButtonPayload(msg);
 
     if (!incomingText && !buttonPayload) return false;
+
+    // Confirm / Cancel on a Shopify / WooCommerce COD message (lib/stores).
+    if (String(buttonPayload || "").startsWith(COD_PREFIX)) {
+      await handleCodReply(String(num.userId), msg.from, String(buttonPayload)).catch((e) => console.error("[Stores] COD reply:", e?.message));
+      return true;
+    }
 
     await clearWorkflowTimer(msg.from);
 
