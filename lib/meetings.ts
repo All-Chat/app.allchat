@@ -71,7 +71,14 @@ async function request(url: string, init: RequestInit & { json?: any; form?: Rec
 /** A short, clear error for the dashboard. */
 export function friendlyError(e: any): string {
   if (e?.name === "TimeoutError" || e?.name === "AbortError") return "The provider took too long to answer. Please try again.";
-  if (e?.status === 401) return `The credentials were rejected: ${e.message}`;
+  const m = String(e?.message || "");
+  if (/invalid_client|AADSTS7000215|AADSTS700016|AADSTS700038|AADSTS90002|client was not found|unauthorized_client/i.test(m))
+    return "These credentials were rejected. Check the IDs and secret were copied correctly (no extra spaces) and the app is active.";
+  if (/invalid_grant/i.test(m)) return "Google access has expired or was removed. Press “Sign in with Google” again.";
+  if (/AADSTS65001|AADSTS7000112|consent/i.test(m)) return "Admin consent is missing. In Microsoft Entra, open the app's API permissions and press “Grant admin consent”.";
+  if (/ErrorAccessDenied|Access is denied/i.test(m)) return "Access denied. Add the Calendars.ReadWrite application permission and grant admin consent.";
+  if (/MailboxNotEnabledForRESTAPI|ResourceNotFound|ErrorInvalidUser/i.test(m)) return "That calendar email wasn't found, or it isn't a Microsoft 365 work mailbox.";
+  if (e?.status === 401) return `The credentials were rejected: ${m}`;
   if (e?.status === 403) return `Permission denied. Check the app's permissions/scopes: ${e.message}`;
   return String(e?.message || "Something went wrong").slice(0, 300);
 }

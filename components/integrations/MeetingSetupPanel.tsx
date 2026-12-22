@@ -132,7 +132,7 @@ function Steps({ provider, redirectUri, feature }: { provider: Provider; redirec
           <li>Under <b>API permissions</b>, add Microsoft Graph <b>Application</b> permission <code>Calendars.ReadWrite</code> and press <b>Grant admin consent</b>.</li>
           <li>Under <b>Certificates &amp; secrets</b>, create a client secret and copy its <b>Value</b>.</li>
           <li>Enter the tenant ID, client ID, secret and the email whose calendar should get the bookings.</li>
-          <li>Teams links need a work or school Microsoft 365 account.</li>
+          <li>Needs a Microsoft 365 <b>work or school</b> account. Personal Outlook.com / Hotmail calendars can&apos;t be connected this way.</li>
         </ol>
       )}
     </div>

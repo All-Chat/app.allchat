@@ -14,6 +14,7 @@ import {
   invalidateConnections,
   randomToken,
   APP_NAMES,
+  googleAdsKey,
 } from "@/lib/integrations/server";
 
 type Ctx = { params: Promise<{ appId: string }> };
@@ -33,6 +34,7 @@ async function view(req: NextRequest, conn: any) {
     enabled: !!conn.enabled,
     inboundUrl: `${baseUrl(req)}/api/integrations/inbound/${conn.token}`,
     signingSecret: conn.signingSecret,
+    ...(conn.appId === "google-lead-forms" ? { googleKey: googleAdsKey(conn.signingSecret) } : {}),
     config: {
       url: conn.config?.url || "",
       events: conn.config?.events || [],

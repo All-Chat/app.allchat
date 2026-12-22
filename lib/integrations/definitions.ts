@@ -34,6 +34,7 @@ export const WORKING_APPS: Record<string, SetupKind> = {
   pabbly: "automation",
   n8n: "automation",
   "google-forms": "inbound",
+  "google-lead-forms": "inbound",
   typeform: "inbound",
   jotform: "inbound",
   webhooks: "outbound",

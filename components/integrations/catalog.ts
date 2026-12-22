@@ -224,7 +224,7 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "google-lead-forms", name: "Google Ads Lead Forms", mark: "G", color: "#FBBC04", category: "leads",
     description: "Capture Google Ads lead form submissions as WhatsApp leads.",
-    powers: ["Lead Pipeline"], kind: "soon",
+    powers: ["Lead Pipeline"], kind: "native",
   },
   {
     id: "indiamart", name: "IndiaMART", mark: "IM", color: "#2E3192", category: "leads",
