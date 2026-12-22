@@ -3,11 +3,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Rocket, MousePointerClick, Megaphone, Heart, UserPlus, Wallet, Users, LayoutTemplate, Image as ImageIcon, ClipboardCheck, Check, ChevronLeft,
   ChevronRight, Search, X, MapPin, Sparkles, Info, AlertTriangle, ImagePlus, Globe, MoreHorizontal, ThumbsUp, MessageCircle, Share2, PauseCircle,
-  PartyPopper, ShieldAlert,
+  PartyPopper, ShieldAlert, Hash, Languages, Ban, Eye, RotateCcw, Link2, Crosshair, ShieldCheck,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, Spinner, fmtMoney, fmtNum, AccountAvatar, accountLabel } from "@/components/meta/MetaUI";
 import { useAdAccount, AdAccountPicker } from "@/components/meta/AdsBar";
@@ -76,6 +77,28 @@ const SPECIAL = [
   ["ISSUES_ELECTIONS_POLITICS", "Social issues, elections or politics"],
 ];
 
+type Loc = { key: string; type: string; name: string; label?: string; radius?: number; exclude?: boolean; countryCode?: string; lat?: number; lng?: number };
+
+// The map uses browser-only APIs, so it is loaded on the client only
+const TargetMap = dynamic(() => import("@/components/meta/TargetMap"), {
+  ssr: false,
+  loading: () => <div className="flex h-[340px] items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-400">Loading map…</div>,
+});
+const PIN_RADII = [1, 2, 3, 5, 8, 10, 15, 20, 25, 40, 50, 80];
+
+const LOC_TYPE: Record<string, string> = {
+  country: "Country",
+  region: "State",
+  city: "City",
+  zip: "PIN code",
+  subcity: "Area",
+  neighborhood: "Neighbourhood",
+  geo_market: "Market",
+  custom: "Pinned area",
+};
+/** Meta accepts 17–80 km around a city. */
+const RADII = [17, 20, 25, 30, 40, 50, 60, 80];
+
 const todayLocal = () => {
   const d = new Date(Date.now() + 15 * 60 * 1000);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -99,7 +122,15 @@ export default function CreateAdPage() {
   const [startTime, setStartTime] = useState(todayLocal());
   const [endTime, setEndTime] = useState("");
   const [countries, setCountries] = useState<string[]>(["IN"]);
-  const [locations, setLocations] = useState<{ key: string; type: string; name: string }[]>([]);
+  const [locations, setLocations] = useState<Loc[]>([]);
+  const [locales, setLocales] = useState<{ key: number; name: string }[]>([]);
+  const [addMode, setAddMode] = useState<"include" | "exclude">("include");
+  const [pinMode, setPinMode] = useState(false);
+  const [coordCache, setCoordCache] = useState<Record<string, { lat: number; lng: number }>>({});
+  const [advantage, setAdvantage] = useState(false);
+  const [urlTags, setUrlTags] = useState("");
+  const [suggestions, setSuggestions] = useState<{ id: string; name: string; size: number }[]>([]);
+  const [savedDraft, setSavedDraft] = useState<any | null>(null);
   const [ageMin, setAgeMin] = useState(18);
   const [ageMax, setAgeMax] = useState(65);
   const [gender, setGender] = useState<0 | 1 | 2>(0);
@@ -118,7 +149,15 @@ export default function CreateAdPage() {
   const [leadFormId, setLeadFormId] = useState("");
 
   const [forms, setForms] = useState<any[] | null>(null);
-  const [estimate, setEstimate] = useState<{ lower: number; upper: number; error?: string } | null>(null);
+  const [estimate, setEstimate] = useState<{
+    lower: number;
+    upper: number;
+    error?: string;
+    daily?: { reach: number; impressions: number; results: number } | null;
+    minDailyBudget?: number | null;
+    sentences?: { title: string; lines: string[] }[];
+    droppedCountries?: string[];
+  } | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -157,14 +196,103 @@ export default function CreateAdPage() {
     budget,
     startTime: startTime ? new Date(startTime).toISOString() : undefined,
     endTime: endTime ? new Date(endTime).toISOString() : undefined,
-    audience: { countries, locations, ageMin, ageMax, genders: gender ? [gender] : [], interests },
+    audience: { countries, locations, ageMin, ageMax, genders: gender ? [gender] : [], interests, locales, advantageAudience: advantage },
     placements: { automatic: autoPlacements, facebook: fbPos, instagram: igForPage ? igPos : [] },
-    creative: { pageId, instagramId: igId || undefined, imageUrl, primaryText, headline, description, link, cta, leadFormId: leadFormId || undefined },
+    creative: { pageId, instagramId: igId || undefined, imageUrl, primaryText, headline, description, link, cta, leadFormId: leadFormId || undefined, urlTags },
   });
+
+  // ---- Auto-save the unfinished campaign in this browser ----
+  const DRAFT_KEY = "allchat:meta-ad-draft";
+  const snapshot = () => ({
+    step, objective, name, special, budgetType, budget, startTime, endTime, countries, locations, ageMin, ageMax, gender, interests, locales, advantage,
+    autoPlacements, fbPos, igPos, pageId, imageUrl, primaryText, headline, description, link, cta, leadFormId, urlTags, savedAt: Date.now(),
+  });
+  const restore = (d: any) => {
+    setObjective(d.objective); setName(d.name); setSpecial(d.special || []); setBudgetType(d.budgetType); setBudget(d.budget);
+    setStartTime(d.startTime && new Date(d.startTime).getTime() > Date.now() ? d.startTime : todayLocal()); setEndTime(d.endTime || "");
+    setCountries(d.countries || []); setLocations(d.locations || []); setAgeMin(d.ageMin); setAgeMax(d.ageMax); setGender(d.gender || 0);
+    setInterests(d.interests || []); setLocales(d.locales || []); setAdvantage(!!d.advantage); setAutoPlacements(d.autoPlacements !== false);
+    setFbPos(d.fbPos || []); setIgPos(d.igPos || []); if (d.pageId) setPageId(d.pageId); setImageUrl(d.imageUrl || ""); setPrimaryText(d.primaryText || "");
+    setHeadline(d.headline || ""); setDescription(d.description || ""); setLink(d.link || ""); setCta(d.cta || "LEARN_MORE");
+    setLeadFormId(d.leadFormId || ""); setUrlTags(d.urlTags || ""); setStep(Math.min(5, d.step || 0));
+  };
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      if (d && Date.now() - d.savedAt < 14 * 86400000 && (d.primaryText || d.headline || d.imageUrl || d.step > 0)) setSavedDraft(d);
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const touched = !!(primaryText || headline || imageUrl || step > 0);
+  useEffect(() => {
+    if (savedDraft || done || !touched) return;
+    const t = setTimeout(() => localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot())), 800);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, objective, name, special, budgetType, budget, startTime, endTime, countries, locations, ageMin, ageMax, gender, interests, locales, advantage, autoPlacements, fbPos, igPos, pageId, imageUrl, primaryText, headline, description, link, cta, leadFormId, urlTags, savedDraft, done]);
+
+  // Map positions for the chosen places (asked from Meta once per place)
+  useEffect(() => {
+    if (!act) return;
+    const want = [
+      ...countries.map((c) => ({ type: "country", key: c, label: QUICK_COUNTRIES.find(([q]) => q === c)?.[1] || c, countryCode: c })),
+      ...locations.filter((l) => l.type !== "custom").map((l) => ({ type: l.type, key: l.key, label: l.label || l.name, countryCode: l.countryCode || "" })),
+    ].filter((x) => !coordCache[`${x.type}:${x.key}`] && x.type !== "geo_market");
+    if (!want.length) return;
+    const t = setTimeout(() => {
+      api(`/api/meta/ads/targeting?type=coords&act=${act}&items=${encodeURIComponent(JSON.stringify(want))}`)
+        .then((r) => {
+          const got = r.coords || {};
+          // remember misses too, so we don't ask again
+          const miss = Object.fromEntries(want.filter((x) => !got[`${x.type}:${x.key}`]).map((x) => [`${x.type}:${x.key}`, { lat: NaN, lng: NaN }]));
+          setCoordCache((c) => ({ ...c, ...miss, ...got }));
+        })
+        .catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
+  }, [act, countries, locations, coordCache]);
+
+  const countryName = (c: string) => QUICK_COUNTRIES.find(([q]) => q === c)?.[1] || c;
+  const mapLocs = [
+    ...countries.map((c) => ({ key: c, type: "country", name: countryName(c), ...(coordCache[`country:${c}`] || {}) })),
+    ...locations.map((l) => (l.type === "custom" ? l : { ...l, ...(coordCache[`${l.type}:${l.key}`] || {}) })),
+  ];
+  const dropPin = (lat: number, lng: number) => {
+    setLocations((s) => [
+      ...s,
+      {
+        key: `custom:${lat.toFixed(5)},${lng.toFixed(5)}:${Date.now().toString(36)}`,
+        type: "custom",
+        name: `Pin ${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        radius: 5,
+        lat,
+        lng,
+        exclude: addMode === "exclude",
+      },
+    ]);
+    setPinMode(false);
+  };
+  const movePin = (mapIndex: number, lat: number, lng: number) => {
+    const i = mapIndex - countries.length;
+    setLocations((s) => s.map((x, j) => (j === i && x.type === "custom" ? { ...x, lat, lng, name: `Pin ${lat.toFixed(4)}, ${lng.toFixed(4)}` } : x)));
+  };
+
+  // Interest ideas based on the ones already picked
+  useEffect(() => {
+    if (!act || !interests.length) return setSuggestions([]);
+    const t = setTimeout(() => {
+      api(`/api/meta/ads/targeting?type=suggest&act=${act}&names=${encodeURIComponent(interests.map((i) => i.name).join(","))}`)
+        .then((r) => setSuggestions((r.results || []).filter((x: any) => !interests.some((i) => i.id === x.id)).slice(0, 8)))
+        .catch(() => setSuggestions([]));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [act, interests]);
 
   // Audience size, a moment after the audience changes
   useEffect(() => {
-    if (!act || step !== 2 || (!countries.length && !locations.length)) return;
+    if (!act || (step !== 1 && step !== 2 && step !== 5) || (!countries.length && !locations.some((l) => !l.exclude))) return;
     setEstimating(true);
     const t = setTimeout(async () => {
       try {
@@ -177,7 +305,7 @@ export default function CreateAdPage() {
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, step, countries, locations, ageMin, ageMax, gender, interests, objective]);
+  }, [act, step, countries, locations, ageMin, ageMax, gender, interests, locales, advantage, objective, budget, budgetType, endTime]);
 
   const uploadImage = async (f: File) => {
     setUploading(true);
@@ -200,10 +328,11 @@ export default function CreateAdPage() {
     if (s === 0 && !name.trim()) e.push("Give your campaign a name.");
     if (s === 1) {
       if (!(budget > 0)) e.push("Enter a budget.");
+      if (budgetType === "daily" && estimate?.minDailyBudget != null && budget < estimate.minDailyBudget) e.push(`Minimum daily budget is ${fmtMoney(estimate.minDailyBudget, cur)}.`);
       if (budgetType === "lifetime" && !endTime) e.push("A lifetime budget needs an end date.");
       if (endTime && new Date(endTime) <= new Date(startTime || mountedAt)) e.push("The end date must be after the start.");
     }
-    if (s === 2 && !countries.length && !locations.length) e.push("Choose at least one country or city.");
+    if (s === 2 && !countries.length && !locations.some((l) => !l.exclude)) e.push("Choose at least one place to show the ad.");
     if (s === 2 && ageMin > ageMax) e.push("Minimum age is above maximum age.");
     if (s === 3 && !autoPlacements && !fbPos.length && !igPos.length) e.push("Pick at least one placement.");
     if (s === 4) {
@@ -223,6 +352,7 @@ export default function CreateAdPage() {
     setCreating(true);
     try {
       const r = await api("/api/meta/ads/campaigns", { method: "POST", json: draft() });
+      localStorage.removeItem(DRAFT_KEY);
       setDone(r);
     } catch (e: any) {
       show(e.message, "error");
@@ -259,6 +389,20 @@ export default function CreateAdPage() {
       actions={status ? <AdAccountPicker status={status} act={act} onChange={setAct} /> : undefined}
     >
       {toast}
+      {savedDraft && !done && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          <RotateCcw className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            You have an unfinished campaign{savedDraft.name ? <> — <b>{savedDraft.name}</b></> : null}, saved {new Date(savedDraft.savedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.
+          </span>
+          <button onClick={() => (restore(savedDraft), setSavedDraft(null))} className="font-semibold underline">
+            Continue it
+          </button>
+          <button onClick={() => (localStorage.removeItem(DRAFT_KEY), setSavedDraft(null))} className="text-sky-700">
+            Start fresh
+          </button>
+        </div>
+      )}
       {done ? (
         <div className={`${card} mx-auto max-w-xl p-8 text-center`}>
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
@@ -270,6 +414,21 @@ export default function CreateAdPage() {
               ? "Meta reviews every new ad before it starts showing. You'll see results in Ad Campaigns."
               : `"${name}" is ready in ${account?.name}. Nothing has been spent. Turn it on when you're happy with it.`}
           </p>
+          {done.confirmed?.length > 0 && (
+            <div className="mx-auto mt-5 max-w-md rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-left text-sm">
+              <p className="mb-2 flex items-center gap-1.5 font-semibold text-emerald-900">
+                <ShieldCheck className="h-4 w-4" /> Meta saved this targeting
+              </p>
+              {done.confirmed
+                .filter((x: any) => /location|age|gender|language|interest/i.test(x.title))
+                .map((x: any) => (
+                  <p key={x.title} className="text-slate-700">
+                    <b className="text-slate-900">{x.title}:</b> {x.lines.join(" · ")}
+                  </p>
+                ))}
+              <p className="mt-2 text-[11px] text-slate-500">After it runs, Ad Campaigns shows where it was actually shown, by state.</p>
+            </div>
+          )}
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             {!done.live && (
               <button onClick={goLiveNow} className={btn.primary}>
@@ -280,7 +439,7 @@ export default function CreateAdPage() {
             <Link href="/meta-ads" className={btn.secondary}>
               Go to Ad Campaigns
             </Link>
-            <button onClick={() => (setDone(null), setStep(0), setName(""))} className={btn.secondary}>
+            <button onClick={() => (localStorage.removeItem(DRAFT_KEY), setDone(null), setStep(0), setName(""))} className={btn.secondary}>
               Create another
             </button>
           </div>
@@ -401,44 +560,180 @@ export default function CreateAdPage() {
                     </>
                   )}
                 </div>
+                {estimate?.daily && estimate.daily.reach > 0 && (
+                  <div className="flex items-center gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm text-emerald-900">
+                    <Eye className="h-5 w-5 shrink-0 text-emerald-600" />
+                    <span>
+                      With this budget Meta estimates about <b>{fmtNum(estimate.daily.reach)} people a day</b>
+                      {estimate.daily.results > 0 && (
+                        <>
+                          {" "}
+                          and around <b>{fmtNum(estimate.daily.results)}</b> {objective === "OUTCOME_LEADS" ? "leads" : objective === "OUTCOME_TRAFFIC" ? "link clicks" : "results"} a day
+                        </>
+                      )}
+                      . Real numbers depend on your ad and competition.
+                    </span>
+                  </div>
+                )}
+                {budgetType === "daily" && estimate?.minDailyBudget != null && budget < estimate.minDailyBudget && (
+                  <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+                    <AlertTriangle className="h-4 w-4" /> Meta&apos;s minimum daily budget for this ad account is {fmtMoney(estimate.minDailyBudget, cur)}.
+                    <button onClick={() => setBudget(Math.ceil(estimate.minDailyBudget!))} className="font-semibold underline">
+                      Use minimum
+                    </button>
+                  </p>
+                )}
               </div>
             )}
 
             {step === 2 && (
               <div className="space-y-6">
                 <H t="Who should see your ad?" />
-                <Field label="Locations">
-                  <div className="mb-2 flex flex-wrap gap-2">
+                <Field label="Locations" hint="Type a city, state, area — or a PIN code like 135001. Cities can have a radius; any place can be excluded.">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
                     {QUICK_COUNTRIES.map(([c, l]) => (
                       <Chip key={c} on={countries.includes(c)} onClick={() => setCountries((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))}>
                         {l}
                       </Chip>
                     ))}
                   </div>
-                  <TargetSearch
-                    act={act}
-                    type="location"
-                    placeholder="Search a city, state or country…"
-                    onPick={(r) => {
-                      if (r.type === "country") setCountries((s) => (s.includes(r.key) ? s : [...s, r.key]));
-                      else setLocations((s) => (s.some((x) => x.key === r.key) ? s : [...s, { key: r.key, type: r.type, name: r.label }]));
-                    }}
-                  />
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {countries
-                      .filter((c) => !QUICK_COUNTRIES.some(([q]) => q === c))
-                      .map((c) => (
-                        <Tag key={c} onRemove={() => setCountries((s) => s.filter((x) => x !== c))}>
-                          <Globe className="h-3 w-3" /> {c}
-                        </Tag>
-                      ))}
-                    {locations.map((l) => (
-                      <Tag key={l.key} onRemove={() => setLocations((s) => s.filter((x) => x.key !== l.key))}>
-                        <MapPin className="h-3 w-3" /> {l.name}
-                        {l.type === "city" && <span className="opacity-60">+25 km</span>}
-                      </Tag>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-[240px] flex-1">
+                      <TargetSearch
+                        act={act}
+                        type="location"
+                        cc={countries[0] || locations.find((l) => l.countryCode)?.countryCode || "IN"}
+                        placeholder="Search city, state, area or PIN code (e.g. 135001)…"
+                        onPick={(r) => {
+                          if (r.type === "country" && addMode === "include") return setCountries((s) => (s.includes(r.key) ? s : [...s, r.key]));
+                          const cc = String(r.countryCode || (r.type === "zip" ? String(r.key).split(":")[0] : "")).toUpperCase();
+                          if (addMode === "include" && r.type !== "country" && cc && countries.includes(cc)) {
+                            setCountries((s) => s.filter((c) => c !== cc));
+                            show(`${QUICK_COUNTRIES.find(([q]) => q === cc)?.[1] || cc} was removed, so the ad runs only in the places you pick (not the whole country).`);
+                          }
+                          setLocations((s) =>
+                            s.some((x) => x.key === r.key && x.type === r.type)
+                              ? s
+                              : [...s, { key: r.key, type: r.type, name: r.name, label: r.label, countryCode: r.countryCode, radius: r.type === "city" ? 25 : undefined, exclude: addMode === "exclude" }]
+                          );
+                        }}
+                      />
+                    </div>
+                    <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+                      <button onClick={() => setAddMode("include")} className={`rounded-lg px-3 py-1.5 ${addMode === "include" ? "bg-white text-emerald-700 shadow" : "text-slate-500"}`}>
+                        Include
+                      </button>
+                      <button onClick={() => setAddMode("exclude")} className={`rounded-lg px-3 py-1.5 ${addMode === "exclude" ? "bg-white text-rose-600 shadow" : "text-slate-500"}`}>
+                        Exclude
+                      </button>
+                    </div>
                   </div>
+
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-slate-500">
+                        <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-600 align-middle" /> included{" "}
+                        <span className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-rose-600 align-middle" /> excluded · dashed = approximate PIN-code area
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPinMode((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${pinMode ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        <Crosshair className="h-3.5 w-3.5" /> {pinMode ? "Cancel pin" : `Drop a pin${addMode === "exclude" ? " (exclude)" : ""}`}
+                      </button>
+                    </div>
+                    <TargetMap locations={mapLocs} pinMode={pinMode} onPin={dropPin} onMove={movePin} />
+                    {mapLocs.some((l: any) => l.type !== "custom" && l.type !== "geo_market" && !coordCache[`${l.type}:${l.key}`]) && (
+                      <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <Spinner className="h-3 w-3" /> Finding places on the map…
+                      </p>
+                    )}
+                    {mapLocs.some((l: any) => l.type !== "custom" && Number.isNaN(coordCache[`${l.type}:${l.key}`]?.lat)) && (
+                      <p className="text-[11px] text-slate-400">Some places couldn&apos;t be shown on the map — they are still targeted.</p>
+                    )}
+                  </div>
+
+                  {(countries.some((c) => !QUICK_COUNTRIES.some(([q]) => q === c)) || locations.length > 0) && (
+                    <div className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200">
+                      {countries
+                        .filter((c) => !QUICK_COUNTRIES.some(([q]) => q === c))
+                        .map((c) => (
+                          <LocRow key={`cc-${c}`} icon={<Globe className="h-4 w-4 text-sky-600" />} title={c} type="Country" onRemove={() => setCountries((s) => s.filter((x) => x !== c))} />
+                        ))}
+                      {locations.map((l, i) => (
+                        <LocRow
+                          key={`${l.type}-${l.key}`}
+                          icon={
+                            l.type === "zip" ? (
+                              <Hash className="h-4 w-4 text-violet-600" />
+                            ) : l.type === "country" ? (
+                              <Globe className="h-4 w-4 text-sky-600" />
+                            ) : l.type === "custom" ? (
+                              <Crosshair className="h-4 w-4 text-emerald-600" />
+                            ) : (
+                              <MapPin className="h-4 w-4 text-emerald-600" />
+                            )
+                          }
+                          title={l.label || l.name}
+                          type={LOC_TYPE[l.type] || l.type}
+                          exclude={!!l.exclude}
+                          onToggleExclude={() => setLocations((s) => s.map((x, j) => (j === i ? { ...x, exclude: !x.exclude } : x)))}
+                          onRemove={() => setLocations((s) => s.filter((_, j) => j !== i))}
+                        >
+                          {l.type === "custom" && (
+                            <select
+                              value={l.radius || 5}
+                              onChange={(e) => setLocations((s) => s.map((x, j) => (j === i ? { ...x, radius: Number(e.target.value) } : x)))}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                              title="Size of the circle"
+                            >
+                              {PIN_RADII.map((r) => (
+                                <option key={r} value={r}>
+                                  {r} km
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {l.type === "city" && !l.exclude && (
+                            <select
+                              value={l.radius || 25}
+                              onChange={(e) => setLocations((s) => s.map((x, j) => (j === i ? { ...x, radius: Number(e.target.value) } : x)))}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                              title="Distance around the city"
+                            >
+                              {RADII.map((r) => (
+                                <option key={r} value={r}>
+                                  +{r} km
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </LocRow>
+                      ))}
+                    </div>
+                  )}
+                  {!!estimate?.droppedCountries?.length && (
+                    <p className="mt-2 flex items-start gap-2 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {estimate.droppedCountries.map((c) => QUICK_COUNTRIES.find(([q]) => q === c)?.[1] || c).join(", ")} won&apos;t be targeted as a whole, because you chose
+                        places inside it — the ad runs only in those places.
+                      </span>
+                    </p>
+                  )}
+                  {countries.length > 0 && locations.some((l) => !l.exclude && l.type === "custom") && (
+                    <p className="mt-2 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {countries.map((c) => QUICK_COUNTRIES.find(([q]) => q === c)?.[1] || c).join(", ")} {countries.length > 1 ? "are" : "is"} still selected, so the ad runs in the
+                        whole country as well as your pin. Untick it above to show the ad only inside the pinned circle.
+                      </span>
+                    </p>
+                  )}
+                  {locations.some((l) => l.type === "zip") && (
+                    <p className="mt-2 text-[11px] text-slate-500">PIN codes target the whole postal area. Meta needs enough people there, so add a few nearby PIN codes if the audience is too small.</p>
+                  )}
                 </Field>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label={`Age: ${ageMin} – ${ageMax === 65 ? "65+" : ageMax}`}>
@@ -481,7 +776,46 @@ export default function CreateAdPage() {
                       </Tag>
                     ))}
                   </div>
+                  {suggestions.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500">Suggested:</span>
+                      {suggestions.map((x) => (
+                        <button
+                          key={x.id}
+                          onClick={() => setInterests((s) => (s.some((i) => i.id === x.id) ? s : [...s, { id: x.id, name: x.name }]))}
+                          className="rounded-full border border-dashed border-emerald-300 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50"
+                          title={x.size ? `${fmtNum(x.size)} people` : ""}
+                        >
+                          + {x.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </Field>
+                <Field label="Languages (optional)" hint="Only people who use Facebook in these languages. Leave empty for everyone in the locations.">
+                  <TargetSearch act={act} type="locale" placeholder="e.g. Hindi, English, Punjabi…" onPick={(r) => setLocales((s) => (s.some((x) => x.key === r.key) ? s : [...s, { key: r.key, name: r.name }]))} />
+                  {locales.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {locales.map((l) => (
+                        <Tag key={l.key} onRemove={() => setLocales((s) => s.filter((x) => x.key !== l.key))}>
+                          <Languages className="h-3 w-3" /> {l.name}
+                        </Tag>
+                      ))}
+                    </div>
+                  )}
+                </Field>
+                <label className="flex cursor-pointer items-start justify-between gap-4 rounded-2xl border border-slate-200 p-4">
+                  <span>
+                    <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+                      <Sparkles className="h-4 w-4 text-emerald-600" /> Advantage+ audience
+                    </span>
+                    <span className="mt-0.5 block text-xs text-slate-500">
+                      Let Meta also show the ad to people outside your age, gender and interest choices when it expects better results. Locations and languages stay fixed. Age
+                      becomes a suggestion (Meta needs it to start at 25 or younger).
+                    </span>
+                  </span>
+                  <input type="checkbox" checked={advantage} onChange={(e) => setAdvantage(e.target.checked)} className="mt-1 h-4 w-4 accent-emerald-600" />
+                </label>
                 {special.length > 0 && (
                   <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
                     <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" /> With a special ad category, Meta ignores age, gender and some interest choices.
@@ -600,9 +934,25 @@ export default function CreateAdPage() {
                     )}
                   </Field>
                 ) : (
+                  <>
                   <Field label="Website link" hint="Tip: use a wa.me link to open a WhatsApp chat with your business.">
                     <input value={link} onChange={(e) => setLink(e.target.value)} className={input} placeholder="https://yourwebsite.com/offer" />
                   </Field>
+                  <Field label="Tracking parameters (optional)" hint="Added to the link so Google Analytics shows these visits came from this ad.">
+                    <div className="flex flex-wrap gap-2">
+                      <input value={urlTags} onChange={(e) => setUrlTags(e.target.value)} className={`${input} flex-1`} placeholder="utm_source=facebook&utm_medium=paid" />
+                      {!urlTags && (
+                        <button
+                          type="button"
+                          onClick={() => setUrlTags(`utm_source=facebook&utm_medium=paid&utm_campaign=${encodeURIComponent((name || "allchat").toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").slice(0, 40))}`)}
+                          className={btn.secondary}
+                        >
+                          <Link2 className="h-4 w-4" /> Add UTM tags
+                        </button>
+                      )}
+                    </div>
+                  </Field>
+                  </>
                 )}
                 <Field label="Button">
                   <select value={cta} onChange={(e) => setCta(e.target.value)} className={input}>
@@ -619,6 +969,26 @@ export default function CreateAdPage() {
             {step === 5 && (
               <div className="space-y-5">
                 <H t="Check everything" />
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                  <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
+                    <ShieldCheck className="h-4 w-4" /> How Meta reads your audience
+                  </p>
+                  {estimating && !estimate?.sentences?.length ? (
+                    <Spinner className="mt-2 h-4 w-4 text-emerald-600" />
+                  ) : estimate?.sentences?.length ? (
+                    <dl className="mt-2 space-y-1.5 text-sm">
+                      {estimate.sentences.map((x) => (
+                        <div key={x.title} className="flex gap-3">
+                          <dt className={`w-28 shrink-0 ${/location/i.test(x.title) ? "font-semibold text-emerald-800" : "text-slate-500"}`}>{x.title}</dt>
+                          <dd className="text-slate-800">{x.lines.join(" · ")}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <p className="mt-1 text-xs text-slate-500">{estimate?.error || "Meta's summary appears here."}</p>
+                  )}
+                  <p className="mt-2 text-[11px] text-emerald-800/70">This is Meta&apos;s own description — the ad is delivered exactly to these places.</p>
+                </div>
                 <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200 text-sm">
                   <RV k="Ad account" v={`${account?.name} (${cur})`} />
                   <RV k="Goal" v={`${objectiveInfo.label} · "${name}"`} onEdit={() => setStep(0)} />
@@ -629,7 +999,17 @@ export default function CreateAdPage() {
                   />
                   <RV
                     k="Audience"
-                    v={`${[...countries, ...locations.map((l) => l.name)].join(", ")} · age ${ageMin}-${ageMax === 65 ? "65+" : ageMax} · ${["everyone", "men", "women"][gender]}${interests.length ? ` · ${interests.map((i) => i.name).join(", ")}` : ""}`}
+                    v={[
+                      [...countries, ...locations.filter((l) => !l.exclude).map((l) => `${l.label || l.name}${l.type === "city" ? ` (+${l.radius || 25} km)` : l.type === "custom" ? ` (${l.radius || 5} km)` : ""}`)].join(", "),
+                      locations.some((l) => l.exclude) ? `excluding ${locations.filter((l) => l.exclude).map((l) => l.label || l.name).join(", ")}` : "",
+                      `age ${ageMin}-${ageMax === 65 ? "65+" : ageMax}`,
+                      ["everyone", "men", "women"][gender],
+                      interests.length ? interests.map((i) => i.name).join(", ") : "",
+                      locales.length ? `languages: ${locales.map((l) => l.name).join(", ")}` : "",
+                      advantage ? "Advantage+ audience on" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     onEdit={() => setStep(2)}
                   />
                   <RV k="Placements" v={autoPlacements ? "Advantage+ (automatic)" : [...fbPos.map((p) => `FB ${p}`), ...(igForPage ? igPos.map((p) => `IG ${p}`) : [])].join(", ")} onEdit={() => setStep(3)} />
@@ -683,6 +1063,7 @@ export default function CreateAdPage() {
                     {fmtNum(estimate.lower)} – {fmtNum(estimate.upper)}
                   </p>
                   <p className="text-xs text-slate-500">people a month · {estimate.upper < 50000 ? "narrow" : estimate.upper > 20000000 ? "very broad" : "good size"}</p>
+                  {estimate.daily && estimate.daily.reach > 0 && <p className="mt-1 text-xs font-semibold text-emerald-700">≈ {fmtNum(estimate.daily.reach)} reached a day with your budget</p>}
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-500 to-sky-500"
@@ -691,7 +1072,7 @@ export default function CreateAdPage() {
                   </div>
                 </>
               ) : (
-                <p className="mt-1 text-xs text-slate-500">{estimate?.error || "Shown on the Audience step."}</p>
+                <p className="mt-1 text-xs text-slate-500">{estimate?.error || "Shown on the Budget and Audience steps."}</p>
               )}
             </div>
             <div className={`${card} p-4`}>
@@ -809,18 +1190,67 @@ function PosGroup({ title, icon, options, value, onChange }: { title: string; ic
   );
 }
 
-function TargetSearch({ act, type, placeholder, onPick }: { act: string | null; type: "interest" | "location"; placeholder: string; onPick: (r: any) => void }) {
+function LocRow({
+  icon,
+  title,
+  type,
+  exclude,
+  onToggleExclude,
+  onRemove,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  type: string;
+  exclude?: boolean;
+  onToggleExclude?: () => void;
+  onRemove: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={`flex flex-wrap items-center gap-3 px-3 py-2.5 ${exclude ? "bg-rose-50/50" : ""}`}>
+      {exclude ? <Ban className="h-4 w-4 text-rose-500" /> : icon}
+      <div className="min-w-0 flex-1">
+        <p className={`truncate text-sm font-semibold ${exclude ? "text-rose-700 line-through decoration-rose-300" : "text-slate-800"}`}>{title}</p>
+        <p className="text-[11px] text-slate-500">
+          {type}
+          {exclude && " · excluded"}
+        </p>
+      </div>
+      {children}
+      {onToggleExclude && (
+        <button onClick={onToggleExclude} className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${exclude ? "text-emerald-700 hover:bg-emerald-50" : "text-rose-600 hover:bg-rose-50"}`}>
+          {exclude ? "Include" : "Exclude"}
+        </button>
+      )}
+      <button onClick={onRemove} className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Remove">
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function TargetSearch({ act, type, placeholder, onPick, cc }: { act: string | null; type: "interest" | "location" | "locale"; placeholder: string; onPick: (r: any) => void; cc?: string }) {
   const [q, setQ] = useState("");
   const [res, setRes] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const [empty, setEmpty] = useState(false);
+  const [hi, setHi] = useState(0);
+  const looksLikeCode = type === "location" && /\d{3,}/.test(q);
   useEffect(() => {
-    if (q.trim().length < 2) return setRes([]);
+    if (q.trim().length < 2) {
+      setRes([]);
+      setEmpty(false);
+      return;
+    }
     setBusy(true);
     const t = setTimeout(async () => {
       try {
-        const r = await api(`/api/meta/ads/targeting?type=${type}&q=${encodeURIComponent(q.trim())}&act=${act || ""}`);
-        setRes(r.results);
+        const r = await api(`/api/meta/ads/targeting?type=${type}&q=${encodeURIComponent(q.trim())}&act=${act || ""}${cc ? `&cc=${cc}` : ""}`);
+        setRes(r.results || []);
+        setEmpty(!(r.results || []).length);
+        setHi(0);
         setOpen(true);
       } catch {
         setRes([]);
@@ -829,33 +1259,69 @@ function TargetSearch({ act, type, placeholder, onPick }: { act: string | null; 
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [q, type, act]);
+  }, [q, type, act, cc]);
+  const pick = (r: any) => {
+    onPick(r);
+    setQ("");
+    setRes([]);
+    setOpen(false);
+  };
   return (
-    <div className="relative">
-      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => res.length && setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} placeholder={placeholder} className={`${input} pl-9`} />
+    <div className="relative z-30">
+      {looksLikeCode ? <Hash className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-violet-500" /> : <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />}
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onFocus={() => (res.length || empty) && setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (!open || !res.length) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setHi((h) => Math.min(res.length - 1, h + 1));
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setHi((h) => Math.max(0, h - 1));
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            pick(res[hi]);
+          }
+          if (e.key === "Escape") setOpen(false);
+        }}
+        placeholder={placeholder}
+        className={`${input} pl-9`}
+      />
       {busy && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />}
-      {open && res.length > 0 && (
-        <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-          {res.map((r) => (
-            <button
-              key={r.id || r.key}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onPick(r);
-                setQ("");
-                setRes([]);
-                setOpen(false);
-              }}
-              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-slate-50"
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-medium text-slate-800">{r.label || r.name}</span>
-                {r.path && <span className="block truncate text-[11px] text-slate-400">{r.path}</span>}
-              </span>
-              <span className="shrink-0 text-[11px] text-slate-400">{type === "location" ? r.type : r.size ? `${fmtNum(r.size)} people` : ""}</span>
-            </button>
-          ))}
+      {open && (res.length > 0 || empty) && (
+        <div className="absolute z-[1100] mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+          {res.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-slate-500">
+              {looksLikeCode ? `No PIN / ZIP code "${q.trim()}" found${cc ? ` in ${cc}` : ""}. Check the number, or search the town name instead.` : "Nothing found. Try another spelling."}
+            </p>
+          ) : (
+            res.map((r, i) => (
+              <button
+                key={`${r.type || ""}-${r.id || r.key}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setHi(i)}
+                onClick={() => pick(r)}
+                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === hi ? "bg-slate-50" : ""}`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {type === "location" && (r.type === "zip" ? <Hash className="h-3.5 w-3.5 shrink-0 text-violet-500" /> : r.type === "country" ? <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" /> : <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-500" />)}
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-slate-800">{r.label || r.name}</span>
+                    {r.path && <span className="block truncate text-[11px] text-slate-400">{r.path}</span>}
+                  </span>
+                </span>
+                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                  {type === "location" ? LOC_TYPE[r.type] || r.type : type === "locale" ? "Language" : r.size ? `${fmtNum(r.size)} people` : "Interest"}
+                </span>
+              </button>
+            ))
+          )}
         </div>
       )}
     </div>

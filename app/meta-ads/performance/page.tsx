@@ -188,6 +188,14 @@ export default function PerformancePage() {
             </ChartCard>
           </div>
 
+          <ChartCard title="Where your ads were shown" subtitle="By state / region — confirms delivery matches your locations">
+            {(data.regions || []).length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-500">No deliveries in this period.</p>
+            ) : (
+              <BarList items={mapBreak(data.regions, (k) => k || "Unknown").slice(0, 15)} valueFormat={(n) => fmt(breakdownMetric, n)} />
+            )}
+          </ChartCard>
+
           <ChartCard title="Daily table" subtitle="Click CSV to download">
             <div className="max-h-[420px] overflow-auto">
               <table className="w-full min-w-[760px] text-sm">

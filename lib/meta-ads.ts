@@ -85,9 +85,27 @@ export async function accountDaily(actId: string, token: string, datePreset = "l
   return rows.map((r: any) => ({ date: r.date_start, ...readInsights(r) }));
 }
 
-export async function accountBreakdown(actId: string, token: string, datePreset: string, breakdown: "publisher_platform" | "age" | "gender" | "platform_position") {
+export async function accountBreakdown(actId: string, token: string, datePreset: string, breakdown: "publisher_platform" | "age" | "gender" | "platform_position" | "region") {
   const rows = await graphAll(`/${actId}/insights`, { token, params: { fields: INSIGHT_FIELDS, date_preset: datePreset, breakdowns: breakdown, limit: 100 } });
   return rows.map((r: any) => ({ key: r[breakdown], ...readInsights(r) }));
+}
+
+/** Meta's own plain-language reading of a targeting spec, e.g. "Location: India: Yamunanagar (+25 km) Haryana". */
+export async function targetingSentences(actId: string, token: string, targeting: any): Promise<{ title: string; lines: string[] }[]> {
+  const r = await graph(`/${actId}/targetingsentencelines`, { token, params: { targeting_spec: targeting } });
+  return (r.targetingsentencelines || []).map((x: any) => ({
+    title: String(x.content || "").replace(/:\s*$/, ""),
+    lines: (x.children || []).map((c: any) => String(c)),
+  }));
+}
+
+/** Where a campaign's ads were actually shown, by state / region. */
+export async function campaignRegions(campaignId: string, token: string, datePreset = "last_30d") {
+  const rows = await graphAll(`/${campaignId}/insights`, { token, params: { fields: "spend,impressions,reach,clicks", breakdowns: "region", date_preset: datePreset, limit: 100 } }, 200);
+  return rows
+    .map((r: any) => ({ region: r.region, spend: Number(r.spend || 0), impressions: Number(r.impressions || 0), reach: Number(r.reach || 0), clicks: Number(r.clicks || 0) }))
+    .filter((r) => r.impressions > 0)
+    .sort((a, b) => b.impressions - a.impressions);
 }
 
 export async function campaignAds(campaignId: string, token: string, datePreset = "last_30d") {
@@ -120,11 +138,15 @@ export type CreateCampaignInput = {
   endTime?: string;
   audience: {
     countries: string[];
-    locations?: { key: string; type: string; name: string }[];
+    /** Any Meta location: country, region, city, zip (PIN code), neighborhood, subcity, geo_market. */
+    locations?: TargetLocation[];
     ageMin: number;
     ageMax: number;
     genders: number[]; // [] = all, 1 = men, 2 = women
     interests: { id: string; name: string }[];
+    locales?: { key: number; name: string }[];
+    /** Let Meta reach people beyond the chosen age / gender / interests when it expects better results. */
+    advantageAudience?: boolean;
   };
   placements: { automatic: boolean; facebook: string[]; instagram: string[] };
   creative: {
@@ -137,8 +159,78 @@ export type CreateCampaignInput = {
     link?: string;
     cta: string;
     leadFormId?: string;
+    /** Added to the link, e.g. utm_source=facebook&utm_medium=paid */
+    urlTags?: string;
   };
 };
+
+export type TargetLocation = {
+  key: string;
+  type: "country" | "region" | "city" | "zip" | "neighborhood" | "subcity" | "geo_market" | string;
+  name: string;
+  /** Cities: 10–80 km around the city. Custom (pinned) locations: 1–80 km. */
+  radius?: number;
+  exclude?: boolean;
+  /** Custom (pinned) locations only. */
+  lat?: number;
+  lng?: number;
+  /** Country the place is in (from the search), used to avoid overlapping a whole country. */
+  countryCode?: string;
+};
+
+/** Country of a location: from the search, or the "IN:" prefix of a PIN code key. */
+const countryOf = (l: TargetLocation) => (l.countryCode || (l.type === "zip" ? String(l.key).split(":")[0] : "")).toUpperCase();
+
+/**
+ * Meta adds locations together, so "India + Yamunanagar" means all of India.
+ * When a place inside a country is included, the whole country is dropped.
+ */
+export function dropOverlappingCountries(countries: string[], locs: TargetLocation[]) {
+  const inside = new Set(locs.filter((l) => !l.exclude && l.type !== "country" && l.type !== "custom").map(countryOf).filter(Boolean));
+  return countries.filter((c) => !inside.has(c.toUpperCase()));
+}
+
+const GEO_FIELD: Record<string, string> = {
+  region: "regions",
+  city: "cities",
+  zip: "zips",
+  neighborhood: "neighborhoods",
+  subcity: "subcities",
+  geo_market: "geo_markets",
+};
+/** Meta accepts 17–80 km around a city (10–50 miles). */
+const RADII = [17, 20, 25, 30, 40, 50, 60, 70, 80];
+
+/** Turns a list of locations into Meta's geo_locations shape. */
+function geoSpec(list: TargetLocation[], countries: string[] = []) {
+  const geo: any = {};
+  const cc = Array.from(new Set([...countries, ...list.filter((l) => l.type === "country").map((l) => l.key)]));
+  if (cc.length) geo.countries = cc;
+  for (const l of list) {
+    if (l.type === "custom") {
+      const lat = Number(l.lat);
+      const lng = Number(l.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      (geo.custom_locations ||= []).push({
+        latitude: Number(lat.toFixed(6)),
+        longitude: Number(lng.toFixed(6)),
+        radius: Math.max(1, Math.min(80, Math.round(Number(l.radius) || 5))),
+        distance_unit: "kilometer",
+      });
+      continue;
+    }
+    const field = GEO_FIELD[l.type];
+    if (!field) continue;
+    const item: any = { key: l.key };
+    if (l.type === "city") {
+      const r = Number(l.radius) || 25;
+      item.radius = RADII.reduce((a, b) => (Math.abs(b - r) < Math.abs(a - r) ? b : a));
+      item.distance_unit = "kilometer";
+    }
+    (geo[field] ||= []).push(item);
+  }
+  return geo;
+}
 
 async function imageBytes(url: string) {
   const m = url.match(/\/api\/meta\/media\/([^/?#]+)$/);
@@ -150,19 +242,26 @@ async function imageBytes(url: string) {
 
 export function buildTargeting(input: CreateCampaignInput) {
   const a = input.audience;
-  const geo: any = {};
-  if (a.countries?.length) geo.countries = a.countries;
-  const cities = (a.locations || []).filter((l) => l.type === "city").map((l) => ({ key: l.key, radius: 25, distance_unit: "kilometer" }));
-  const regions = (a.locations || []).filter((l) => l.type === "region").map((l) => ({ key: l.key }));
-  if (cities.length) geo.cities = cities;
-  if (regions.length) geo.regions = regions;
-  if (!geo.countries && !geo.cities && !geo.regions) throw new MetaError("Choose at least one country or city.");
+  const locs = (a.locations || []).filter((l) => l?.key && l?.type);
+  const included = locs.filter((l) => !l.exclude);
+  const countries = dropOverlappingCountries(a.countries || [], included);
+  const geo = geoSpec(included, countries);
+  if (!Object.keys(geo).length) throw new MetaError("Choose at least one place to show the ad (country, state, city or PIN code).");
+  const excluded = geoSpec(locs.filter((l) => l.exclude));
+  const advantage = !!a.advantageAudience;
   const t: any = {
     geo_locations: geo,
     age_min: Math.max(18, Math.min(65, a.ageMin || 18)),
     age_max: Math.max(18, Math.min(65, a.ageMax || 65)),
-    targeting_automation: { advantage_audience: 0 },
+    targeting_automation: { advantage_audience: advantage ? 1 : 0 },
   };
+  if (Object.keys(excluded).length) t.excluded_geo_locations = excluded;
+  // With Advantage+ audience Meta treats age as a suggestion and needs the max at 65 and the min at most 25
+  if (advantage) {
+    t.age_max = 65;
+    t.age_min = Math.min(t.age_min, 25);
+  }
+  if (a.locales?.length) t.locales = a.locales.map((l) => Number(l.key)).filter((n) => Number.isFinite(n)).slice(0, 50);
   if (a.genders?.length === 1) t.genders = a.genders;
   if (a.interests?.length) t.flexible_spec = [{ interests: a.interests.map((i) => ({ id: i.id, name: i.name })) }];
   if (!input.placements.automatic) {
@@ -227,6 +326,15 @@ export async function createFullCampaign(actId: string, token: string, currency:
     if (input.objective === "OUTCOME_ENGAGEMENT") adsetBody.destination_type = "ON_POST";
     const adset = await graph(`/${actId}/adsets`, { token, method: "POST", body: adsetBody });
 
+    // Read back what Meta actually saved, so the person sees the real delivery locations
+    let confirmed: { title: string; lines: string[] }[] = [];
+    try {
+      const saved = await graph(`/${adset.id}`, { token, params: { fields: "targeting" } });
+      confirmed = await targetingSentences(actId, token, saved.targeting || targeting);
+    } catch {
+      /* not critical */
+    }
+
     const bytes = await imageBytes(input.creative.imageUrl);
     const img = await graph(`/${actId}/adimages`, { token, method: "POST", body: { bytes: bytes.toString("base64") } });
     const hash = (Object.values(img.images || {})[0] as any)?.hash;
@@ -239,27 +347,54 @@ export async function createFullCampaign(actId: string, token: string, currency:
       page_id: c.pageId,
       link_data: { image_hash: hash, link, message: c.primaryText, name: c.headline, description: c.description || undefined, call_to_action: cta },
     };
+    const urlTags = String(c.urlTags || "").replace(/^[?&]+/, "").trim();
     if (c.instagramId) spec.instagram_user_id = c.instagramId;
-    const creative = await graph(`/${actId}/adcreatives`, { token, method: "POST", body: { name: `${input.name.trim()} · Creative`, object_story_spec: spec } });
+    const creative = await graph(`/${actId}/adcreatives`, {
+      token,
+      method: "POST",
+      body: { name: `${input.name.trim()} · Creative`, object_story_spec: spec, url_tags: input.objective !== "OUTCOME_LEADS" && urlTags ? urlTags.slice(0, 500) : undefined },
+    });
 
     const ad = await graph(`/${actId}/ads`, {
       token,
       method: "POST",
       body: { name: `${input.name.trim()} · Ad`, adset_id: adset.id, creative: { creative_id: creative.id }, status },
     });
-    return { campaignId: campaign.id, adsetId: adset.id, creativeId: creative.id, adId: ad.id };
+    return { campaignId: campaign.id, adsetId: adset.id, creativeId: creative.id, adId: ad.id, confirmed };
   } catch (e) {
     await graph(`/${campaign.id}`, { token, method: "DELETE" }).catch(() => {});
     throw e;
   }
 }
 
-export async function estimateReach(actId: string, token: string, input: CreateCampaignInput) {
+/** Audience size, roughly how many people a day the budget reaches, and the account's minimum daily budget. */
+export async function estimateReach(actId: string, token: string, input: CreateCampaignInput, currency = "INR") {
   const obj = OBJECTIVES[input.objective] || OBJECTIVES.OUTCOME_TRAFFIC;
-  const r = await graph(`/${actId}/delivery_estimate`, {
-    token,
-    params: { optimization_goal: obj.optimization, targeting_spec: buildTargeting(input) },
-  });
+  const spec = buildTargeting(input);
+  const [r, acc, sentences] = await Promise.all([
+    graph(`/${actId}/delivery_estimate`, { token, params: { optimization_goal: obj.optimization, targeting_spec: spec } }),
+    graph(`/${actId}`, { token, params: { fields: "min_daily_budget" } }).catch(() => ({})),
+    targetingSentences(actId, token, spec).catch(() => []),
+  ]);
   const d = r.data?.[0] || {};
-  return { lower: d.estimate_mau_lower_bound || 0, upper: d.estimate_mau_upper_bound || 0, ready: !!d.estimate_ready };
+
+  // daily_outcomes_curve: what a given daily spend (minor units) reaches. Pick the point nearest our daily budget.
+  let daily: { reach: number; impressions: number; results: number } | null = null;
+  const curve: any[] = d.daily_outcomes_curve || [];
+  if (curve.length && input.budget > 0) {
+    const days = input.budgetType === "lifetime" && input.endTime ? Math.max(1, Math.ceil((new Date(input.endTime).getTime() - new Date(input.startTime || Date.now()).getTime()) / 86400000)) : 1;
+    const want = toMinor(input.budgetType === "lifetime" ? input.budget / days : input.budget, currency);
+    const p = curve.reduce((best, x) => (Math.abs(Number(x.spend) - want) < Math.abs(Number(best.spend) - want) ? x : best), curve[0]);
+    daily = { reach: Math.round(Number(p.reach) || 0), impressions: Math.round(Number(p.impressions) || 0), results: Math.round(Number(p.actions) || 0) };
+  }
+  return {
+    lower: d.estimate_mau_lower_bound || 0,
+    upper: d.estimate_mau_upper_bound || 0,
+    ready: !!d.estimate_ready,
+    daily,
+    minDailyBudget: fromMinor((acc as any).min_daily_budget, currency),
+    sentences,
+    /** Countries left out because a place inside them was chosen (Meta would otherwise target the whole country). */
+    droppedCountries: (input.audience.countries || []).filter((c) => !dropOverlappingCountries(input.audience.countries || [], (input.audience.locations || []).filter((l) => !l.exclude)).includes(c)),
+  };
 }
