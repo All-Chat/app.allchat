@@ -50,6 +50,8 @@ const LABELS: Record<string, string> = {
   sheetCampaigns: "sheet campaigns",
   leadTypes: "lead types",
   smartQrs: "Smart QR codes",
+  webWidgets: "website chat widgets",
+  telegramBroadcasts: "Telegram broadcasts",
   customFields: "custom fields",
   socialAccounts: "connected Pages / Instagram accounts",
   socialPosts: "social posts",

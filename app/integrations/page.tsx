@@ -34,6 +34,8 @@ export default function IntegrationsPage() {
     instagram: false,
     metaAds: false,
     metaLeads: false,
+    webWidget: false,
+    telegram: false,
   });
   const [integrationsHidden, setIntegrationsHidden] = useState(false);
   const [query, setQuery] = useState("");
@@ -82,8 +84,8 @@ export default function IntegrationsPage() {
         .catch(() => null);
 
     loadAppConnections();
-    Promise.all([getJson("/api/settings"), getJson("/api/ecommerce/orders/settings"), getJson("/api/ecommerce/catalogues"), getJson("/api/meta/status")]).then(
-      ([settings, commerce, catalogues, meta]) => {
+    Promise.all([getJson("/api/settings"), getJson("/api/ecommerce/orders/settings"), getJson("/api/ecommerce/catalogues"), getJson("/api/meta/status"), getJson("/api/web-widget"), getJson("/api/telegram/bot")]).then(
+      ([settings, commerce, catalogues, meta, widgets, telegram]) => {
         if (!alive) return;
         const s = settings?.settings || {};
         const c = commerce?.settings || {};
@@ -94,6 +96,8 @@ export default function IntegrationsPage() {
           googleSheets: !!s.googleSheetId && !s.hideIntegrations,
           razorpay: !!c.razorpayKeyId && !!c.hasRazorpaySecret,
           metaCatalog: list.some((x) => !!x.metaCatalogId),
+          webWidget: (widgets?.items || []).some((w: { enabled?: boolean }) => w.enabled),
+          telegram: !!telegram?.connected,
           // Facebook / Instagram (Social Media → Connected Accounts)
           ...(() => {
             const on = !!meta?.connected;

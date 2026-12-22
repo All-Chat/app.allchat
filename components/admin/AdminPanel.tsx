@@ -22,7 +22,7 @@ import {
   RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
   History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   CheckCircle2, XCircle, MessageSquare, Gift, Sparkles,
-  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal
+  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal, MessageCircleCode
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import MetaAdminCard from "@/components/admin/MetaAdminCard";
@@ -48,7 +48,7 @@ const LIMIT_STYLE: Record<string, { icon: any; color: string }> = {
   optNumbers: { icon: UserPlus, color: "cyan" }, forms: { icon: ClipboardList, color: "amber" },
   sheetSyncs: { icon: FileSpreadsheet, color: "emerald" }, sheetCampaigns: { icon: ListTree, color: "teal" },
   leadTypes: { icon: Kanban, color: "violet" }, appointments: { icon: CalendarCheck, color: "rose" },
-  segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" },
+  segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" }, webWidgets: { icon: MessageCircleCode, color: "teal" }, telegramBroadcasts: { icon: Send, color: "cyan" },
   contacts: { icon: Users, color: "emerald" }, customFields: { icon: SlidersHorizontal, color: "violet" },
   socialAccounts: { icon: Globe, color: "blue" }, socialPosts: { icon: LayoutGrid, color: "rose" },
   socialReplies: { icon: MessageSquare, color: "indigo" }, metaAdCampaigns: { icon: Megaphone, color: "violet" },
@@ -67,9 +67,9 @@ const makePreset = (label: string, values: Record<string, [number, string]>) => 
 });
 
 const LIMIT_PRESETS = [
-  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"] }),
-  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"] }),
-  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"] }),
+  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], telegramBroadcasts: [2, "month"], webWidgets: [1, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"] }),
+  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], telegramBroadcasts: [10, "month"], webWidgets: [3, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"] }),
+  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], telegramBroadcasts: [50, "month"], webWidgets: [10, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"] }),
   makePreset("Enterprise", {}),
 ];
 

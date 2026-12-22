@@ -6,6 +6,17 @@ import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, incrementUsage } from "@/lib/limits";
+import { getMetaActor } from "@/lib/meta-social";
+import { TelegramBot } from "@/models/Telegram";
+import { isTelegramChannel } from "@/lib/telegram-flow";
+
+/** "tg:<botId>" must be the account's own connected Telegram bot. Returns its label, or null. */
+async function telegramLabel(channelId: string): Promise<string | null> {
+  const actor = await getMetaActor();
+  if (!actor) return null;
+  const bot: any = await TelegramBot.findOne({ userId: actor.ownerId, botId: channelId.slice(3) }).lean();
+  return bot ? `Telegram · @${bot.username}` : null;
+}
 
 // GET ALL WORKFLOWS
 /** Workflow name from the request; falls back to the first trigger keyword. */
@@ -115,8 +126,15 @@ export async function POST(req: Request) {
     );
 
     if (userDoc) {
+      // Telegram bot chosen as the channel
+      if (isTelegramChannel(bodyWabaPhoneNumberId)) {
+        const label = await telegramLabel(bodyWabaPhoneNumberId);
+        if (!label) return NextResponse.json({ success: false, message: "That Telegram bot isn't connected. Connect it in Telegram → Bot Settings." }, { status: 400 });
+        wabaPhoneNumberId = bodyWabaPhoneNumberId;
+        wabaPhoneNumber = label;
+      }
       // Priority 1: Frontend explicitly selected
-      if (bodyWabaPhoneNumberId) {
+      else if (bodyWabaPhoneNumberId) {
         wabaPhoneNumberId = bodyWabaPhoneNumberId;
         // Find the name from the array
         const matchNum = userDoc.whatsappNumbers?.find(
@@ -217,7 +235,11 @@ export async function PUT(req: Request) {
       updateData.wabaPhoneNumberId = bodyWabaPhoneNumberId || null;
 
       // Also resolve the name
-      if (bodyWabaPhoneNumberId) {
+      if (isTelegramChannel(bodyWabaPhoneNumberId)) {
+        const label = await telegramLabel(bodyWabaPhoneNumberId);
+        if (!label) return NextResponse.json({ success: false, message: "That Telegram bot isn't connected. Connect it in Telegram → Bot Settings." }, { status: 400 });
+        updateData.wabaPhoneNumber = label;
+      } else if (bodyWabaPhoneNumberId) {
         const userDoc = await User.findById(userId).select("whatsappNumbers");
         const matchNum = userDoc?.whatsappNumbers?.find(
           (n: any) => n.whatsappPhoneNumberId === bodyWabaPhoneNumberId

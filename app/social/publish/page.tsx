@@ -8,13 +8,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   PenSquare, ImagePlus, Film, Clapperboard, CircleDashed, LayoutGrid, Send, CalendarClock, Save, X, Check, Link as LinkIcon,
-  MessageCircle, Hash, AlertTriangle, Heart, Bookmark, MoreHorizontal, ThumbsUp, Share2, Globe, Upload, Info, Layers, Users, Type, Trash2,
+  MessageCircle, Hash, AlertTriangle, Upload, Info, Layers, Users, Type, Trash2,
 } from "lucide-react";
 import {
   MetaPage, useMetaStatus, useToast, api, card, btn, input, AccountAvatar, accountLabel, Spinner, NoAccounts, SocialAccount,
 } from "@/components/meta/MetaUI";
 import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
 import MediaCheck, { useMediaInfo } from "@/components/meta/MediaCheck";
+import PostPreview from "@/components/meta/PostPreview";
 
 type PostType = "feed" | "reel" | "story" | "video";
 type Media = { url: string; type: "image" | "video"; name?: string };
@@ -47,6 +48,7 @@ function Composer() {
   const editId = params.get("edit");
   const duplicateId = params.get("duplicate");
   const presetDate = params.get("date");
+  const presetCaption = params.get("caption");
 
   const [network, setNetwork] = useState<Network>("both");
   const [customize, setCustomize] = useState(false);
@@ -144,6 +146,11 @@ function Composer() {
       }
     }
   }, [presetDate]);
+
+  // "Reuse caption" from the Content Calendar
+  useEffect(() => {
+    if (presetCaption && !editId && !duplicateId) setCaption((c) => c || presetCaption.slice(0, 2200));
+  }, [presetCaption, editId, duplicateId]);
 
   useEffect(() => {
     if (hasIG && !hasFB) setPreview("instagram");
@@ -854,8 +861,18 @@ function Composer() {
                   </button>
                 ))}
               </div>
-              <Preview platform={preview} account={previewAcc} type={postType} caption={preview === "instagram" ? igText : fbText} media={media} link={link} linkCard={linkCard} />
-              <p className="mt-3 text-center text-[11px] text-slate-400">Preview is approximate — Meta decides the final look.</p>
+              <PostPreview
+                platform={preview}
+                kind={postType}
+                name={previewAcc?.name || (preview === "instagram" ? "your_account" : "Your Page")}
+                username={previewAcc?.username}
+                picture={previewAcc?.picture}
+                caption={preview === "instagram" ? igText : fbText}
+                media={media.map((m) => ({ url: m.url, type: m.type }))}
+                link={link}
+                linkCard={linkCard}
+              />
+              <p className="mt-3 text-center text-[11px] text-slate-400">How it will look on a phone. Meta may crop or style it slightly differently.</p>
             </div>
           </aside>
         </div>
@@ -976,155 +993,6 @@ function CaptionBox({ platform, value, onChange }: { platform: "facebook" | "ins
         </div>
       </div>
       {ig && value.length > 125 && <p className="mt-1 text-[11px] text-slate-400">Instagram shows the first ~125 characters before “more”.</p>}
-    </div>
-  );
-}
-
-function Preview({
-  platform,
-  account,
-  type,
-  caption,
-  media,
-  link,
-  linkCard,
-}: {
-  platform: "facebook" | "instagram";
-  account?: SocialAccount;
-  type: PostType;
-  caption: string;
-  media: Media[];
-  link: string;
-  linkCard?: { site: string; title: string; description: string; image: string } | null;
-}) {
-  const first = media[0];
-  const name = account ? (platform === "instagram" ? account.username || account.name : account.name) : platform === "instagram" ? "your_account" : "Your Page";
-  const pic = account?.picture;
-  const visual = (cls = "") =>
-    first ? (
-      first.type === "image" ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={mediaSrc(first.url)} alt="" className={`w-full object-cover ${cls}`} />
-      ) : (
-        <video src={mediaSrc(first.url)} className={`w-full object-cover ${cls}`} muted autoPlay loop playsInline />
-      )
-    ) : (
-      <div className={`flex w-full items-center justify-center bg-slate-100 text-slate-300 ${cls}`}>
-        <ImagePlus className="h-10 w-10" />
-      </div>
-    );
-
-  if (type === "story" || type === "reel") {
-    return (
-      <div className="relative mx-auto aspect-[9/16] w-[250px] overflow-hidden rounded-[28px] bg-black shadow-xl ring-4 ring-slate-900">
-        {visual("h-full")}
-        <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent p-3">
-          {type === "story" && <div className="mb-2 h-0.5 rounded bg-white/70" />}
-          <div className="flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {pic ? <img src={pic} alt="" className="h-7 w-7 rounded-full ring-2 ring-white" /> : <div className="h-7 w-7 rounded-full bg-white/40" />}
-            <span className="text-xs font-semibold text-white">{name}</span>
-            <span className="text-[10px] text-white/70">now</span>
-          </div>
-        </div>
-        {type === "reel" && caption && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10">
-            <p className="line-clamp-3 text-xs text-white">{caption}</p>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (platform === "instagram") {
-    return (
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex items-center gap-2 px-3 py-2.5">
-          <div className="rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-violet-600 p-[1.5px]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {pic ? <img src={pic} alt="" className="h-7 w-7 rounded-full border-2 border-white" /> : <div className="h-7 w-7 rounded-full border-2 border-white bg-slate-200" />}
-          </div>
-          <span className="flex-1 text-xs font-semibold">{name}</span>
-          <MoreHorizontal className="h-4 w-4 text-slate-500" />
-        </div>
-        <div className="relative">
-          {visual("aspect-square")}
-          {media.length > 1 && <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">1/{media.length}</span>}
-        </div>
-        {media.length > 1 && (
-          <div className="flex justify-center gap-1 pt-2">
-            {media.map((_, i) => (
-              <span key={i} className={`h-1.5 w-1.5 rounded-full ${i === 0 ? "bg-sky-500" : "bg-slate-300"}`} />
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-3 px-3 py-2">
-          <Heart className="h-5 w-5" />
-          <MessageCircle className="h-5 w-5" />
-          <Send className="h-5 w-5" />
-          <Bookmark className="ml-auto h-5 w-5" />
-        </div>
-        <p className="whitespace-pre-wrap break-words px-3 pb-3 text-xs leading-relaxed">
-          <b>{name}</b> {caption.length > 125 ? <>{caption.slice(0, 125)}… <span className="text-slate-400">more</span></> : caption}
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="flex items-center gap-2 px-3 py-2.5">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {pic ? <img src={pic} alt="" className="h-9 w-9 rounded-full" /> : <div className="h-9 w-9 rounded-full bg-slate-200" />}
-        <div className="flex-1">
-          <p className="text-xs font-semibold">{name}</p>
-          <p className="flex items-center gap-1 text-[10px] text-slate-500">
-            Just now · <Globe className="h-2.5 w-2.5" />
-          </p>
-        </div>
-        <MoreHorizontal className="h-4 w-4 text-slate-500" />
-      </div>
-      {caption && <p className="whitespace-pre-wrap break-words px-3 pb-2 text-[13px] leading-snug">{caption.length > 300 ? `${caption.slice(0, 300)}… See more` : caption}</p>}
-      {media.length > 1 ? (
-        <div className="grid grid-cols-2 gap-0.5">
-          {media.slice(0, 4).map((m, i) => (
-            <div key={i} className="relative aspect-square bg-slate-100">
-              {m.type === "image" ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={mediaSrc(m.url)} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <video src={mediaSrc(m.url)} className="h-full w-full object-cover" muted />
-              )}
-              {i === 3 && media.length > 4 && <div className="absolute inset-0 flex items-center justify-center bg-black/50 text-xl font-bold text-white">+{media.length - 4}</div>}
-            </div>
-          ))}
-        </div>
-      ) : first ? (
-        visual("max-h-[380px]")
-      ) : link ? (
-        <div className="overflow-hidden border-y border-slate-200 bg-slate-50">
-          {linkCard?.image && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={linkCard.image} alt="" className="aspect-[1.91/1] w-full object-cover" />
-          )}
-          <div className="px-3 py-2">
-            <p className="truncate text-[10px] uppercase text-slate-500">{linkCard?.site || link.replace(/^https?:\/\//, "").split("/")[0]}</p>
-            <p className="line-clamp-2 text-xs font-semibold text-slate-800">{linkCard?.title || "Link preview"}</p>
-            {linkCard?.description && <p className="line-clamp-1 text-[11px] text-slate-500">{linkCard.description}</p>}
-          </div>
-        </div>
-      ) : null}
-      <div className="mx-3 flex justify-around border-t border-slate-100 py-1.5 text-xs font-semibold text-slate-500">
-        <span className="flex items-center gap-1">
-          <ThumbsUp className="h-4 w-4" /> Like
-        </span>
-        <span className="flex items-center gap-1">
-          <MessageCircle className="h-4 w-4" /> Comment
-        </span>
-        <span className="flex items-center gap-1">
-          <Share2 className="h-4 w-4" /> Share
-        </span>
-      </div>
     </div>
   );
 }

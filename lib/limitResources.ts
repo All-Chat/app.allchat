@@ -9,6 +9,8 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "templates", label: "Templates", group: "Messaging", description: "Message template creation (incl. e-commerce templates)" },
   { key: "testMessages", label: "Test Messages", group: "Messaging", description: "Test message sends" },
   { key: "whatsappNumbers", label: "WhatsApp Numbers", group: "Messaging", description: "Multiple WA numbers per user" },
+  { key: "telegramBroadcasts", label: "Telegram Broadcasts", group: "Messaging", description: "Broadcasts sent to everyone who started the Telegram bot" },
+  { key: "webWidgets", label: "Website Chat Widgets", group: "Messaging", description: "WhatsApp chat buttons for websites (Website Chat Widget)" },
   // Campaigns
   { key: "campaigns", label: "Campaigns", group: "Campaigns", description: "Campaign creation & launch" },
   { key: "dripCampaigns", label: "Drip Campaigns", group: "Campaigns", description: "Drip campaign creation" },

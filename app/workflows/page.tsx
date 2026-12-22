@@ -66,6 +66,7 @@ import {
   CalendarClock, GitBranch, Pencil } from "lucide-react";
 
 import { useSession } from "next-auth/react";
+import { TelegramIcon } from "@/components/telegram/TelegramUI";
 import { ACTION_NODE_DEFS, ACTION_TYPES, actionDef, actionHandleColor, actionNodeTypes } from "@/components/workflow/ActionNodes";
 
 /* ============================================================================
@@ -133,7 +134,11 @@ type WabaNumber = {
   name: string;
   wabaId?: string | null;
   isActive?: boolean;
+  /** The account's Telegram bot, offered as a channel ("tg:<botId>"). */
+  telegram?: boolean;
 };
+
+const isTg = (id?: string | null) => !!id && id.startsWith("tg:");
 
 /* ============================================================================
    2. UTILITY FUNCTIONS
@@ -1769,7 +1774,7 @@ function FlowCanvas({
                   onClick={() => setNumberDropdownOpen(!numberDropdownOpen)}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 border border-sky-200 rounded-lg text-xs hover:bg-sky-100 transition-colors"
                 >
-                  <Phone size={12} className="text-sky-600 shrink-0" />
+                  {isTg(selectedWabaNumberId) ? <TelegramIcon className="h-3 w-3 text-[#229ED9] shrink-0" /> : <Phone size={12} className="text-sky-600 shrink-0" />}
                   <span className="text-sky-700 font-semibold">{selectedNumberName || "Select Number"}</span>
                   <ChevronDown size={12} className="text-sky-400 shrink-0" />
                 </button>
@@ -1787,11 +1792,24 @@ function FlowCanvas({
                           selectedWabaNumberId === num.phoneNumberId ? "bg-sky-50 text-sky-700 font-semibold" : "text-gray-700 hover:bg-gray-50"
                         }`}
                       >
-                        <Phone size={12} className={selectedWabaNumberId === num.phoneNumberId ? "text-sky-500" : "text-gray-400"} />
+                        {num.telegram ? (
+                          <TelegramIcon className="h-3 w-3 text-[#229ED9]" />
+                        ) : (
+                          <Phone size={12} className={selectedWabaNumberId === num.phoneNumberId ? "text-sky-500" : "text-gray-400"} />
+                        )}
                         <span className="flex-1">{num.name}</span>
                         {selectedWabaNumberId === num.phoneNumberId && <Check size={12} className="text-sky-500" />}
                       </button>
                     ))}
+                    {wabaNumbers.some((n) => n.telegram) ? (
+                      <p className="border-t border-gray-100 bg-gray-50 px-3 py-2 text-[10.5px] leading-snug text-gray-500">
+                        On Telegram, messages, photos/videos/files, buttons, link buttons, delays and Go To work. Steps that need a phone number (tags, forms, templates, sheets) are skipped.
+                      </p>
+                    ) : (
+                      <a href="/telegram/settings" className="flex items-center gap-2 border-t border-gray-100 px-3 py-2 text-[11px] font-semibold text-[#229ED9] hover:bg-sky-50">
+                        <TelegramIcon className="h-3 w-3" /> Connect Telegram to run workflows there
+                      </a>
+                    )}
                   </div>
                 )}
               </div>
@@ -2064,7 +2082,7 @@ function WorkflowCard({
               )}
               {wf.wabaPhoneNumberId && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold bg-sky-50 border-sky-200 text-sky-700">
-                  <Phone size={10} /> {wf.wabaPhoneNumber || wf.wabaPhoneNumberId}
+                  {isTg(wf.wabaPhoneNumberId) ? <TelegramIcon className="h-2.5 w-2.5 text-[#229ED9]" /> : <Phone size={10} />} {wf.wabaPhoneNumber || wf.wabaPhoneNumberId}
                 </span>
               )}
             </div>
@@ -2205,10 +2223,11 @@ export default function Home() {
 
   const load = async () => {
     try {
-      const [wfRes, limitsRes, numbersRes] = await Promise.all([
+      const [wfRes, limitsRes, numbersRes, tgRes] = await Promise.all([
         fetch("/api/workflow"),
         fetch("/api/user/limits?resource=workflows"),
         fetch("/api/user/numbers"),
+        fetch("/api/telegram/bot").catch(() => null),
       ]);
       if (wfRes.status === 401) {
         window.location.href = "/";
@@ -2229,13 +2248,20 @@ export default function Home() {
         }
       }
 
+      const list: WabaNumber[] = [];
       if (numbersRes.ok) {
         const numbersData = await numbersRes.json();
-        if (numbersData.success && numbersData.numbers?.length > 0) {
-          setWabaNumbers(numbersData.numbers);
-          const defaultNum = numbersData.numbers.find((n: WabaNumber) => n.isActive) || numbersData.numbers[0];
-          setSelectedWabaNumberId(defaultNum.phoneNumberId);
-        }
+        if (numbersData.success && numbersData.numbers?.length > 0) list.push(...numbersData.numbers);
+      }
+      // The Telegram bot is offered as one more channel
+      if (tgRes?.ok) {
+        const tg = await tgRes.json().catch(() => null);
+        if (tg?.connected && tg.bot?.botId) list.push({ phoneNumberId: `tg:${tg.bot.botId}`, name: `Telegram · @${tg.bot.username}`, telegram: true });
+      }
+      if (list.length > 0) {
+        setWabaNumbers(list);
+        const defaultNum = list.find((n) => n.isActive && !n.telegram) || list.find((n) => !n.telegram) || list[0];
+        setSelectedWabaNumberId(defaultNum.phoneNumberId);
       }
     } catch {
       showToast("Failed to load workflows", "error");
@@ -2255,7 +2281,7 @@ export default function Home() {
     setEditId("new");
     setEditData(getEmptyWorkflow());
     if (wabaNumbers.length > 0) {
-      const defaultNum = wabaNumbers.find((n) => n.isActive) || wabaNumbers[0];
+      const defaultNum = wabaNumbers.find((n) => n.isActive && !n.telegram) || wabaNumbers.find((n) => !n.telegram) || wabaNumbers[0];
       setSelectedWabaNumberId(defaultNum.phoneNumberId);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });

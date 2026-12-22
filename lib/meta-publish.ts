@@ -186,7 +186,7 @@ export async function publishPost(postId: string) {
   if (!post) return null;
 
   for (const t of post.targets) {
-    if (t.status === "published") continue;
+    if (t.status === "published" || t.status === "deleted") continue;
     try {
       const acc = await MetaSocialAccount.findOne({ userId: post.userId, accountId: t.accountId, platform: t.platform });
       if (!acc) throw new MetaError("This account is no longer connected.");
@@ -202,7 +202,7 @@ export async function publishPost(postId: string) {
       t.error = e?.message || "Publishing failed";
     }
   }
-  const ok = post.targets.filter((t) => t.status === "published").length;
+  const ok = post.targets.filter((t) => t.status === "published" || t.status === "deleted").length;
   post.status = ok === post.targets.length ? "published" : ok > 0 ? "partial" : "failed";
   if (ok) post.publishedAt = new Date();
   post.markModified("targets");
