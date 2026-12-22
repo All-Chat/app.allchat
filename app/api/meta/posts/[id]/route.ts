@@ -68,12 +68,16 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
     caption: body.caption ?? post.caption,
     link: body.link ?? post.link,
     media: body.media ?? post.media,
+    captions: body.captions ?? post.captions,
+    igOptions: body.igOptions ?? post.igOptions,
   };
   const v = validatePost(merged, accounts);
   if ((action === "publish" || action === "schedule" || post.status === "scheduled") && v.errors.length) throw new MetaError(v.errors.join(" "));
 
   post.postType = v.postType;
   post.caption = v.caption;
+  post.captions = v.captions;
+  post.igOptions = v.igOptions;
   post.link = String(merged.link || "");
   post.media = v.media;
   if (body.firstComment !== undefined) post.firstComment = String(body.firstComment).slice(0, 2200);

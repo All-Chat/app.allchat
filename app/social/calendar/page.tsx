@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CalendarRange, ChevronLeft, ChevronRight, PenSquare, List, CalendarDays, X, ExternalLink, RotateCcw, Trash2, Send, Pencil, Undo2,
-  CheckCircle2, XCircle, Clock, Loader2, FileText, Film, Clapperboard, CircleDashed, LayoutGrid,
+  CheckCircle2, XCircle, Clock, Loader2, FileText, Film, Clapperboard, CircleDashed, LayoutGrid, Copy,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, PlatformIcon, fmtDateTime, Spinner, EmptyState } from "@/components/meta/MetaUI";
 
@@ -323,6 +323,19 @@ function Drawer({ p, onClose, act, acting }: { p: any; onClose: () => void; act:
           <div>
             <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{p.postType === "feed" ? "Post" : p.postType}</p>
             <p className="whitespace-pre-wrap text-sm text-slate-800">{p.caption || <span className="italic text-slate-400">No caption</span>}</p>
+            {(p.captions?.facebook || p.captions?.instagram) && (
+              <div className="mt-2 space-y-1.5">
+                {(["facebook", "instagram"] as const)
+                  .filter((k) => p.captions?.[k])
+                  .map((k) => (
+                    <p key={k} className="flex items-start gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      <PlatformIcon platform={k} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span className="line-clamp-3 whitespace-pre-wrap">{p.captions[k]}</span>
+                    </p>
+                  ))}
+              </div>
+            )}
+            {p.igOptions?.collaborators?.length > 0 && <p className="mt-2 text-xs text-slate-500">🤝 Collaborators: {p.igOptions.collaborators.map((c: string) => `@${c}`).join(", ")}</p>}
             {p.link && <p className="mt-2 truncate text-xs text-sky-600">{p.link}</p>}
             {p.firstComment && <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">💬 First comment: {p.firstComment}</p>}
           </div>
@@ -363,6 +376,9 @@ function Drawer({ p, onClose, act, acting }: { p: any; onClose: () => void; act:
               </Link>
             )}
             {(p.status === "draft" || p.status === "scheduled") && actBtn("publish", Send, "Publish now", btn.primary)}
+            <Link href={`/social/publish?duplicate=${p._id}`} className={btn.secondary} title="Start a new post from this one">
+              <Copy className="h-4 w-4" /> Duplicate
+            </Link>
             {p.status === "scheduled" && actBtn("unschedule", Undo2, "Unschedule")}
             {(p.status === "failed" || p.status === "partial") && actBtn("retry", RotateCcw, "Retry failed", btn.primary)}
           </div>

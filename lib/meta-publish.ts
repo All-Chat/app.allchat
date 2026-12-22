@@ -45,9 +45,12 @@ async function fbPermalink(id: string, token: string) {
   }
 }
 
+export const captionFor = (post: Pick<ISocialPost, "caption" | "captions">, platform: "facebook" | "instagram") =>
+  (post.captions?.[platform] || "").trim() ? post.captions![platform]! : post.caption || "";
+
 async function publishFacebook(pageId: string, token: string, post: ISocialPost): Promise<Result> {
   const media: Media[] = post.media || [];
-  const message = post.caption || undefined;
+  const message = captionFor(post, "facebook") || undefined;
   let id: string;
 
   if (post.postType === "story") {
@@ -115,7 +118,11 @@ async function igContainer(igId: string, token: string, body: Record<string, any
 async function publishInstagram(igId: string, token: string, post: ISocialPost): Promise<Result> {
   const media: Media[] = post.media || [];
   if (!media.length) throw new MetaError("Instagram posts need at least one photo or video.");
-  const caption = post.caption || undefined;
+  const caption = captionFor(post, "instagram") || undefined;
+  const opts = post.igOptions || {};
+  const collaborators = (opts.collaborators || []).filter(Boolean).slice(0, 3);
+  const extra: Record<string, any> = collaborators.length ? { collaborators } : {};
+  const alt = (opts.altText || "").trim();
   let container: string;
 
   if (post.postType === "story") {
@@ -124,22 +131,30 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
   } else if (post.postType === "reel" || post.postType === "video") {
     const m = media.find((x) => x.type === "video");
     if (!m) throw new MetaError("A reel needs a video.");
-    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: true });
+    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra });
   } else if (media.length > 1) {
     const children: string[] = [];
     for (const m of media.slice(0, 10)) {
       const c = await igContainer(
         igId,
         token,
-        m.type === "image" ? { image_url: m.url, is_carousel_item: true } : { media_type: "VIDEO", video_url: m.url, is_carousel_item: true }
+        m.type === "image"
+          ? { image_url: m.url, is_carousel_item: true, ...(alt ? { alt_text: alt } : {}) }
+          : { media_type: "VIDEO", video_url: m.url, is_carousel_item: true }
       );
       if (m.type === "video") await igWaitReady(c, token);
       children.push(c);
     }
-    container = await igContainer(igId, token, { media_type: "CAROUSEL", children: children.join(","), caption });
+    container = await igContainer(igId, token, { media_type: "CAROUSEL", children: children.join(","), caption, ...extra });
   } else {
     const m = media[0];
-    container = await igContainer(igId, token, m.type === "image" ? { image_url: m.url, caption } : { media_type: "REELS", video_url: m.url, caption });
+    container = await igContainer(
+      igId,
+      token,
+      m.type === "image"
+        ? { image_url: m.url, caption, ...(alt ? { alt_text: alt } : {}), ...extra }
+        : { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra }
+    );
   }
 
   await igWaitReady(container, token);
@@ -217,19 +232,33 @@ export function validatePost(body: any, accounts: any[]) {
     .slice(0, 10)
     .map((m: any) => ({ url: String(m.url), type: m.type, name: String(m.name || "").slice(0, 120) }));
   const caption = String(body.caption || "");
+  const captions = {
+    facebook: String(body.captions?.facebook || "").slice(0, 63206),
+    instagram: String(body.captions?.instagram || ""),
+  };
+  const igOptions = {
+    altText: String(body.igOptions?.altText || "").trim().slice(0, 1000),
+    collaborators: (Array.isArray(body.igOptions?.collaborators) ? body.igOptions.collaborators : [])
+      .map((c: any) => String(c).replace(/^@/, "").trim())
+      .filter((c: string) => /^[A-Za-z0-9._]{1,30}$/.test(c))
+      .slice(0, 3),
+    shareToFeed: body.igOptions?.shareToFeed !== false,
+  };
+  const igCaption = captions.instagram.trim() ? captions.instagram : caption;
+  const fbCaption = captions.facebook.trim() ? captions.facebook : caption;
   const errors: string[] = [];
   const hasIG = accounts.some((a) => a.platform === "instagram");
 
   if (!accounts.length) errors.push("Choose at least one Page or Instagram account.");
   if (hasIG) {
     if (!media.length) errors.push("Instagram needs a photo or video.");
-    if (caption.length > IG_CAPTION_MAX) errors.push(`Instagram captions can be at most ${IG_CAPTION_MAX} characters.`);
-    if (hashtagCount(caption) > IG_HASHTAG_MAX) errors.push(`Instagram allows at most ${IG_HASHTAG_MAX} hashtags.`);
+    if (igCaption.length > IG_CAPTION_MAX) errors.push(`Instagram captions can be at most ${IG_CAPTION_MAX} characters.`);
+    if (hashtagCount(igCaption) > IG_HASHTAG_MAX) errors.push(`Instagram allows at most ${IG_HASHTAG_MAX} hashtags.`);
   }
   if ((postType === "reel" || postType === "video") && !media.some((m: any) => m.type === "video")) errors.push("Add a video for a reel or video post.");
   if (postType === "story" && media.length !== 1) errors.push("A story needs exactly one photo or video.");
-  if (postType === "feed" && !media.length && !caption.trim() && !body.link) errors.push("Write something or add media.");
+  if (postType === "feed" && !media.length && !fbCaption.trim() && !igCaption.trim() && !body.link) errors.push("Write something or add media.");
   if (body.link && !/^https?:\/\//.test(body.link)) errors.push("The link must start with http:// or https://");
-  return { postType, media, caption, errors };
+  return { postType, media, caption, captions, igOptions, errors };
 }
 

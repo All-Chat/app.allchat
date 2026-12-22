@@ -32,7 +32,7 @@ export const POST = metaRoute(async (actor, req: Request) => {
   const ids: string[] = Array.isArray(body.accountIds) ? body.accountIds.map(String) : [];
   const accounts = await MetaSocialAccount.find({ userId: actor.ownerId, accountId: { $in: ids }, enabled: true }).lean();
   const action = ["publish", "schedule", "draft"].includes(body.action) ? body.action : "draft";
-  const { postType, media, caption, errors } = validatePost(body, accounts);
+  const { postType, media, caption, captions, igOptions, errors } = validatePost(body, accounts);
   if (action !== "draft" && errors.length) throw new MetaError(errors.join(" "));
 
   let scheduledAt: Date | null = null;
@@ -49,6 +49,8 @@ export const POST = metaRoute(async (actor, req: Request) => {
     createdByName: actor.actorName,
     postType,
     caption,
+    captions,
+    igOptions,
     link: String(body.link || ""),
     firstComment: String(body.firstComment || "").slice(0, 2200),
     media,
