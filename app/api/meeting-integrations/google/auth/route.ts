@@ -7,6 +7,7 @@ import { connectDB } from "@/lib/mongodb";
 import MeetingConnection from "@/models/MeetingConnection";
 import { decryptCreds, encryptCreds, googleAuthUrl, signState, GOOGLE_FEATURE_SCOPES, type GoogleCreds, type GoogleFeature } from "@/lib/meetings";
 import { requestOrigin } from "@/lib/request-origin";
+import { blockedApps } from "@/lib/integration-access";
 
 export async function GET(req: Request) {
   const s = await getServerSession(authOptions);
@@ -25,6 +26,11 @@ export async function GET(req: Request) {
 
   const feature = (new URL(req.url).searchParams.get("feature") || "calendar") as GoogleFeature;
   if (!(feature in GOOGLE_FEATURE_SCOPES)) return NextResponse.json({ success: false, error: "Unknown feature" }, { status: 400 });
+  {
+    const blocked = await blockedApps(String(userId));
+    const needs = feature === "contacts" ? ["google-contacts"] : feature === "drive" ? ["google-drive"] : ["google-calendar", "google-meet"];
+    if (needs.every((a) => blocked.has(a))) return NextResponse.json({ success: false, error: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
+  }
   const scopes = Array.from(new Set([...((conn.scopes as string[]) || []), GOOGLE_FEATURE_SCOPES[feature]]));
 
   return NextResponse.json({ success: true, url: googleAuthUrl(creds, redirectUri, signState(String(userId), feature), scopes) });

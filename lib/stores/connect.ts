@@ -9,6 +9,9 @@ import { getPublicBaseUrl } from "../commerce";
 import { StoreError, normalizeShop, shopifyShop, shopifyRegisterWebhooks, shopifyDeleteWebhook, type ShopifyCreds } from "./shopify";
 import { normalizeWooUrl, wooConnectCheck, wooRegisterWebhooks, wooDeleteWebhook, type WooCreds } from "./woocommerce";
 import { storeCreds } from "./service";
+import User from "../../models/User";
+import { checkLimit } from "../limits";
+import { isAppBlocked } from "../integration-access";
 
 export { StoreError };
 
@@ -24,6 +27,8 @@ const str = (v: any, max = 300) => (typeof v === "string" ? v.trim().slice(0, ma
 /** Connect (or reconnect) a store for an account owner. */
 export async function connectStore(ownerId: string, body: any) {
   const platform = body?.platform;
+  if ((platform === "shopify" || platform === "woocommerce") && (await isAppBlocked(ownerId, platform)))
+    throw new StoreError(`${platform === "shopify" ? "Shopify" : "WooCommerce"} isn't available on your plan. Contact your admin to turn it on.`, 403);
   const base = webhookBase();
 
   if (platform === "shopify") {
@@ -62,6 +67,11 @@ export async function connectStore(ownerId: string, body: any) {
     register: (uri: string) => Promise<{ ids: string[]; warning: string }>
   ) {
     const existing: any = await StoreConnection.findOne({ userId: owner, platform: p, storeUrl }).select("+webhookToken");
+    if (!existing) {
+      await syncStoreUsage(owner);
+      const lim = await checkLimit(owner, "storeConnections");
+      if (!lim.allowed) throw new StoreError(`Your plan allows ${lim.limit} connected store${lim.limit === 1 ? "" : "s"}. Disconnect one, or ask your admin to raise the limit.`, 429);
+    }
     const webhookToken = existing?.webhookToken || crypto.randomBytes(24).toString("base64url");
     const uri = `${base}/api/stores/webhook/${webhookToken}`;
     const { ids, warning } = await register(uri);
@@ -84,6 +94,7 @@ export async function connectStore(ownerId: string, body: any) {
       },
       { upsert: true, returnDocument: "after" }
     ).lean();
+    await syncStoreUsage(owner);
     return { connection: conn, warning };
   }
 }
@@ -102,4 +113,11 @@ export async function disconnectStore(ownerId: string, id: string) {
     /* keys no longer valid: nothing to clean up on the store */
   }
   await Promise.all([StoreOrder.deleteMany({ connectionId: String(conn._id) }), StoreCart.deleteMany({ connectionId: String(conn._id) }), conn.deleteOne()]);
+  await syncStoreUsage(ownerId);
+}
+
+/** "Online Stores" usage = how many stores are connected right now (shown in the admin Limits tab). */
+export async function syncStoreUsage(ownerId: string) {
+  const count = await StoreConnection.countDocuments({ userId: ownerId });
+  await User.updateOne({ _id: ownerId }, { $set: { "usage.storeConnections.count": count } }).catch(() => {});
 }

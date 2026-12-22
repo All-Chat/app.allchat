@@ -8,6 +8,7 @@ import StoreConnection from "@/models/StoreConnection";
 import { verifyShopifyWebhook } from "@/lib/stores/shopify";
 import { verifyWooWebhook } from "@/lib/stores/woocommerce";
 import { handleShopifyWebhook, handleWooWebhook, storeCreds } from "@/lib/stores/service";
+import { isAppBlocked } from "@/lib/integration-access";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -18,6 +19,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string 
   await connectDB();
   const conn: any = await StoreConnection.findOne({ webhookToken: token }).select("+webhookToken +webhookSecret");
   if (!conn) return NextResponse.json({ ok: false }, { status: 404 });
+  // Blocked by the admin: accept the event (so the store doesn't retry or switch the webhook off) but do nothing.
+  if (await isAppBlocked(conn.userId, conn.platform)) return NextResponse.json({ ok: true, skipped: "not available on this plan" });
 
   if (conn.platform === "shopify") {
     const secret = storeCreds(conn).clientSecret || "";

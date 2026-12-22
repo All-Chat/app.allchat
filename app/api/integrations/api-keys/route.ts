@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import ApiKey from "@/models/ApiKey";
 import { newApiKey, sessionUserId } from "@/lib/integrations/api-auth";
+import { isAppBlocked } from "@/lib/integration-access";
 
 const unauthorized = () => NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
 
@@ -23,6 +24,8 @@ export async function POST(req: NextRequest) {
   const userId = await sessionUserId();
   if (!userId) return unauthorized();
   const { name } = await req.json().catch(() => ({}));
+  if (await isAppBlocked(userId, "rest-api"))
+    return NextResponse.json({ success: false, message: "The REST API isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
   await connectDB();
   if ((await ApiKey.countDocuments({ userId, revokedAt: null })) >= 10) {
     return NextResponse.json({ success: false, message: "You can have up to 10 active keys. Revoke one first." }, { status: 400 });

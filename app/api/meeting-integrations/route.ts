@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import MeetingConnection from "@/models/MeetingConnection";
+import { blockedApps } from "@/lib/integration-access";
 import {
   MEETING_PROVIDERS, type MeetingProvider, encryptCreds, decryptCreds, friendlyError,
   zoomTest, outlookTest, type GoogleCreds,
@@ -52,6 +53,20 @@ export async function PUT(req: Request) {
     const body = await req.json().catch(() => ({}));
     const provider = body?.provider as MeetingProvider;
     if (!MEETING_PROVIDERS.includes(provider)) return NextResponse.json({ success: false, error: "Unknown provider" }, { status: 400 });
+    {
+      const blocked = await blockedApps(userId);
+      const wants: string[] = [];
+      if (provider === "zoom" && (body.credentials || body.meetingLinks === true)) wants.push("zoom");
+      if (provider === "outlook" && (body.credentials || body.calendarSync === true || body.meetingLinks === true)) wants.push("outlook-calendar");
+      if (provider === "google") {
+        if (body.calendarSync === true) wants.push("google-calendar");
+        if (body.meetingLinks === true) wants.push("google-meet");
+        if (body.contactsAutoSync === true) wants.push("google-contacts");
+      }
+      const GOOGLE_APPS = ["google-calendar", "google-meet", "google-contacts", "google-drive"];
+      if (provider === "google" && body.credentials && GOOGLE_APPS.every((a) => blocked.has(a))) wants.push("google-calendar");
+      if (wants.some((a) => blocked.has(a))) return NextResponse.json({ success: false, error: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
+    }
 
     await connectDB();
     const existing: any = await MeetingConnection.findOne({ userId, provider }).lean();

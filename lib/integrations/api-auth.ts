@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import ApiKey from "@/models/ApiKey";
 import { sha256 } from "@/lib/integrations/server";
+import { isAppBlocked } from "@/lib/integration-access";
 
 /** Logged-in dashboard user id, or null. */
 export async function sessionUserId(): Promise<string | null> {
@@ -29,7 +30,10 @@ export async function apiUserId(req: Request): Promise<string | null> {
     { $set: { lastUsedAt: new Date() } },
     { new: true }
   ).lean();
-  return doc ? String(doc.userId) : null;
+  if (!doc) return null;
+  // The admin blocked the REST API for this account: its keys stop working.
+  if (await isAppBlocked(String(doc.userId), "rest-api")) return null;
+  return String(doc.userId);
 }
 
 export function apiError(status: number, message: string) {

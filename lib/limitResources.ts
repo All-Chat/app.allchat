@@ -9,8 +9,10 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "templates", label: "Templates", group: "Messaging", description: "Message template creation (incl. e-commerce templates)" },
   { key: "testMessages", label: "Test Messages", group: "Messaging", description: "Test message sends" },
   { key: "whatsappNumbers", label: "WhatsApp Numbers", group: "Messaging", description: "Multiple WA numbers per user" },
-  { key: "telegramBroadcasts", label: "Telegram Broadcasts", group: "Messaging", description: "Broadcasts sent to everyone who started the Telegram bot" },
   { key: "webWidgets", label: "Website Chat Widgets", group: "Messaging", description: "WhatsApp chat buttons for websites (Website Chat Widget)" },
+  // Telegram
+  { key: "telegramBroadcasts", label: "Telegram Broadcasts", group: "Telegram", description: "Broadcasts sent to everyone who started the Telegram bot (drafts are free)" },
+  { key: "telegramReplies", label: "Telegram Inbox Replies", group: "Telegram", description: "Replies sent from the Telegram Inbox to people who messaged the bot" },
   // Campaigns
   { key: "campaigns", label: "Campaigns", group: "Campaigns", description: "Campaign creation & launch" },
   { key: "dripCampaigns", label: "Drip Campaigns", group: "Campaigns", description: "Drip campaign creation" },
@@ -18,6 +20,8 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "products", label: "Products", group: "E-commerce", description: "Product creation" },
   { key: "categories", label: "Categories", group: "E-commerce", description: "Product category creation" },
   { key: "catalogues", label: "Catalogues", group: "E-commerce", description: "Catalogue creation" },
+  { key: "storeConnections", label: "Online Stores", group: "E-commerce", description: "Shopify / WooCommerce stores connected at the same time (use Total)" },
+  { key: "storeMessages", label: "Store WhatsApp Messages", group: "E-commerce", description: "Order, COD, shipping and cart messages sent to store customers (wallet is charged as well)" },
   // Automation
   { key: "workflows", label: "Workflows", group: "Automation", description: "Automation workflow creation" },
   { key: "aiAgents", label: "AI Agents", group: "Automation", description: "AI Agent creation" },

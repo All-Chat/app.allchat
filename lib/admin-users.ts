@@ -21,6 +21,8 @@ import { logActivity } from "@/lib/activity";
 import { maskToken } from "@/lib/mask";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
+import { CONTROLLED_APP_IDS } from "@/lib/integration-apps";
+import { clearBlockedAppsCache } from "@/lib/integration-access";
 
 const actorOf = (scope: Scope) => (scope.kind === "reseller" ? scope.reseller.name : "AllChat admin");
 
@@ -43,6 +45,7 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "sidebar": return "Sidebar access changed";
     case "reports": return "Report buttons changed";
     case "integrations": return body.hideIntegrations ? "Integrations hidden" : "Integrations shown";
+    case "integrationApps": return `Integration apps changed (${(body.disabledIntegrations || []).length} blocked)`;
     case "msgBilling": return `Message billing ${body.outgoingMessageBillingEnabled ? `on at ₹${body.pricePerOutgoingMessage}` : "off"}, ${body.freeOutgoingMessages || 0} free`;
     case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
     case "disconnectGoogle": return "Google account disconnected";
@@ -149,6 +152,7 @@ export function resellerAllowances(r: any) {
     planExpiry: r.planExpiry || null,
     limits: { ...DEFAULT_LIMITS, ...(r.limits || {}) },
     hideIntegrations: !!r.hideIntegrations,
+    disabledIntegrations: Array.isArray(r.disabledIntegrations) ? r.disabledIntegrations : [],
     hiddenReportActions: Array.isArray(r.hiddenReportActions) ? r.hiddenReportActions : [],
     sidebar: (() => {
       const e = effectiveSidebar(r);
@@ -262,6 +266,7 @@ export async function listUsers(scope: Scope) {
       resellerName: u.resellerId ? resellerNames[u.resellerId] || null : null,
       googleSheetId: u.googleSheetId || null,
       hideIntegrations: u.hideIntegrations || false,
+      disabledIntegrations: u.disabledIntegrations || [],
       maxEnabledCountries: u.maxEnabledCountries || 0,
       enabledCountries: u.enabledCountries || [],
       hiddenSidebarLinks: u.hiddenSidebarLinks || [],
@@ -319,6 +324,7 @@ export async function createUser(scope: Scope, body: any) {
     planExpiry: a.planExpiry,
     limits: a.limits,
     hideIntegrations: a.hideIntegrations,
+    disabledIntegrations: a.disabledIntegrations,
     hiddenReportActions: a.hiddenReportActions,
     hiddenSidebarLinks: a.sidebar.hidden,
     removedSidebarLinks: a.sidebar.removed,
@@ -421,6 +427,15 @@ export async function updateUser(scope: Scope, body: any) {
   if (action === "integrations" || body.hideIntegrations !== undefined) {
     user.hideIntegrations = a?.hideIntegrations ? true : body.hideIntegrations;
     user.markModified("hideIntegrations");
+  }
+
+  // -------------------- Integration apps (allow / block each app) --------------------
+  if (action === "integrationApps" || body.disabledIntegrations !== undefined) {
+    const wanted = (Array.isArray(body.disabledIntegrations) ? body.disabledIntegrations : []).filter((x: any) => CONTROLLED_APP_IDS.has(String(x)));
+    // Apps AllChat blocked for the reseller stay blocked for its customers
+    user.disabledIntegrations = Array.from(new Set([...wanted, ...(a?.disabledIntegrations || [])]));
+    user.markModified("disabledIntegrations");
+    clearBlockedAppsCache(String(user._id));
   }
 
   // -------------------- Sidebar visibility --------------------

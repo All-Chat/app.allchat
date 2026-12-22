@@ -7,6 +7,7 @@ import Template from "@/models/Template";
 import { getPublicBaseUrl } from "@/lib/commerce";
 import { sessionUserId } from "@/lib/integrations/api-auth";
 import { setupKindFor, EVENT_IDS } from "@/lib/integrations/definitions";
+import { isAppBlocked } from "@/lib/integration-access";
 import {
   checkOutgoingUrl,
   deliver,
@@ -59,6 +60,8 @@ async function guard(ctx: Ctx) {
   const { appId } = await ctx.params;
   const kind = setupKindFor(appId);
   if (!kind || kind === "api") return { error: NextResponse.json({ success: false, message: "Unknown integration" }, { status: 404 }) };
+  if (await isAppBlocked(userId, appId))
+    return { error: NextResponse.json({ success: false, message: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 }) };
   return { userId, appId, kind };
 }
 

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Route wrapper for the Online Stores APIs: signed-in user and the account owner they work for.
-import { getMetaActor, type MetaActor } from "@/lib/meta-social";
+import { getMetaActor, pageAllowed, type MetaActor } from "@/lib/meta-social";
 import { StoreError } from "./shopify";
 
 export function storeRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) => Promise<Response>, opts: { ownerOnly?: boolean } = {}) {
@@ -8,6 +8,8 @@ export function storeRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) =
     try {
       const actor = await getMetaActor();
       if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      // Online Stores disabled or hidden for this user in the Sidebar settings (admin or tenant).
+      if (!pageAllowed(actor, "/stores")) return Response.json({ error: "You don't have access to Online Stores. Ask your admin or account owner." }, { status: 403 });
       if (opts.ownerOnly && !actor.isOwner) return Response.json({ error: "Only the account owner can do this." }, { status: 403 });
       return await fn(actor, ...args);
     } catch (e: any) {

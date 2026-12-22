@@ -7,6 +7,7 @@ import { storeRoute } from "@/lib/stores/route";
 import { connectStore } from "@/lib/stores/connect";
 import { STORE_EVENTS, STORE_VARIABLES } from "@/lib/stores/service";
 import { getPublicBaseUrl } from "@/lib/commerce";
+import { blockedApps } from "@/lib/integration-access";
 
 export const maxDuration = 60;
 
@@ -36,8 +37,10 @@ export const GET = storeRoute(async (actor) => {
     Template.find({ userId: actor.ownerId, status: { $regex: /^approved$/i } }).select("name language category components").sort({ name: 1 }).lean(),
   ]);
   const base = getPublicBaseUrl() || "";
+  const blocked = await blockedApps(actor.ownerId);
   return Response.json({
     isOwner: actor.isOwner,
+    blocked: ["shopify", "woocommerce"].filter((p) => blocked.has(p)),
     webhookReady: /^https:\/\//.test(base) && !/localhost|127\.0\.0\.1/.test(base),
     stores: stores.map((s: any) => ({ ...s, _id: String(s._id), credentialsEnc: undefined })),
     templates: templates.map(templateInfo),

@@ -89,6 +89,7 @@ interface FormState {
 
 export default function AiProvidersSection() {
   const [saved, setSaved] = useState<Record<string, SavedProvider>>({});
+  const [blocked, setBlocked] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -110,6 +111,7 @@ export default function AiProvidersSection() {
         const map: Record<string, SavedProvider> = {};
         for (const p of data.providers || []) map[p.provider] = p;
         setSaved(map);
+        setBlocked(Array.isArray(data.blocked) ? data.blocked : []);
       }
     } catch {
       /* ignore */
@@ -303,7 +305,11 @@ export default function AiProvidersSection() {
               <div className="mt-auto pt-3 flex items-center gap-2">
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white border border-slate-200 text-slate-600">AI Agent</span>
                 <div className="ml-auto flex items-center gap-1.5">
-                  {s ? (
+                  {blocked.includes(p.id) ? (
+                    <span className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400" title="Ask your admin to turn this on">
+                      Not available on your plan
+                    </span>
+                  ) : s ? (
                     <>
                       <button
                         onClick={() => toggle(p.id, !s.enabled)}

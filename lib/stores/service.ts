@@ -17,6 +17,8 @@ import StoreCart from "../../models/StoreCart";
 import { decryptSecret } from "../totp";
 import { sendTemplateForUser, sendTextForUser, normalizePhone } from "../integrations/server";
 import { getOptOutSet } from "../drip";
+import { checkLimit, incrementUsage } from "../limits";
+import { isAppBlocked } from "../integration-access";
 import { shopifyTagOrder, shopifyOrderContact, type ShopifyCreds } from "./shopify";
 import { wooAddNote, wooGetOrder, wooTracking, type WooCreds } from "./woocommerce";
 
@@ -109,10 +111,12 @@ export async function sendStoreTemplate(
 ) {
   const cfg = conn.events?.[event];
   if (!cfg?.enabled || !cfg.templateName) return null;
+  const lim = await checkLimit(conn.userId, "storeMessages");
+  if (!lim.allowed) throw new Error(`Store message limit reached (${lim.limit} per ${lim.period}). Ask your admin to raise it.`);
   const vars = variablesFor(conn, src);
   const buttons: any[] = [...extraButtons];
   if (cfg.urlButton && vars[cfg.urlButton]) buttons.push({ index: extraButtons.length, type: "url", text: urlSuffix(vars[cfg.urlButton]) });
-  return sendTemplateForUser({
+  const sent = await sendTemplateForUser({
     userId: conn.userId,
     to,
     templateName: cfg.templateName,
@@ -123,6 +127,8 @@ export async function sendStoreTemplate(
     source: `store:${conn.platform}:${event}`,
     buttons,
   });
+  await incrementUsage(conn.userId, "storeMessages");
+  return sent;
 }
 
 /**
@@ -425,6 +431,10 @@ export async function runDueCartReminders() {
     const fail = (error: string, status = "failed") => StoreCart.updateOne({ _id: c._id }, { $set: { status, error } });
     if (!conn || !conn.enabled) {
       await fail("Store is off or disconnected", "expired");
+      continue;
+    }
+    if (await isAppBlocked(conn.userId, conn.platform)) {
+      await fail("This app isn't available on the account's plan", "expired");
       continue;
     }
     if (!conn.events?.cart_recovery?.enabled) {

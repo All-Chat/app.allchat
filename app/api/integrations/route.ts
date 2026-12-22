@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/mongodb";
 import IntegrationConnection from "@/models/IntegrationConnection";
 import ApiKey from "@/models/ApiKey";
 import { sessionUserId } from "@/lib/integrations/api-auth";
+import { blockedApps } from "@/lib/integration-access";
 
 /** Which apps this account has connected (for the Integrations page badges). */
 export async function GET() {
@@ -18,5 +19,7 @@ export async function GET() {
     success: true,
     connections: (connections as any[]).map((c) => ({ appId: c.appId, enabled: !!c.enabled, stats: c.stats || {} })),
     activeApiKeys: keys,
+    // Apps the admin blocked for this account: shown as "not available".
+    blockedApps: Array.from(await blockedApps(userId)),
   });
 }

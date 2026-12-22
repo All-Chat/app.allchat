@@ -45,6 +45,7 @@ export default function IntegrationsPage() {
   const [requested, setRequested] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [appConnected, setAppConnected] = useState<Record<string, boolean>>({});
+  const [blockedApps, setBlockedApps] = useState<string[]>([]);
   const [activeKeys, setActiveKeys] = useState(0);
   const [setup, setSetup] = useState<Integration | null>(null);
   const [meetingConns, setMeetingConns] = useState<Record<string, MeetingConnectionInfo>>({});
@@ -70,6 +71,7 @@ export default function IntegrationsPage() {
         for (const c of d.connections || []) map[c.appId] = !!c.enabled;
         setAppConnected(map);
         setActiveKeys(d.activeApiKeys || 0);
+        setBlockedApps(Array.isArray(d.blockedApps) ? d.blockedApps : []);
       })
       .catch(() => {});
   }, []);
@@ -281,7 +283,7 @@ export default function IntegrationsPage() {
               </div>
               <Grid>
                 {popular.map((i) => (
-                  <Card key={i.id} item={i} connected={isConnected(i)} requested={requested.includes(i.id)} onRequest={toggleRequest} onSetup={setSetup} />
+                  <Card key={i.id} item={i} connected={isConnected(i)} requested={requested.includes(i.id)} onRequest={toggleRequest} onSetup={setSetup} blocked={blockedApps.includes(i.id)} />
                 ))}
               </Grid>
             </section>
@@ -317,7 +319,7 @@ export default function IntegrationsPage() {
                   </div>
                   <Grid>
                     {items.map((i) => (
-                      <Card key={i.id} item={i} connected={isConnected(i)} requested={requested.includes(i.id)} onRequest={toggleRequest} onSetup={setSetup} />
+                      <Card key={i.id} item={i} connected={isConnected(i)} requested={requested.includes(i.id)} onRequest={toggleRequest} onSetup={setSetup} blocked={blockedApps.includes(i.id)} />
                     ))}
                   </Grid>
                 </section>
@@ -385,8 +387,10 @@ function Card({
   requested,
   onRequest,
   onSetup,
+  blocked = false,
 }: {
   item: Integration;
+  blocked?: boolean;
   connected: boolean;
   requested: boolean;
   onRequest: (i: Integration) => void;
@@ -420,7 +424,11 @@ function Card({
       </div>
 
       <div className="mt-auto pt-4">
-        {item.kind === "native" && item.href ? (
+        {blocked && item.kind === "native" ? (
+          <div className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-400" title="Ask your admin to turn this on">
+            Not available on your plan
+          </div>
+        ) : item.kind === "native" && item.href ? (
           <Link
             href={item.href}
             className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
