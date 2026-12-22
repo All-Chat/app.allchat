@@ -107,7 +107,8 @@ function AccountsInner() {
 
   const pages = status?.accounts.filter((a) => a.platform === "facebook") || [];
   const igs = status?.accounts.filter((a) => a.platform === "instagram") || [];
-  const granted = status?.permissions.filter((p) => p.granted).length || 0;
+  const granted = status?.grantedCount ?? status?.permissions.filter((p) => p.granted).length ?? 0;
+  const missing = status?.permissions.filter((p) => !p.granted && p.area !== "Other") || [];
   const daysLeft = status?.tokenExpiresAt ? Math.ceil((new Date(status.tokenExpiresAt).getTime() - now) / 86400000) : null;
 
   return (
@@ -153,7 +154,8 @@ function AccountsInner() {
                   )}
                 </p>
                 <p className="text-xs text-slate-500">
-                  Last refreshed {timeAgo(status.lastSyncedAt)} · {granted}/{status.permissions.length} permissions
+                  Last refreshed {timeAgo(status.lastSyncedAt)} · {granted} permission{granted === 1 ? "" : "s"} granted
+                  {missing.length > 0 && <span className="text-amber-600"> · {missing.length} missing</span>}
                 </p>
               </div>
             </div>
@@ -175,7 +177,7 @@ function AccountsInner() {
               </a>
             </div>
           )}
-          {status.setup.isLocalhost && (
+          {status.setup?.isLocalhost && (
             <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
@@ -251,7 +253,7 @@ function AccountsInner() {
                   {p.granted ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />}
                   <span>
                     <span className={p.granted ? "text-slate-700" : "text-slate-500"}>{p.label}</span>
-                    <span className="block font-mono text-[10px] text-slate-400">{p.scope}</span>
+                    {status.isPlatformAdmin && <span className="block font-mono text-[10px] text-slate-400">{p.scope}</span>}
                   </span>
                 </div>
               ))}
@@ -260,12 +262,13 @@ function AccountsInner() {
         </>
       )}
 
-      {/* Setup details for the Meta app (owner / admin) */}
-      {status && (
+      {/* Setup details for the Meta app: AllChat platform admin only (customers never see this) */}
+      {status?.setup && (
         <section className={card}>
           <button onClick={() => setShowSetup((v) => !v)} className="flex w-full items-center justify-between px-5 py-4 text-left">
             <span className="flex items-center gap-2 font-semibold text-slate-900">
-              <Webhook className="h-4 w-4 text-slate-500" /> Meta app setup (for your developer)
+              <Webhook className="h-4 w-4 text-slate-500" /> Meta app setup
+              <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">AllChat admin only</span>
             </span>
             <ChevronDown className={`h-4 w-4 text-slate-400 transition ${showSetup ? "rotate-180" : ""}`} />
           </button>
@@ -281,7 +284,7 @@ function AccountsInner() {
                 <i>messages, messaging_postbacks, message_echoes, feed, leadgen</i> and the Instagram object to <i>messages, comments</i>.
               </p>
               <p className="flex items-center gap-1.5 text-xs text-slate-500">
-                <BookOpen className="h-3.5 w-3.5" /> Full step-by-step guide: <code className="rounded bg-slate-100 px-1">docs/META_SOCIAL_SETUP.md</code>
+                <BookOpen className="h-3.5 w-3.5" /> Step-by-step guide: docs/META_SOCIAL_SETUP.md in the AllChat code.
               </p>
             </div>
           )}

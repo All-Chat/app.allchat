@@ -2,7 +2,7 @@
 import mongoose from "mongoose";
 import SocialConversation from "@/models/SocialConversation";
 import SocialMessage from "@/models/SocialMessage";
-import { metaRoute, MetaError, requirePage, requireCan } from "@/lib/meta-social";
+import { metaRoute, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 import { replyWindow, sendReply } from "@/lib/meta-inbox";
 
 export const runtime = "nodejs";
@@ -42,8 +42,10 @@ export const POST = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   const imageUrl = typeof b.imageUrl === "string" && /^https:\/\//.test(b.imageUrl) ? b.imageUrl : undefined;
   if (!text && !imageUrl) throw new MetaError("Type a message first.");
   if (text.length > 2000) throw new MetaError("Messages can be at most 2000 characters.");
+  await requireLimit(actor.ownerId, "socialReplies");
   try {
     const m = await sendReply(id, actor.ownerId, text, { id: actor.actorId, name: actor.actorName }, imageUrl);
+    countUsage(actor.ownerId, "socialReplies");
     return Response.json({ success: true, message: m });
   } catch (e: any) {
     if (e?.saved) return Response.json({ error: e.message, message: e.saved }, { status: 400 });

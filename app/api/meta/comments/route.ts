@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, getAccount, accountToken, graph, MetaError, requirePage, requireCan } from "@/lib/meta-social";
+import { metaRoute, getAccount, accountToken, graph, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
@@ -69,19 +69,23 @@ export const POST = metaRoute(async (actor, req: Request) => {
   const message = String(b.message || "").trim();
   if (!message) throw new MetaError("Write a reply first.");
   if (message.length > 8000) throw new MetaError("That reply is too long.");
+  await requireLimit(actor.ownerId, "socialReplies");
   const token = accountToken(acc);
 
   // Private reply: sends the commenter a DM (once per comment, within 7 days).
   if (b.private && b.commentId) {
     const r = await graph(`/${acc.pageId}/messages`, { token, method: "POST", body: { recipient: { comment_id: b.commentId }, message: { text: message } } });
+    countUsage(actor.ownerId, "socialReplies");
     return Response.json({ success: true, id: r.message_id });
   }
   if (acc.platform === "instagram") {
     const path = b.commentId ? `/${b.commentId}/replies` : `/${b.objectId}/comments`;
     const r = await graph(path, { token, method: "POST", body: { message } });
+    countUsage(actor.ownerId, "socialReplies");
     return Response.json({ success: true, id: r.id });
   }
   const r = await graph(`/${b.commentId || b.objectId}/comments`, { token, method: "POST", body: { message } });
+  countUsage(actor.ownerId, "socialReplies");
   return Response.json({ success: true, id: r.id });
 });
 

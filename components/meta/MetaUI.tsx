@@ -56,6 +56,9 @@ export interface MetaStatus {
   permissions: { scope: string; label: string; area: string; granted: boolean }[];
   team: { publish: boolean; engage: boolean; manageAds: boolean; manageLeads: boolean };
   can: { publish: boolean; engage: boolean; manageAds: boolean; manageLeads: boolean; billing: boolean };
+  isPlatformAdmin: boolean;
+  grantedCount: number;
+  /** Only sent to the AllChat platform admin. */
   setup: {
     redirectUri: string;
     webhookUrl: string;
@@ -64,7 +67,7 @@ export interface MetaStatus {
     privacyUrl: string;
     publicBase: string;
     isLocalhost: boolean;
-  };
+  } | null;
 }
 
 // ------------------------------- Helpers -------------------------------

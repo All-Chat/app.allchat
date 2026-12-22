@@ -254,16 +254,20 @@ export default function LeadSyncSettingsPage() {
                 ))}
               </ul>
               <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-                &quot;Off&quot;? Press Refresh in Connected Accounts. If it stays off, your Facebook user needs the <b>Leads access</b> permission for that Page in Business Settings → Integrations → Leads access.
+                &quot;Off&quot;? Press Refresh in Connected Accounts. If it stays off, give your Facebook user <b>Leads access</b> for that Page in Meta Business Settings.
               </p>
             </div>
+            {status?.isPlatformAdmin && (
             <div className={`${card} p-5 text-sm`}>
-              <p className="font-semibold text-slate-900">Test it</p>
+              <p className="flex items-center gap-2 font-semibold text-slate-900">
+                Test it <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">AllChat admin only</span>
+              </p>
               <p className="mt-1 text-xs text-slate-500">Meta&apos;s Lead Ads Testing Tool sends a fake lead to your Page. It should appear in Lead Submissions within a few seconds.</p>
               <a href="https://developers.facebook.com/tools/lead-ads-testing" target="_blank" rel="noreferrer" className={`${btn.secondary} mt-3 w-full`}>
                 Open Lead Ads Testing Tool
               </a>
             </div>
+            )}
           </aside>
         </div>
       )}

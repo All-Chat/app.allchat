@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { after } from "next/server";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan } from "@/lib/meta-social";
+import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 import { publishPost, validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -76,6 +76,9 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   };
   const v = validatePost(merged, accounts);
   if ((action === "publish" || action === "schedule" || post.status === "scheduled") && v.errors.length) throw new MetaError(v.errors.join(" "));
+  // A draft becoming a real post counts toward the plan's Social Posts limit
+  const goingOut = post.status === "draft" && (action === "publish" || action === "schedule");
+  if (goingOut) await requireLimit(actor.ownerId, "socialPosts");
 
   post.postType = v.postType;
   post.caption = v.caption;
@@ -98,6 +101,7 @@ export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   }
   post.attempts = 0;
   await post.save();
+  if (goingOut) countUsage(actor.ownerId, "socialPosts");
   if (action === "publish") after(() => publishPost(String(post._id)).catch(() => {}));
   return Response.json({ success: true, post });
 });

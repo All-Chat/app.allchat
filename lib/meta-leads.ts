@@ -7,7 +7,8 @@ import MetaSocialAccount from "@/models/MetaSocialAccount";
 import LeadType from "@/models/LeadType";
 import Contact from "@/models/Contact";
 import User from "@/models/User";
-import { graph, graphAll, accountToken } from "@/lib/meta-social";
+import { graph, graphAll, accountToken, countUsage } from "@/lib/meta-social";
+import { checkLimit } from "@/lib/limits";
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
 import { notifyCustomer, templateCost, TemplateRef } from "@/lib/appointment-reminders";
 
@@ -229,6 +230,8 @@ export async function sendLeadWhatsApp(leadId: string, opts: { manual?: boolean 
   const phone = waPhone(lead.phone, wa.defaultCountryCode || "91");
   if (phone.length < 11) return done({ ok: false, error: lead.phone ? "The phone number looks incomplete (no country code)." : "This lead has no phone number." }, tpl.name);
 
+  const lim = await checkLimit(lead.userId, "leadWhatsApp");
+  if (!lim.allowed) return done({ ok: false, error: lim.message || "Plan limit for Lead Ads WhatsApp messages reached." }, tpl.name);
   const cost = await templateCost(lead.userId, tpl, phone);
   if (!cost.affordable) return done({ ok: false, error: "Not enough wallet balance to send the WhatsApp message." }, tpl.name);
 
@@ -242,6 +245,7 @@ export async function sendLeadWhatsApp(leadId: string, opts: { manual?: boolean 
     purpose: `Lead Ads WhatsApp${lead.formName ? ` · ${lead.formName}` : ""}`,
     meta: { source: "meta-leads", leadgenId: lead.leadgenId, formId: lead.formId },
   });
+  if (r.ok) countUsage(lead.userId, "leadWhatsApp");
   return done(r, tpl.name);
 }
 

@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import MetaConnection from "@/models/MetaConnection";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, META_SCOPES, publicAccount, syncAssets, disconnect, MetaError, oauthRedirectUri, appBaseUrl, TEAM_DEFAULTS, canDo, pageAllowed } from "@/lib/meta-social";
+import { metaRoute, META_SCOPES, publicAccount, syncAssets, disconnect, MetaError, oauthRedirectUri, appBaseUrl, TEAM_DEFAULTS, canDo, pageAllowed, applyAccountLimit } from "@/lib/meta-social";
 import { logActivity } from "@/lib/activity";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,10 @@ export const GET = metaRoute(async (actor) => {
   const granted: string[] = conn?.scopes || [];
   const team = { ...TEAM_DEFAULTS, ...(conn?.team || {}) };
   const allowed = (p: string) => pageAllowed(actor, p);
+  // Developer details (redirect URI, webhook, callbacks) are only for the AllChat platform admin
+  const platformAdmin = isPlatformAdmin(actor.actorName);
   return Response.json({
+    isPlatformAdmin: platformAdmin,
     team,
     can: {
       publish: actor.isOwner || team.publish,
@@ -32,8 +36,16 @@ export const GET = metaRoute(async (actor) => {
     accounts: accounts.map(publicAccount),
     adAccounts: conn?.adAccounts || [],
     defaultAdAccountId: conn?.defaultAdAccountId || null,
-    permissions: META_SCOPES.map((s) => ({ ...s, granted: granted.includes(s.scope) })),
-    setup: {
+    // Everything Facebook granted: AllChat's list first, then any other permission on the login (e.g. public_profile)
+    permissions: [
+      ...META_SCOPES.map((s) => ({ ...s, granted: granted.includes(s.scope) })),
+      ...granted
+        .filter((g) => !META_SCOPES.some((s) => s.scope === g))
+        .map((g) => ({ scope: g, label: g === "public_profile" ? "Your public profile (name and picture)" : g.replace(/_/g, " "), area: "Other", granted: true })),
+    ],
+    grantedCount: granted.length,
+    setup: platformAdmin
+      ? {
       redirectUri: oauthRedirectUri(),
       webhookUrl: `${appBaseUrl()}/api/meta/webhook`,
       deauthorizeUrl: `${appBaseUrl()}/api/meta/deauthorize`,
@@ -41,7 +53,8 @@ export const GET = metaRoute(async (actor) => {
       privacyUrl: `${appBaseUrl()}/privacy`,
       publicBase: appBaseUrl(),
       isLocalhost: /localhost|127\.0\.0\.1/.test(appBaseUrl()),
-    },
+    }
+      : null,
   });
 });
 
@@ -70,7 +83,13 @@ export const PATCH = metaRoute(async (actor, req: Request) => {
   }
   if (body.accountId && typeof body.enabled === "boolean") {
     if (!actor.isOwner) throw new MetaError("Only the account owner can change this.", 403);
-    await MetaSocialAccount.updateOne({ userId: actor.ownerId, accountId: String(body.accountId) }, { $set: { enabled: body.enabled } });
+    if (body.enabled) {
+      const lim = await applyAccountLimit(actor.ownerId);
+      if (lim.capped && lim.count >= lim.max)
+        throw new MetaError(`Your plan allows ${lim.max} connected Page(s) / Instagram account(s) at a time. Switch one off first, or ask your admin to raise the limit.`, 429);
+    }
+    await MetaSocialAccount.updateOne({ userId: actor.ownerId, accountId: String(body.accountId) }, { $set: { enabled: body.enabled, ...(body.enabled ? { lastError: null } : {}) } });
+    await applyAccountLimit(actor.ownerId);
   }
   return Response.json({ success: true });
 });

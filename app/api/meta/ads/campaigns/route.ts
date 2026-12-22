@@ -1,4 +1,4 @@
-import { metaRoute, MetaError, requirePage, requireCan, canDo } from "@/lib/meta-social";
+import { metaRoute, MetaError, requirePage, requireCan, canDo, requireLimit, countUsage } from "@/lib/meta-social";
 import { listCampaigns, createFullCampaign, DATE_PRESETS, CreateCampaignInput } from "@/lib/meta-ads";
 import { logActivity } from "@/lib/activity";
 import { adContext } from "../_shared";
@@ -23,7 +23,9 @@ export const POST = metaRoute(async (actor, req: Request) => {
   const body = (await req.json().catch(() => ({}))) as CreateCampaignInput & { act?: string };
   const { token, account, canManage } = await adContext(actor.ownerId, body.act);
   if (!canManage) throw new MetaError("Your Facebook login can read ads but not create them (ads_management missing).", 403);
+  await requireLimit(actor.ownerId, "metaAdCampaigns");
   const r = await createFullCampaign(account.id, token, account.currency, body);
+  countUsage(actor.ownerId, "metaAdCampaigns");
   logActivity({ userId: actor.actorId, type: "meta_ads", status: "success", message: `Created Meta campaign "${body.name}" (paused)`, meta: { campaignId: r.campaignId, act: account.id } });
   return Response.json({ success: true, ...r });
 });

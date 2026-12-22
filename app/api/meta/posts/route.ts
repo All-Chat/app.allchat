@@ -2,7 +2,7 @@
 import { after } from "next/server";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError, requirePage, requireCan } from "@/lib/meta-social";
+import { metaRoute, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
 import { publishPost, validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -37,6 +37,7 @@ export const POST = metaRoute(async (actor, req: Request) => {
   const action = ["publish", "schedule", "draft"].includes(body.action) ? body.action : "draft";
   const { postType, media, caption, captions, igOptions, errors } = validatePost(body, accounts);
   if (action !== "draft" && errors.length) throw new MetaError(errors.join(" "));
+  if (action !== "draft") await requireLimit(actor.ownerId, "socialPosts");
 
   let scheduledAt: Date | null = null;
   if (action === "schedule") {
@@ -62,6 +63,7 @@ export const POST = metaRoute(async (actor, req: Request) => {
     scheduledAt: action === "schedule" ? scheduledAt : action === "publish" ? new Date() : null,
   });
 
+  if (action !== "draft") countUsage(actor.ownerId, "socialPosts");
   if (action === "publish") {
     // Instagram videos can take minutes to process: answer now, publish in the background.
     await SocialPost.updateOne({ _id: post._id }, { $set: { status: "scheduled" } });

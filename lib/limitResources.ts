@@ -35,6 +35,12 @@ export const LIMIT_RESOURCE_DEFS = [
   // Leads & Appointments
   { key: "leadTypes", label: "Lead Types", group: "Leads", description: "Lead type / pipeline stage creation" },
   { key: "appointments", label: "Appointments", group: "Appointments", description: "Manually booked appointments" },
+  // Social Media & Meta (counted on the account owner; team members share it)
+  { key: "socialAccounts", label: "Connected Pages & Instagram", group: "Social & Meta Ads", description: "Facebook Pages + Instagram accounts that can be switched on at the same time (use Total)" },
+  { key: "socialPosts", label: "Social Posts", group: "Social & Meta Ads", description: "Posts, reels and stories published or scheduled (drafts are free)" },
+  { key: "socialReplies", label: "Inbox & Comment Replies", group: "Social & Meta Ads", description: "Messenger / Instagram DM replies and comment replies sent from AllChat" },
+  { key: "metaAdCampaigns", label: "Meta Ad Campaigns", group: "Social & Meta Ads", description: "Facebook & Instagram ad campaigns created from AllChat" },
+  { key: "leadWhatsApp", label: "Lead Ads WhatsApp Messages", group: "Social & Meta Ads", description: "Automatic or manual WhatsApp messages sent to Lead Ads leads (wallet is charged as well)" },
 ] as const;
 
 export type LimitResource = (typeof LIMIT_RESOURCE_DEFS)[number]["key"];
