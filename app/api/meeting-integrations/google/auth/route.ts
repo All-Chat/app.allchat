@@ -1,10 +1,11 @@
 // Start "Sign in with Google" with the user's own Google OAuth client (saved first).
+// ?feature=calendar|contacts|drive asks for that permission, keeping the ones already granted.
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import MeetingConnection from "@/models/MeetingConnection";
-import { decryptCreds, encryptCreds, googleAuthUrl, signState, type GoogleCreds } from "@/lib/meetings";
+import { decryptCreds, encryptCreds, googleAuthUrl, signState, GOOGLE_FEATURE_SCOPES, type GoogleCreds, type GoogleFeature } from "@/lib/meetings";
 import { requestOrigin } from "@/lib/request-origin";
 
 export async function GET(req: Request) {
@@ -22,5 +23,9 @@ export async function GET(req: Request) {
   conn.credentialsEnc = encryptCreds({ ...creds, redirectUri });
   await conn.save();
 
-  return NextResponse.json({ success: true, url: googleAuthUrl(creds, redirectUri, signState(String(userId))) });
+  const feature = (new URL(req.url).searchParams.get("feature") || "calendar") as GoogleFeature;
+  if (!(feature in GOOGLE_FEATURE_SCOPES)) return NextResponse.json({ success: false, error: "Unknown feature" }, { status: 400 });
+  const scopes = Array.from(new Set([...((conn.scopes as string[]) || []), GOOGLE_FEATURE_SCOPES[feature]]));
+
+  return NextResponse.json({ success: true, url: googleAuthUrl(creds, redirectUri, signState(String(userId), feature), scopes) });
 }

@@ -16,6 +16,7 @@ import {
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
+import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 
 type TemplateButton = {
   type: "quick_reply" | "url" | "phone_number";
@@ -243,7 +244,10 @@ export default function SendMessagePage() {
 
   const handleMediaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (file) setPickedMedia(file);
+  };
+
+  const setPickedMedia = (file: File) => {
     if (file.size > 5 * 1024 * 1024) { toast.error("File size exceeds the 5MB limit"); return; }
     setMediaFile(file);
     if (mediaPreview) URL.revokeObjectURL(mediaPreview);
@@ -610,6 +614,19 @@ export default function SendMessagePage() {
                       </div>
                       <input type="file" className="hidden" accept={headerMediaType === "IMAGE" ? "image/*" : headerMediaType === "VIDEO" ? "video/*" : ".pdf"} onChange={handleMediaChange} />
                     </label>
+                  ) : null}
+                  {!mediaFile ? (
+                    <div className="mt-2 flex justify-end">
+                      <GoogleDriveButton
+                        kind={headerMediaType === "IMAGE" ? "image" : headerMediaType === "VIDEO" ? "video" : "document"}
+                        disabled={isAtLimit}
+                        onPick={(file) => {
+                          const ok = headerMediaType === "IMAGE" ? file.type.startsWith("image/") : headerMediaType === "VIDEO" ? file.type.startsWith("video/") : file.type === "application/pdf";
+                          if (!ok) { toast.error(`Choose a ${headerMediaType === "DOCUMENT" ? "PDF" : headerMediaType.toLowerCase()} file`); return; }
+                          setPickedMedia(file);
+                        }}
+                      />
+                    </div>
                   ) : (
                     <div className="relative border border-gray-200 rounded-xl overflow-hidden bg-gray-50">
                       <button onClick={clearMedia} className="absolute top-2 right-2 z-10 p-1 bg-white/80 backdrop-blur-sm rounded-full shadow-md hover:bg-red-50 text-gray-600 hover:text-red-600 transition"><X className="w-4 h-4" /></button>

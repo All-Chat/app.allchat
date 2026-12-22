@@ -16,6 +16,7 @@ import {
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
+import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 
 type HeaderType = "none" | "text" | "image" | "video" | "document";
 type ButtonType = "QUICK_REPLY" | "URL" | "PHONE_NUMBER";
@@ -212,6 +213,19 @@ export default function TemplatesPage() {
         setNameStatus("available");
       }
     }, 400);
+  };
+
+  const handleSampleFromDrive = (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("File size must be under 5MB");
+      return;
+    }
+    const ok = headerType === "image" ? /^image\/(jpeg|png)$/.test(file.type) : headerType === "video" ? file.type === "video/mp4" : file.type === "application/pdf";
+    if (!ok) {
+      toast.error(headerType === "image" ? "Choose a JPG or PNG image" : headerType === "video" ? "Choose an MP4 video" : "Choose a PDF file");
+      return;
+    }
+    setSampleFile(file);
   };
 
   const handleSampleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -797,6 +811,14 @@ export default function TemplatesPage() {
                             )}
                           </div>
                         </label>
+                      )}
+                      {sampleSource === "upload" && !sampleFile && (
+                        <div className="mt-2 flex justify-end">
+                          <GoogleDriveButton
+                            kind={headerType === "image" ? "image" : headerType === "video" ? "video" : "document"}
+                            onPick={handleSampleFromDrive}
+                          />
+                        </div>
                       )}
 
                       {sampleSource === "url" && (

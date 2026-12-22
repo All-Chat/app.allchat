@@ -5,7 +5,8 @@ import mongoose, { Schema, models } from "mongoose";
  *
  * - provider "zoom":    Zoom Server-to-Server OAuth app (account id, client id, client secret).
  * - provider "google":  the user's Google Cloud OAuth app + their refresh token.
- *                       Powers both the Google Calendar and Google Meet cards.
+ *                       Powers the Google Calendar, Google Meet, Google Contacts and
+ *                       Google Drive cards (each asks Google for its own permission).
  * - provider "outlook": Microsoft Entra (Azure) app with Calendars.ReadWrite application
  *                       permission + the mailbox whose calendar is used. Can add Teams links.
  *
@@ -27,6 +28,20 @@ const MeetingConnectionSchema = new Schema(
     meetingLinks: { type: Boolean, default: false },
     /** Google calendar id ("primary" by default). */
     calendarId: { type: String, default: "primary" },
+
+    /** Google only: permissions (OAuth scopes) the user has granted. */
+    scopes: { type: [String], default: [] },
+
+    /** Google Contacts: re-import automatically once a day. */
+    contactsAutoSync: { type: Boolean, default: false },
+    contactsTag: { type: String, default: "Google Contacts" },
+    contactsDefaultCountryCode: { type: String, default: "91" },
+    contactsLastSyncAt: { type: Date, default: null },
+    contactsLastResult: {
+      created: { type: Number, default: 0 },
+      updated: { type: Number, default: 0 },
+      skipped: { type: Number, default: 0 },
+    },
 
     lastError: { type: String, default: "" },
     lastUsedAt: { type: Date, default: null },
