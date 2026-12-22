@@ -30,6 +30,10 @@ export default function IntegrationsPage() {
     googleSheets: false,
     razorpay: false,
     metaCatalog: false,
+    facebook: false,
+    instagram: false,
+    metaAds: false,
+    metaLeads: false,
   });
   const [integrationsHidden, setIntegrationsHidden] = useState(false);
   const [query, setQuery] = useState("");
@@ -78,8 +82,8 @@ export default function IntegrationsPage() {
         .catch(() => null);
 
     loadAppConnections();
-    Promise.all([getJson("/api/settings"), getJson("/api/ecommerce/orders/settings"), getJson("/api/ecommerce/catalogues")]).then(
-      ([settings, commerce, catalogues]) => {
+    Promise.all([getJson("/api/settings"), getJson("/api/ecommerce/orders/settings"), getJson("/api/ecommerce/catalogues"), getJson("/api/meta/status")]).then(
+      ([settings, commerce, catalogues, meta]) => {
         if (!alive) return;
         const s = settings?.settings || {};
         const c = commerce?.settings || {};
@@ -90,6 +94,18 @@ export default function IntegrationsPage() {
           googleSheets: !!s.googleSheetId && !s.hideIntegrations,
           razorpay: !!c.razorpayKeyId && !!c.hasRazorpaySecret,
           metaCatalog: list.some((x) => !!x.metaCatalogId),
+          // Facebook / Instagram (Social Media → Connected Accounts)
+          ...(() => {
+            const on = !!meta?.connected;
+            const accs: { platform: string; enabled: boolean }[] = meta?.accounts || [];
+            const granted = (scope: string) => !!(meta?.permissions || []).find((p: { scope: string; granted: boolean }) => p.scope === scope && p.granted);
+            return {
+              facebook: on && accs.some((a) => a.platform === "facebook" && a.enabled),
+              instagram: on && accs.some((a) => a.platform === "instagram" && a.enabled),
+              metaAds: on && (meta?.adAccounts || []).length > 0 && (granted("ads_management") || granted("ads_read")),
+              metaLeads: on && granted("leads_retrieval") && accs.some((a) => a.platform === "facebook" && a.enabled),
+            };
+          })(),
         });
         setLoading(false);
       }

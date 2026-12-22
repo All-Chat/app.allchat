@@ -22,7 +22,7 @@ export interface ISocialPost {
   caption: string;
   /** Optional different text per platform; empty = use `caption`. */
   captions?: { facebook?: string; instagram?: string };
-  igOptions?: { altText?: string; collaborators?: string[]; shareToFeed?: boolean };
+  igOptions?: { altText?: string; collaborators?: string[]; shareToFeed?: boolean; coverUrl?: string; thumbOffset?: number };
   link?: string;
   firstComment?: string;
   media: { url: string; type: "image" | "video"; name?: string }[];
@@ -69,6 +69,8 @@ const SocialPostSchema = new Schema<ISocialPost>(
       altText: { type: String, default: "", maxlength: 1000 },
       collaborators: { type: [String], default: [] },
       shareToFeed: { type: Boolean, default: true },
+      coverUrl: { type: String, default: "" },
+      thumbOffset: { type: Number, default: 0 },
     },
     link: { type: String, default: "" },
     firstComment: { type: String, default: "" },

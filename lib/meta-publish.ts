@@ -131,7 +131,8 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
   } else if (post.postType === "reel" || post.postType === "video") {
     const m = media.find((x) => x.type === "video");
     if (!m) throw new MetaError("A reel needs a video.");
-    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra });
+    const cover = opts.coverUrl ? { cover_url: opts.coverUrl } : opts.thumbOffset ? { thumb_offset: opts.thumbOffset } : {};
+    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...cover, ...extra });
   } else if (media.length > 1) {
     const children: string[] = [];
     for (const m of media.slice(0, 10)) {
@@ -243,6 +244,8 @@ export function validatePost(body: any, accounts: any[]) {
       .filter((c: string) => /^[A-Za-z0-9._]{1,30}$/.test(c))
       .slice(0, 3),
     shareToFeed: body.igOptions?.shareToFeed !== false,
+    coverUrl: /^https:\/\//.test(String(body.igOptions?.coverUrl || "")) ? String(body.igOptions.coverUrl).slice(0, 1000) : "",
+    thumbOffset: Math.max(0, Math.min(15 * 60 * 1000, Math.round(Number(body.igOptions?.thumbOffset) || 0))),
   };
   const igCaption = captions.instagram.trim() ? captions.instagram : caption;
   const fbCaption = captions.facebook.trim() ? captions.facebook : caption;

@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { mediaSrc } from "@/components/meta/mediaSrc";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MessageSquareMore, Search, Send, ImagePlus, CheckCheck, AlertCircle, Clock, Lock, Zap, Plus, X, CheckCircle2, RotateCcw, ArrowLeft,
@@ -332,7 +333,7 @@ export default function SocialInboxPage() {
                               {m.attachments?.map((a: any, i: number) =>
                                 a.type === "image" && a.url ? (
                                   // eslint-disable-next-line @next/next/no-img-element
-                                  <img key={i} src={a.url} alt="" className="mb-1 max-h-60 rounded-lg" />
+                                  <img key={i} src={mediaSrc(a.url)} alt="" className="mb-1 max-h-60 rounded-lg" />
                                 ) : a.url ? (
                                   <a key={i} href={a.url} target="_blank" rel="noreferrer" className="mb-1 flex items-center gap-1 underline">
                                     📎 {a.type} <ExternalLink className="h-3 w-3" />
