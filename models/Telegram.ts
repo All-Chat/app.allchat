@@ -71,8 +71,33 @@ const TelegramBroadcastSchema = new Schema(
   {
     userId: { type: String, required: true, index: true },
     botId: { type: String, required: true },
-    text: { type: String, required: true },
-    status: { type: String, enum: ["sending", "done", "failed"], default: "sending" },
+    text: { type: String, default: "" }, // may hold *bold* _italic_ and {first_name} variables
+    media: {
+      kind: { type: String, default: "" }, // photo, video, animation, document
+      name: { type: String, default: "" }, // stored file, deleted after sending
+      fileName: { type: String, default: "" },
+      size: { type: Number, default: 0 },
+      fileId: { type: String, default: "" }, // Telegram's copy after the first send (used when resuming)
+    },
+    // Buttons under the message: "url" opens a link, "reply" is tapped (counted in the report)
+    buttons: {
+      type: [{ _id: false, type: { type: String, enum: ["url", "reply"], default: "url" }, label: String, url: String }],
+      default: [],
+    },
+    clicks: { type: [Number], default: [] }, // taps per reply button (same order as buttons)
+    status: { type: String, enum: ["draft", "scheduled", "sending", "stopped", "done", "failed"], default: "draft", index: true },
+    scheduledAt: { type: Date, default: null },
+    stopRequested: { type: Boolean, default: false },
+    error: { type: String, default: "" },
+    // "Edit for everyone" on a sent broadcast: Telegram edits the message people already got
+    edit: {
+      status: { type: String, default: "" }, // "", "editing", "done"
+      done: { type: Number, default: 0 },
+      failed: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+      at: { type: Date, default: null },
+    },
+    startedAt: { type: Date, default: null },
     total: { type: Number, default: 0 },
     sent: { type: Number, default: 0 },
     failed: { type: Number, default: 0 },

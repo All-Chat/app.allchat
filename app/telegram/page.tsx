@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Inbox, Search, Send, ArrowLeft, Ban, FileText, MapPin, AlertCircle, RadioTower, Bot, MessageCircle } from "lucide-react";
 import { api, card, Spinner, useToast, timeAgo, EmptyState } from "@/components/meta/MetaUI";
 import { TelegramShell, useTelegramStatus, BotLink } from "@/components/telegram/TelegramUI";
+import { TgFormatted } from "@/components/telegram/RichComposer";
 
 type Chat = { id: string; chatId: string; type: string; name: string; username: string; lastMessageAt: string; lastText: string; lastDirection: "in" | "out"; unread: number; blocked: boolean; startedAt: string };
 type Msg = { id: string; direction: "in" | "out"; kind: string; text: string; hasFile: boolean; fileName: string; mimeType: string; status: string; error: string; sentByName: string; broadcast: boolean; createdAt: string };
@@ -46,6 +47,12 @@ export default function TelegramInboxPage() {
   const lastCount = useRef(0);
 
   const connected = !!status?.connected;
+
+  // Open a chat straight away from a link (e.g. "Open chat" on a broadcast report): /telegram?chat=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("chat");
+    if (id && /^[a-f0-9]{24}$/.test(id)) setActiveId(id);
+  }, []);
 
   const loadChats = useCallback(async () => {
     try {
@@ -269,7 +276,7 @@ export default function TelegramInboxPage() {
                       }}
                       rows={1}
                       maxLength={4096}
-                      placeholder="Write a reply… (Enter to send, Shift+Enter for a new line)"
+                      placeholder="Write a reply… *bold* _italic_ {first_name} work too (Enter to send, Shift+Enter for a new line)"
                       className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-sky-300 focus:ring-4 focus:ring-sky-100"
                     />
                     <button onClick={send} disabled={sending || !text.trim()} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#229ED9] text-white shadow-sm hover:bg-[#1c8ec4] disabled:opacity-50" aria-label="Send">
@@ -319,7 +326,7 @@ function Bubble({ m }: { m: Msg }) {
             <MapPin className="h-4 w-4" /> Open location in Maps
           </a>
         ) : (
-          m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>
+          m.text && (out ? <p><TgFormatted text={m.text} sample={false} /></p> : <p className="whitespace-pre-wrap break-words">{m.text}</p>)
         )}
         {!m.text && !m.hasFile && m.kind !== "text" && <p className="italic text-slate-400">{m.kind === "sticker" ? "Sticker" : "Unsupported message"}</p>}
         <p className={`mt-0.5 text-right text-[10px] ${out ? "text-slate-500" : "text-slate-400"}`}>

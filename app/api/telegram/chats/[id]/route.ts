@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { TelegramChat, TelegramMessage } from "@/models/Telegram";
-import { tgRoute, requireBot, chatView, messageView, sendText, TgError } from "@/lib/telegram";
+import { tgRoute, requireBot, chatView, messageView, sendRich, TgError } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 
@@ -37,7 +37,8 @@ export const POST = tgRoute(
     const text = String(raw || "").trim();
     if (!text) throw new TgError("Type a message first.");
     if (text.length > 4096) throw new TgError("Telegram messages can be up to 4096 characters.");
-    const r = await sendText(bot, chat, text, { id: actor.actorId, name: actor.actorName });
+    // Replies understand *bold* _italic_ … and {first_name} too
+    const r = await sendRich(bot, chat, { text }, { id: actor.actorId, name: actor.actorName });
     if (!r.ok) return Response.json({ error: r.error, message: messageView(r.msg), blocked: r.blocked }, { status: 400 });
     return Response.json({ success: true, message: messageView(r.msg) });
   },

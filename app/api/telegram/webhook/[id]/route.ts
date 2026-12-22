@@ -2,7 +2,7 @@
 import mongoose from "mongoose";
 import { after } from "next/server";
 import { connectDB } from "@/lib/mongodb";
-import { TelegramBot, TelegramChat, TelegramMessage } from "@/models/Telegram";
+import { TelegramBot, TelegramBroadcast, TelegramChat, TelegramMessage } from "@/models/Telegram";
 import { safeEqual, parseIncoming, preview, sendText, tg, botToken } from "@/lib/telegram";
 import { runTelegramWorkflows } from "@/lib/telegram-flow";
 
@@ -52,7 +52,14 @@ export async function POST(req: Request, { params }: Ctx) {
       if (!chat) return OK();
       const label =
         (q.message?.reply_markup?.inline_keyboard || []).flat().find((b: any) => b.callback_data === q.data)?.text || "Button";
-      await TelegramMessage.create({ userId: bot.userId, chat: chat._id, direction: "in", kind: "text", text: `🔘 ${label}`, status: "received" });
+      // Reply button on a broadcast: "bc:<broadcastId>:<index>" — count the tap for the report
+      let broadcastId: string | null = null;
+      const bc = String(q.data || "").match(/^bc:([a-f0-9]{24}):(\d{1,2})$/);
+      if (bc) {
+        broadcastId = bc[1];
+        await TelegramBroadcast.updateOne({ _id: bc[1], userId: bot.userId }, { $inc: { [`clicks.${bc[2]}`]: 1 } }).catch(() => {});
+      }
+      await TelegramMessage.create({ userId: bot.userId, chat: chat._id, direction: "in", kind: "text", text: `🔘 ${label}`, status: "received", broadcastId });
       await TelegramChat.updateOne({ _id: chat._id }, { $set: { lastMessageAt: new Date(), lastText: `🔘 ${label}`, lastDirection: "in" }, $inc: { unread: 1 } });
       // Run after answering Telegram, so delays in the flow don't make Telegram re-send the tap
       after(() => runTelegramWorkflows(bot, chat, { callback: String(q.data || "") }).then(() => undefined).catch((e) => console.error("[Telegram workflow]", e?.message || e)));

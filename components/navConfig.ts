@@ -109,6 +109,7 @@ export const categories: NavCategory[] = [
     items: [
       { name: "Telegram Inbox", icon: Inbox, href: "/telegram" },
       { name: "Telegram Broadcasts", icon: RadioTower, href: "/telegram/broadcasts" },
+      { name: "Broadcast Reports", icon: ChartPie, href: "/telegram/broadcasts/reports" },
       { name: "Bot Settings", icon: Settings2, href: "/telegram/settings" },
     ],
   },

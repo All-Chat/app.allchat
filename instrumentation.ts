@@ -444,5 +444,27 @@ export async function register() {
       };
       setTimeout(runSocial, 15000);
     }
+
+    // ==========================================
+    // Telegram broadcasts: start scheduled ones when due (every 30 seconds).
+    // Each broadcast is claimed before sending, so it never goes out twice.
+    // ==========================================
+    if (!g.__telegramBroadcastLoopStarted) {
+      g.__telegramBroadcastLoopStarted = true;
+      const runTelegram = async () => {
+        try {
+          const { connectDB } = await import("@/lib/mongodb");
+          const { runDueBroadcasts } = await import("@/lib/telegram-broadcast");
+          await connectDB();
+          const n = await runDueBroadcasts();
+          if (n) console.log(`📣 [Telegram] started ${n} scheduled broadcast(s)`);
+        } catch (error: any) {
+          console.error("[Telegram] Broadcast loop error:", error?.message || error);
+        } finally {
+          setTimeout(runTelegram, 30000);
+        }
+      };
+      setTimeout(runTelegram, 20000);
+    }
   }
 }
