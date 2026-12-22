@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { answerAgentMessage } from "@/lib/ai-agent";
+import { previewAgentReply } from "@/lib/ai-agent";
 import { pickAgentFields } from "@/lib/agentFields";
 
 // Preview how an agent (saved or still being edited) would reply to a customer message.
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
 
     const agent = pickAgentFields(body?.agent);
     // Cache embeddings per user's draft, so repeated tests of the same knowledge base are fast.
-    const answer = await answerAgentMessage(message, { ...agent, _id: `draft-${userId}` });
+    const answer = await previewAgentReply(userId, message, { ...agent, _id: `draft-${userId}` });
 
     const fallback = (agent.fallbackMessage || "").replace(/\[email\]/g, agent.supportEmail || "");
     return NextResponse.json({
