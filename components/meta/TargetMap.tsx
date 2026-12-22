@@ -23,7 +23,7 @@ export type MapLoc = {
 };
 
 const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const TILE_ATTRIBUTION = process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const TILE_ATTRIBUTION = process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
 
 const pinIcon = (color: string) =>
   L.divIcon({
@@ -83,6 +83,8 @@ export default function TargetMap({
     if (!el) return;
     const map = L.map(el, { center: [22.5, 79], zoom: 4, worldCopyJump: true, scrollWheelZoom: true });
     L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 18 }).addTo(map);
+    // Hide the "Leaflet" label; the map data credit stays (OpenStreetMap's licence requires it)
+    map.attributionControl.setPrefix(false);
     layerRef.current = L.layerGroup().addTo(map);
     map.on("click", (e: L.LeafletMouseEvent) => {
       if (pinModeRef.current) onPinRef.current(e.latlng.lat, e.latlng.lng);
@@ -162,7 +164,10 @@ export default function TargetMap({
 
   const hasPlaces = locations.some(placed);
   return (
-    <div className="relative isolate z-0 overflow-hidden rounded-2xl border border-slate-200" style={{ height }}>
+    <div
+      className="relative isolate z-0 overflow-hidden rounded-2xl border border-slate-200 [&_.leaflet-control-attribution]:!bg-white/60 [&_.leaflet-control-attribution]:!px-1.5 [&_.leaflet-control-attribution]:!text-[9px] [&_.leaflet-control-attribution]:!text-slate-400 [&_.leaflet-control-attribution_a]:!text-slate-400"
+      style={{ height }}
+    >
       <div ref={boxRef} className="h-full w-full" />
       {pinMode && (
         <div className="pointer-events-none absolute left-1/2 top-3 z-[500] -translate-x-1/2 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-semibold text-white shadow">
