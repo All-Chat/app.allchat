@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 import ScheduledTrigger from "@/models/ScheduledTrigger";
+import { forgetCampaignStats } from "@/lib/campaign-stats";
+import { Job } from "@/lib/queue";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { withActivity } from "@/lib/activity-route";
@@ -20,7 +22,9 @@ async function handlePOST(req: Request) {
     const campaign = await Campaign.findOneAndDelete({ _id: campaignId, userId });
     if (!campaign) return NextResponse.json({ success: false, message: "Campaign not found or not authorized" }, { status: 404 });
 
+    await forgetCampaignStats(campaign._id);
     await ScheduledTrigger.deleteMany({ campaignId });
+    await Job.deleteMany({ queue: "campaign-processing", "data.campaignId": campaignId, status: { $in: ["pending", "paused"] } });
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

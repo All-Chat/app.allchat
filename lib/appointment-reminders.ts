@@ -5,7 +5,7 @@
  * (header text/media, body and URL-button variables) or, inside the 24-hour
  * customer-service window, as plain text.
  *
- * Run every minute by workers/utilityWorker.ts. Every send is claimed atomically,
+ * Run every minute by workers/messageWorker.ts. Every send is claimed atomically,
  * so running in several processes never sends twice.
  */
 import AppointmentSettings from "../models/AppointmentSettings";

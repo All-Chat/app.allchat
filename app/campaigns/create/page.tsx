@@ -19,8 +19,7 @@ import {
   FileText, Film, Image as ImageIcon, Loader2, X, Link, Tag as TagIcon,
   Ban, ShieldCheck, Plus, ChevronDown,
   Gauge, Infinity as InfinityIcon, Filter, Scissors, Megaphone } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 
 export default function CreateCampaign() {
   const brand = useBrand();
@@ -1247,7 +1246,6 @@ export default function CreateCampaign() {
         </div>
       )}
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

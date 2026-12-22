@@ -7,6 +7,7 @@ import "./global.css";
 
 import Navbar from "@/components/Navbar";
 import Providers from "@/components/Providers";
+import Toasts from "@/components/Toasts";
 import { BrandProvider } from "@/components/BrandProvider";
 import Chatbot from "@/components/Chatbot";
 import ReminderCenter from "@/components/ReminderCenter";
@@ -57,6 +58,8 @@ export default async function RootLayout({
         <BrandProvider brand={brand}>
           <Providers>
             <RouteProgress />
+
+            <Toasts />
 
             <Navbar />
 

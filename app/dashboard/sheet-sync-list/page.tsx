@@ -10,8 +10,7 @@ import Link from "next/link";
 import {
   Eye, X, Search, Filter, Loader2, Trash2, FileSpreadsheet, 
   PlusCircle, Link2, User, Phone, Tag, Calendar, Database, Settings, SlidersHorizontal } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 
@@ -311,7 +310,6 @@ export default function SheetSyncList() {
           )}
         </div>
       </div>
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

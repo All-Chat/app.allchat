@@ -13,8 +13,7 @@ import {
   Eye, X, Search, Loader2, Tag, Globe, LayoutGrid, List, 
   Image as ImageIcon, Video, File, Phone, ExternalLink, CheckCheck,
   ArrowLeft, MoreVertical, ScanEye, Pencil, Trash2, AlertTriangle } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
@@ -785,7 +784,6 @@ export default function AllTemplatesPage() {
         </div>
       )}
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

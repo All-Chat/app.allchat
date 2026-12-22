@@ -15,10 +15,9 @@ import {
   CheckCheck, AlertTriangle, Search, Filter, Radio, Wallet,
   AlertCircle, Pause, Square, MessageSquare, TrendingUp,
   TrendingDown, Mail, MessageCircle, Copy, Hourglass, MailX, RefreshCw, ListChecks, Plus } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
+import { toast } from "react-toastify";
 import { checkSend, LimitDialog, LimitNote, LowLimitAlert, useMessageLimits } from "@/components/MessageLimit";
 import type { LimitCheck } from "@/lib/message-limit";
-import "react-toastify/dist/ReactToastify.css";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 
@@ -207,6 +206,8 @@ export default function CampaignList() {
 
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loadingCampaigns, setLoadingCampaigns] = useState(true);
+  /** Shows the loading box from the click until the campaign is in the line */
+  const [startStep, setStartStep] = useState<"" | "check" | "start">("");
   const [startingId, setStartingId] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -277,12 +278,14 @@ export default function CampaignList() {
 
       if (data.success && Array.isArray(data.campaigns)) {
         setCampaigns(data.campaigns);
-      } else {
+        // Saved numbers came first; the new ones are ready a moment later
+        if (data.refreshing && !isRetry) setTimeout(() => loadCampaigns(true), 2500);
+      } else if (!isRetry) {
         setCampaigns([]);
       }
     } catch (err) {
       console.error("Failed to load campaigns", err);
-      setCampaigns([]);
+      if (!isRetry) setCampaigns([]);
     } finally {
       setLoadingCampaigns(false);
     }
@@ -332,6 +335,17 @@ export default function CampaignList() {
       router.push("/");
     }
   }, [status, router]);
+
+  // While something is sending, keep the numbers and the "please wait" note up to date
+  const sendingNow = campaigns.some((c) => c.status === "running");
+  useEffect(() => {
+    if (!sendingNow) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) loadCampaigns(true);
+    }, 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendingNow]);
 
   useEffect(() => {
     const timerInterval = setInterval(() => {
@@ -389,7 +403,10 @@ export default function CampaignList() {
 
   /** Daily limit first: over = error, low = warning the user can accept, otherwise carry on. */
   const withLimitCheck = async (id: string, go: () => Promise<void>, askFirst = "") => {
+    setStartStep("check");
     const check = await checkSend({ campaignId: id });
+    setStartStep("");
+    await new Promise((r) => setTimeout(r, 60)); // the loading box closes before the question opens
     if (check?.status === "over" || check?.status === "low") setLimitDialog({ check, go });
     else if (!askFirst || confirm(askFirst)) await go();
   };
@@ -407,6 +424,8 @@ export default function CampaignList() {
   const runCampaign = async (id: string) => {
     setCampaigns((prev) => prev.map((c) => (c._id === id ? { ...c, status: "running" } : c)));
     setStartingId(id);
+    setStartStep("start");
+    let done = () => {};
 
     try {
       const res = await fetch("/api/campaigns/start", {
@@ -417,25 +436,27 @@ export default function CampaignList() {
 
       if (res.status === 402) {
         const data402 = await res.json();
-        toast.error(data402.message || "Insufficient balance.");
+        done = () => toast.error(data402.message || "Insufficient balance.");
         setCanSendMessage(false);
         fetchBilling();
       } else {
         const data = await res.json();
         if (data.success) {
-          toast.success("Campaign queued successfully!");
+          done = () => toast.success("Campaign queued successfully!");
           fetchBilling();
         } else {
-          toast.error(data.message || "Failed to start");
+          done = () => toast.error(data.message || "Failed to start");
         }
       }
-      loadCampaigns();
     } catch (err) {
       console.error("Start error:", err);
-      toast.error("Failed to start");
-      loadCampaigns();
+      done = () => toast.error("Failed to start");
     } finally {
+      // The list stays on the screen, and the message comes together with the new status
+      await loadCampaigns(true);
       setStartingId(null);
+      setStartStep("");
+      done();
     }
   };
 
@@ -450,6 +471,7 @@ export default function CampaignList() {
     const newStatus = action === "pause" ? "paused" : action === "resume" ? "running" : "completed";
     setCampaigns((prev) => prev.map((c) => (c._id === id ? { ...c, status: newStatus } : c)));
     setActionId(id);
+    if (action === "resume") setStartStep("start");
 
     try {
       const res = await fetch(`/api/campaigns/${action}`, {
@@ -461,24 +483,18 @@ export default function CampaignList() {
       const data = await res.json();
 
       if (data.success) {
-        toast.success(`Campaign ${action}ed!`);
-        await loadCampaigns();
-        if (action === "resume") {
-          await fetch("/api/campaigns/start", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ campaignId: id }),
-          });
-        }
+        await loadCampaigns(true);
+        toast.success(action === "stop" ? "Campaign stopped!" : `Campaign ${action}d!`);
       } else {
         toast.error(data.message || `Failed to ${action}`);
-        loadCampaigns();
+        loadCampaigns(true);
       }
     } catch (err) {
       console.error(err);
       toast.error("Error");
-      loadCampaigns();
+      loadCampaigns(true);
     } finally {
+      setStartStep("");
       setActionId(null);
     }
   };
@@ -1011,8 +1027,8 @@ export default function CampaignList() {
                           </h3>
                           <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 border ${cfg.bg} ${cfg.text} ${cfg.border}`}>
                             {cfg.icon}
-                            {displayStatus.toUpperCase()}
-                            {displayStatus === "running" && <Radio size={10} className="animate-pulse ml-1" />}
+                            {displayStatus === "running" && c.waiting ? "WAITING" : displayStatus.toUpperCase()}
+                            {displayStatus === "running" && !c.waiting && <Radio size={10} className="animate-pulse ml-1" />}
                           </span>
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
                             🌐 {c.languageCode || "en"}
@@ -1033,6 +1049,12 @@ export default function CampaignList() {
                         {displayStatus === "saved" && c.scheduleNote && (
                           <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-800">
                             <strong>Did not start on schedule.</strong> {c.scheduleNote}
+                          </p>
+                        )}
+                        {displayStatus === "running" && c.waiting && (
+                          <p role="status" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                            <AlertTriangle size={14} className="mt-px shrink-0" />
+                            <span><strong>Please wait, our server is busy right now.</strong> Your campaign is in the line and will start by itself as soon as the server is free. You don&apos;t need to do anything.</span>
                           </p>
                         )}
                         {displayStatus === "scheduled" && timers[c._id] && (
@@ -1230,7 +1252,18 @@ export default function CampaignList() {
         </div>
       </div>
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
+      {startStep && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+          <div role="status" aria-live="assertive" style={{ background: "#fff" }} className="w-full max-w-sm rounded-2xl bg-white p-8 text-center shadow-2xl">
+            <div className="relative mx-auto mb-5 h-16 w-16">
+              <span className="absolute inset-0 animate-spin rounded-full border-4 border-emerald-100 border-t-emerald-500" />
+              <Send size={22} className="absolute inset-0 m-auto text-emerald-600" />
+            </div>
+            <p className="text-base font-bold text-slate-900">{startStep === "check" ? "Checking your message limit…" : "Starting your campaign…"}</p>
+            <p className="mt-1 text-sm text-slate-500">{startStep === "check" ? "This takes a few seconds." : "Getting your contacts ready. A big campaign can take a little longer, so please keep this page open."}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

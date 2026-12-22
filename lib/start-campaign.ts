@@ -3,6 +3,7 @@
  * Starts a campaign. Used by the Start button (app/api/campaigns/start) and by the
  * scheduler (workers/utilityWorker.ts), which has no login and so calls this directly.
  */
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 import CampaignReport from "@/models/CampaignReport";
@@ -25,6 +26,12 @@ function cleanStr(val: any): string {
   s = s.replace(/\\"/g, '"').replace(/\\'/g, "'");
   return s;
 }
+
+export const releaseInterrupted = (campaignId: string) =>
+  CampaignReport.collection.updateMany(
+    { campaignId: new mongoose.Types.ObjectId(campaignId), status: "queued", leaseExpiresAt: { $not: { $gt: new Date() } } },
+    { $set: { status: "pending" }, $unset: { workerClaimToken: 1, leaseExpiresAt: 1, queuedAt: 1 } },
+  );
 
 export async function startCampaign(campaignId: string, userId: string, scheduled = false): Promise<StartReply> {
   const campaign = await Campaign.findById(campaignId);
@@ -132,11 +139,9 @@ export async function startCampaign(campaignId: string, userId: string, schedule
     }
   }
 
-  // Reset queued messages to pending if resuming
-  await CampaignReport.updateMany(
-    { campaignId, status: "queued" },
-    { $set: { status: "pending" } }
-  );
+  // Put interrupted messages back, but not the ones a worker is sending right now (it holds a
+  // live lease), or those people would get the message twice.
+  await releaseInterrupted(campaignId);
 
   // ✅ CRITICAL FIX: Create only ONE master job. The worker will loop inside this job.
   // Delete any old master jobs first

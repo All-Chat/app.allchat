@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import mongoose from "mongoose";
-import { after } from "next/server";
+import { handOver } from "@/lib/work/hand-over";
 import { TelegramBroadcast, TelegramChat } from "@/models/Telegram";
 import { tgRoute, requireBot, requireLimit, countUsage, TgError } from "@/lib/telegram";
-import { parseBroadcastInput, broadcastView, runBroadcast, parseWhen, editSentBroadcast } from "@/lib/telegram-broadcast";
+import { parseBroadcastInput, broadcastView, parseWhen } from "@/lib/telegram-broadcast";
 import { removeTgMedia, copyTgMedia } from "@/lib/telegram-media";
 
 export const runtime = "nodejs";
@@ -98,7 +98,8 @@ export const POST = tgRoute(
         await requireLimit(actor.ownerId, "telegramBroadcasts");
         countUsage(actor.ownerId, "telegramBroadcasts");
       }
-      after(() => runBroadcast(String(b._id)));
+      await TelegramBroadcast.updateOne({ _id: b._id, status: b.status }, { $set: { status: "scheduled", scheduledAt: new Date() } });
+      await handOver("telegram", "broadcast", { id: String(b._id) }, `tg:${b._id}`);
       return Response.json({ success: true });
     }
 
@@ -108,7 +109,7 @@ export const POST = tgRoute(
       if (!b.sent) throw new TgError("Nobody got this broadcast, so there is nothing to edit.");
       // The file can't be swapped on messages already sent; text and buttons can
       const input = await parseBroadcastInput({ text: body.text, buttons: body.buttons, media: b.media?.kind ? { kind: b.media.kind, name: b.media.name || "" } : null }, b.media);
-      after(() => editSentBroadcast(String(b._id), { text: input.text, buttons: input.buttons }));
+      await handOver("telegram", "edit", { id: String(b._id), input: { text: input.text, buttons: input.buttons } });
       return Response.json({ success: true, editing: true });
     }
 

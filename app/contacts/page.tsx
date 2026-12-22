@@ -7,8 +7,7 @@ import MessageContactButton from "@/components/MessageContactButton";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import {
   Contact as ContactIcon, Plus, Search, Upload, Download, Trash2, Pencil, X, Loader2, Tag as TagIcon,
   SlidersHorizontal, ChevronLeft, ChevronRight, Check, Gauge, Infinity as InfinityIcon,
@@ -190,7 +189,6 @@ export default function ContactsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
-      <ToastContainer position="top-right" autoClose={3000} />
       <Sidebar />
       <main className="md:ml-64 min-h-screen">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:p-10 space-y-6 py-6">

@@ -13,8 +13,6 @@ import {
   Clock, ChevronLeft, ChevronRight, Inbox, MessageSquare,
   TrendingUp, TrendingDown,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import { useSession } from "next-auth/react";
 
 type TestMessage = {
@@ -692,7 +690,6 @@ export default function TestMessagesPage() {
         </div>
       </div>
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

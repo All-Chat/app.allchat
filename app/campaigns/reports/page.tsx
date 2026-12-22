@@ -19,8 +19,7 @@ import {
   FilterX, ChevronLeft, ChevronRight, ChevronDown, ExternalLink, FileSpreadsheet,
   Link2, Check, RefreshCw, MousePointerClick,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import * as XLSX from "xlsx";
 import { useSession } from "next-auth/react";
 
@@ -507,7 +506,7 @@ function ReportsPage() {
 
   const selectedCamp = campaigns.find((c) => c._id === selectedId);
 
-  const fetchCampaigns = async () => {
+  const fetchCampaigns = async (again = false) => {
     try {
       // ✅ FIX: Added ?limit=1000 to fetch more than the default 25 campaigns
       const res = await fetch("/api/campaigns/counts?limit=1000");
@@ -517,7 +516,8 @@ function ReportsPage() {
         const allCampaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
         const validCampaigns = allCampaigns.filter((c: Campaign) => c.status !== "saved" && c.status !== "scheduled");
         setCampaigns(validCampaigns);
-        if (!selectedId && validCampaigns.length > 0) setSelectedId(validCampaigns[0]._id || null);
+        if (validCampaigns.length > 0) setSelectedId((id) => id || validCampaigns[0]._id || null);
+        if (data.refreshing && !again) setTimeout(() => fetchCampaigns(true), 2500);
       }
     } catch (error) { console.error("Failed to fetch campaigns", error); }
     finally { setLoading(false); }
@@ -1351,7 +1351,6 @@ function ReportsPage() {
         </div>
       </div>
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

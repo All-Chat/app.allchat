@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     await Job.deleteMany({
       queue: "campaign-processing",
       "data.campaignId": campaignId,
-      status: { $in: ["pending", "processing"] }
+      status: { $in: ["pending", "processing", "paused"] }
     });
 
     return NextResponse.json({ success: true, message: "Campaign stopped. Worker will drop all remaining jobs." });

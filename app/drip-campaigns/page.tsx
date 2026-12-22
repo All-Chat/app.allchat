@@ -15,8 +15,7 @@ import {
   Droplets, Plus, Pause, Play, Square, Trash2, Loader2, ChevronDown, ChevronUp, Clock,
   LayoutTemplate, MessageSquare, AlertTriangle, RefreshCw, Users, BarChart3, Copy, Reply, Sheet, ExternalLink, Pencil,
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 
 const STATUS_STYLE: Record<string, string> = {
   draft: "bg-violet-50 border-violet-200 text-violet-700",
@@ -269,7 +268,6 @@ export default function DripCampaignsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900">
-      <ToastContainer position="top-right" autoClose={3000} />
       <Sidebar />
       <main className="md:ml-64 p-4 sm:p-6 lg:p-10">
         <div className="max-w-6xl mx-auto space-y-6">

@@ -25,6 +25,7 @@ import User from "@/models/User";
 import { withTrackedButtons } from "@/lib/link-tracking";
 import { resolveWhatsAppCredentials, sampleHeaderParam, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
 import { hasSufficientBalanceForCategory, deductBalance } from "@/lib/billing";
+import { handOver } from "@/lib/work/hand-over";
 import { setupKindFor, type EventType } from "@/lib/integrations/definitions";
 import { blockedApps, isAppBlocked } from "../integration-access";
 
@@ -152,12 +153,21 @@ export function emitEvent(userId: any, type: EventType, data: Record<string, any
       await Promise.all(
         list
           .filter((c: any) => (c.config?.events || []).includes(type) && !blocked.has(c.appId))
-          .map((c: any) => deliver(c, type, data))
+          // The integrations worker sends it, so a slow receiver never holds up the website
+          .map((c: any) => handOver("integrations", "event", { connectionId: String(c._id), type, data }))
       );
     } catch (err: any) {
       console.warn("[integrations] emit failed:", err?.message);
     }
   })();
+}
+
+/** One handed-over event (integrations worker). Skipped if the app was switched off meanwhile. */
+export async function deliverEvent(connectionId: string, type: string, data: Record<string, any>) {
+  const conn = await IntegrationConnection.findOne({ _id: connectionId, enabled: true, "config.url": { $nin: ["", null] } })
+    .select("+signingSecret appId config")
+    .lean();
+  if (conn) await deliver(conn, type, data);
 }
 
 /** POST one event to one connection and record the result. */

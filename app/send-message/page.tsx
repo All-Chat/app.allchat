@@ -13,8 +13,7 @@ import {
   Image, Video, Upload, X, Variable, Wallet,
   Gauge, Infinity as InfinityIcon, Globe, Eye, Tag,
   ExternalLink, FlaskConical } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 
@@ -705,7 +704,6 @@ export default function SendMessagePage() {
           </div>
         </div>
       </div>
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

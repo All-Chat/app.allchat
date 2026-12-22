@@ -24,8 +24,7 @@ import ProductMessageModal from "@/components/ProductMessageModal";
 import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate, needsPreview } from "@/components/chat/fill";
 import { AiSwitch, call, ChatBanners, ComposerTools, NoteBubble, TemplateModal, useChatContext, windowText, type ChatNote } from "@/components/chat/ChatTools";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 
 /* ========================================================= *
@@ -753,14 +752,30 @@ export default function ChatPage() {
 
   useEffect(() => {
     if (status !== "authenticated" || loadingNumbers || !selectedWabaId) return;
-    const pollData = () => {
+    let busy = false;
+    let last = 0;
+    const pollData = async () => {
+      // One at a time, and only now and then while another tab is in front
+      if (busy || (document.hidden && Date.now() - last < 30_000)) return;
+      busy = true;
+      last = Date.now();
       // ✅ Pass the current search query to the polling so it doesn't overwrite search results
-      loadChats(1, true, searchQueryRef.current);
-      fetchTransferredChats();
-      if (activeChatRef.current) loadMessages();
+      await Promise.allSettled([
+        loadChats(1, true, searchQueryRef.current),
+        fetchTransferredChats(),
+        activeChatRef.current ? loadMessages() : null,
+      ]);
+      busy = false;
     };
+    const onShow = () => {
+      if (!document.hidden) pollData();
+    };
+    document.addEventListener("visibilitychange", onShow);
     const interval = setInterval(pollData, 3000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [status, loadingNumbers, loadChats, loadMessages, selectedWabaId, fetchTransferredChats]);
 
   /* -------------------- SEND MESSAGE -------------------- */
@@ -1475,7 +1490,6 @@ export default function ChatPage() {
           </div>
         )}
 
-        <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
         {showTemplateModal && activeChat && (
           <TemplateModal
             phone={activeChat.replace(/\D/g, "")}

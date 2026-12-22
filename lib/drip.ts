@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // ============================================================================
 // DRIP CAMPAIGN ENGINE
-// Runs inside workers/utilityWorker.ts. Every tick it sends the next step to
+// Runs inside workers/messageWorker.ts. Every tick it sends the next step to
 // each enrolled contact whose time has come, then schedules the step after.
 // Relative imports on purpose: this file is loaded by the tsx worker too.
 // ============================================================================

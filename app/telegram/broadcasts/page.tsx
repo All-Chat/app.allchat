@@ -87,7 +87,7 @@ export default function TelegramBroadcastsPage() {
     setNow(Date.now());
   }, []);
 
-  const busy = !!list?.some((b) => b.status === "sending" || b.edit?.status === "editing");
+  const busy = !!list?.some((b) => b.status === "sending" || b.edit?.status === "editing" || (b.status === "scheduled" && !!b.scheduledAt && new Date(b.scheduledAt).getTime() <= now));
 
   // Opened from a report: /telegram/broadcasts?edit=<id>
   const [openId, setOpenId] = useState<string | null>(null);
@@ -147,6 +147,7 @@ export default function TelegramBroadcastsPage() {
       toast(`Updating the message for ${editing.sent.toLocaleString()} ${editing.sent === 1 ? "person" : "people"}…`);
       reset();
       load();
+      setTimeout(load, 3000); // the worker has started by then
     } catch (e: any) {
       toast(e.message, "error");
     } finally {

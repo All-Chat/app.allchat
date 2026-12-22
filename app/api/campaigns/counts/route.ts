@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
-import CampaignReport from "@/models/CampaignReport";
+import { NO_STATS, readCampaignStats } from "@/lib/campaign-stats";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
       {
         $project: {
           name: 1, templateName: 1, templateCategory: 1, languageCode: 1, status: 1,
-          totalMessages: 1, totalDeducted: 1, scheduledAt: 1, scheduleNote: 1, createdAt: 1,
+          totalMessages: 1, totalDeducted: 1, scheduledAt: 1, scheduleNote: 1, createdAt: 1, completedAt: 1,
           sheetUrl: 1, standaloneSheetUrl: 1
         }
       }
@@ -37,43 +37,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: true, campaigns: [], page, limit });
     }
 
-    const campaignIds = campaigns.map(c => new mongoose.Types.ObjectId(c._id));
-    
-    // ✅ FIX: Use the EXACT SAME $project logic to guarantee sidebar stats match the table
-    const statsAgg = await CampaignReport.aggregate([
-      { $match: { campaignId: { $in: campaignIds } } },
-      {
-        $project: {
-          campaignId: "$campaignId",
-          effStatus: {
-            $cond: {
-              if: {
-                $or: [
-                  { $eq: [{ $toLower: { $ifNull: ["$status", ""] } }, "replied"] },
-                  { $gt: [ { $size: { $ifNull: ["$replies", []] } }, 0 ] },
-                  { $gt: [ { $strLenCP: { $ifNull: ["$reply", ""] } }, 0 ] }
-                ]
-              },
-              then: "replied",
-              else: { $toLower: { $ifNull: ["$status", "pending"] } }
-            }
-          }
-        }
-      },
-      { $group: { _id: { campaignId: "$campaignId", status: "$effStatus" }, count: { $sum: 1 } } }
-    ]);
-
-    const statsMap: Record<string, any> = {};
-    statsAgg.forEach((item: any) => {
-      const cid = item._id.campaignId.toString();
-      const status = (item._id.status || "pending").toLowerCase();
-      if (!statsMap[cid]) statsMap[cid] = { sent: 0, delivered: 0, read: 0, replied: 0, failed: 0, invalid: 0, duplicate: 0, docCount: 0 };
-      if (statsMap[cid].hasOwnProperty(status)) statsMap[cid][status] += item.count;
-      statsMap[cid].docCount += item.count;
-    });
+    const { stats: statsMap, refreshing } = await readCampaignStats(campaigns);
 
     const fixedCampaigns = campaigns.map((c: any) => {
-      const stats = statsMap[c._id.toString()] || {};
+      const stats = statsMap.get(String(c._id)) || NO_STATS;
       const docCount = stats.docCount || 0;
       const total = c.totalMessages || docCount || 0;
 
@@ -96,7 +63,7 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({ success: true, campaigns: fixedCampaigns, page, limit });
+    return NextResponse.json({ success: true, campaigns: fixedCampaigns, refreshing, page, limit });
   } catch (error: any) {
     console.error("❌ Counts API Error:", error);
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });

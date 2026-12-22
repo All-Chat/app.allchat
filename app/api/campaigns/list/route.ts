@@ -13,7 +13,6 @@ import { getServerSession } from "next-auth";
 
 import { authOptions } from "@/lib/auth";
 
-import { statsQueue } from "@/lib/queue";
 
 import mongoose from "mongoose";
 
@@ -44,8 +43,6 @@ export async function GET(req: Request) {
     const viewId = searchParams.get("viewId");
 
     if (viewId) {
-
-      statsQueue.add('sync-campaign-stats', { campaignId: viewId }).catch(()=>{});
 
       const campaign = await Campaign.findOne(
 
@@ -523,6 +520,8 @@ export async function GET(req: Request) {
     const [campaigns, totalCampaigns] = await Promise.all([
 
       Campaign.find({ userId: new mongoose.Types.ObjectId(userId) })
+
+        .select("-phoneNumbers -names -reportData") // up to 50,000 contacts each
 
         .sort({ createdAt: -1 })
 

@@ -9,8 +9,7 @@ import PageLoader from "@/components/ui/PageLoader";
 import {
   FileSpreadsheet, Link as LinkIcon, RefreshCw, PlusCircle, Save,
   CheckCircle, X, Tag, Database, Loader2, Eye, ArrowLeft, SlidersHorizontal } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 
 export default function SheetSyncManager() {
@@ -312,7 +311,6 @@ export default function SheetSyncManager() {
 
         </div>
       </div>
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }

@@ -10,8 +10,7 @@ import {
   MessageSquare, Users, Mail, MailOpen, Search, ChevronDown, Lock, Globe2,
   Paperclip, Link, FileText, Image as ImageIcon, Video, Music
 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { toast } from "react-toastify";
 
 type Member = { _id: string; name: string; role: string };
 
@@ -652,7 +651,6 @@ export default function TeamInboxPage() {
         </div>
       )}
 
-      <ToastContainer position="bottom-right" theme="light" autoClose={3000} />
     </div>
   );
 }
