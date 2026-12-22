@@ -241,11 +241,6 @@ export const INTEGRATIONS: Integration[] = [
     description: "B2B buyer leads synced into AllChat.",
     powers: ["Lead Pipeline"], kind: "soon",
   },
-  {
-    id: "linkedin-lead-gen", name: "LinkedIn Lead Gen Forms", mark: "in", color: "#0A66C2", category: "leads",
-    description: "Follow up LinkedIn ad leads on WhatsApp.",
-    powers: ["Lead Pipeline"], kind: "soon",
-  },
 
   /* ---------------- Sheets & data ---------------- */
   {
