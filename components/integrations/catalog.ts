@@ -108,12 +108,12 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "shopify", name: "Shopify", mark: "S", color: "#5E8E3E", category: "ecommerce",
     description: "Order confirmations, abandoned-cart recovery, COD verification and shipping updates.",
-    powers: ["Orders", "Cart Recovery", "Products"], kind: "soon", popular: true,
+    powers: ["Orders", "COD Verification", "Cart Recovery"], kind: "native", href: "/stores", popular: true,
   },
   {
     id: "woocommerce", name: "WooCommerce", mark: "Woo", color: "#7F54B3", category: "ecommerce",
     description: "Send WhatsApp order and payment updates from your WordPress store.",
-    powers: ["Orders", "Cart Recovery"], kind: "soon", popular: true,
+    powers: ["Orders", "Cart Recovery"], kind: "native", href: "/stores", popular: true,
   },
   {
     id: "magento", name: "Magento / Adobe Commerce", mark: "M", color: "#EE672F", category: "ecommerce",
