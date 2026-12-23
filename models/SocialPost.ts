@@ -27,7 +27,8 @@ export interface ISocialPost {
   igOptions?: { altText?: string; collaborators?: string[]; shareToFeed?: boolean; coverUrl?: string; thumbOffset?: number };
   link?: string;
   firstComment?: string;
-  media: { url: string; type: "image" | "video"; name?: string }[];
+  /** tags: Instagram people tagged on this photo / video. x, y = position on a photo, 0–1 from the top left. */
+  media: { url: string; type: "image" | "video"; name?: string; tags?: { username: string; x?: number; y?: number }[] }[];
   targets: ISocialPostTarget[];
   status: "draft" | "scheduled" | "publishing" | "published" | "partial" | "failed";
   scheduledAt?: Date | null;
@@ -53,7 +54,12 @@ const TargetSchema = new Schema<ISocialPostTarget>(
 );
 
 const MediaSchema = new Schema(
-  { url: { type: String, required: true }, type: { type: String, enum: ["image", "video"], required: true }, name: { type: String, default: "" } },
+  {
+    url: { type: String, required: true },
+    type: { type: String, enum: ["image", "video"], required: true },
+    name: { type: String, default: "" },
+    tags: { type: [new Schema({ username: { type: String, required: true }, x: Number, y: Number }, { _id: false })], default: [] },
+  },
   { _id: false }
 );
 

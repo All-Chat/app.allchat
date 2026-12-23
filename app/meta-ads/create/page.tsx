@@ -9,7 +9,7 @@ import Link from "next/link";
 import {
   Rocket, MousePointerClick, Megaphone, Heart, UserPlus, Wallet, Users, LayoutTemplate, Image as ImageIcon, ClipboardCheck, Check, ChevronLeft,
   ChevronRight, Search, X, MapPin, Sparkles, Info, AlertTriangle, ImagePlus, Globe, MoreHorizontal, ThumbsUp, MessageCircle, Share2, PauseCircle,
-  PartyPopper, ShieldAlert, Hash, Languages, Ban, Eye, RotateCcw, Link2, Crosshair, ShieldCheck, Film, GalleryHorizontal, Repeat2,
+  PartyPopper, ShieldAlert, Hash, Languages, Ban, Eye, RotateCcw, Link2, Crosshair, ShieldCheck, Film, GalleryHorizontal, Repeat2, Store,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, Spinner, fmtMoney, fmtNum, AccountAvatar, accountLabel } from "@/components/meta/MetaUI";
 import { useAdAccount, AdAccountPicker } from "@/components/meta/AdsBar";
@@ -313,6 +313,9 @@ export default function CreateAdPage() {
     ...countries.map((c) => ({ key: c, type: "country", name: countryName(c), ...(coordCache[`country:${c}`] || {}) })),
     ...locations.map((l) => (l.type === "custom" ? l : { ...l, ...(coordCache[`${l.type}:${l.key}`] || {}) })),
   ];
+  // A business typed without a city is searched around the last place added
+  const lastPlace = mapLocs.filter((l: any) => ["custom", "city", "zip", "subcity", "neighborhood"].includes(l.type) && Number.isFinite(l.lat) && Number.isFinite(l.lng)).pop() as any;
+  const nearPlace = lastPlace ? `${lastPlace.lat.toFixed(2)},${lastPlace.lng.toFixed(2)}` : undefined;
   const dropPin = (lat: number, lng: number) => {
     setLocations((s) => [
       ...s,
@@ -330,7 +333,7 @@ export default function CreateAdPage() {
   };
   const movePin = (mapIndex: number, lat: number, lng: number) => {
     const i = mapIndex - countries.length;
-    setLocations((s) => s.map((x, j) => (j === i && x.type === "custom" ? { ...x, lat, lng, name: `Pin ${lat.toFixed(4)}, ${lng.toFixed(4)}` } : x)));
+    setLocations((s) => s.map((x, j) => (j === i && x.type === "custom" ? { ...x, lat, lng, label: undefined, name: `Pin ${lat.toFixed(4)}, ${lng.toFixed(4)}` } : x)));
   };
 
   // Interest ideas based on the ones already picked
@@ -713,7 +716,7 @@ export default function CreateAdPage() {
             {step === 2 && (
               <div className="space-y-6">
                 <H t="Who should see your ad?" />
-                <Field label="Locations" hint="Type a city, state, area — or a PIN code like 135001. Cities can have a radius; any place can be excluded.">
+                <Field label="Locations" hint="Type a city, area, PIN code, or a business with its city, like “Tata Motors Ambala”. Small spelling mistakes are fine. You can also paste a Google Maps link. Any place can be excluded.">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     {QUICK_COUNTRIES.map(([c, l]) => (
                       <Chip key={c} on={countries.includes(c)} onClick={() => setCountries((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))}>
@@ -727,7 +730,8 @@ export default function CreateAdPage() {
                         act={act}
                         type="location"
                         cc={countries[0] || locations.find((l) => l.countryCode)?.countryCode || "IN"}
-                        placeholder="Search city, state, area or PIN code (e.g. 135001)…"
+                        near={nearPlace}
+                        placeholder="Search city, PIN code, business or place…"
                         onPick={(r) => {
                           if (r.type === "country" && addMode === "include") return setCountries((s) => (s.includes(r.key) ? s : [...s, r.key]));
                           const cc = String(r.countryCode || (r.type === "zip" ? String(r.key).split(":")[0] : "")).toUpperCase();
@@ -738,7 +742,7 @@ export default function CreateAdPage() {
                           setLocations((s) =>
                             s.some((x) => x.key === r.key && x.type === r.type)
                               ? s
-                              : [...s, { key: r.key, type: r.type, name: r.name, label: r.label, countryCode: r.countryCode, radius: r.type === "city" ? 25 : undefined, exclude: addMode === "exclude" }]
+                              : [...s, { key: r.key, type: r.type, name: r.name, label: r.label, countryCode: r.countryCode, radius: r.type === "city" ? 25 : r.type === "custom" ? 5 : undefined, lat: r.lat, lng: r.lng, exclude: addMode === "exclude" }]
                           );
                         }}
                       />
@@ -1683,97 +1687,182 @@ function LocRow({
   );
 }
 
-function TargetSearch({ act, type, placeholder, onPick, cc }: { act: string | null; type: "interest" | "location" | "locale"; placeholder: string; onPick: (r: any) => void; cc?: string }) {
+/** A PIN / ZIP code, e.g. 135001 */
+const CODE_RE = /^[A-Za-z]?\d[\dA-Za-z -]{2,9}$/;
+/** A pasted link, or "30.37, 76.78" */
+const MAPLINK_RE = /^\s*(https?:\/\/|-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$)/i;
+const newSession = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
+
+function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: string | null; type: "interest" | "location" | "locale"; placeholder: string; onPick: (r: any) => void; cc?: string; near?: string }) {
   const [q, setQ] = useState("");
-  const [res, setRes] = useState<any[]>([]);
+  const [areas, setAreas] = useState<any[]>([]);
+  const [places, setPlaces] = useState<any[]>([]);
+  const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const [empty, setEmpty] = useState(false);
   const [hi, setHi] = useState(0);
-  const looksLikeCode = type === "location" && /\d{3,}/.test(q);
+  const [error, setError] = useState("");
+  const [hint, setHint] = useState("");
+  const session = useRef(newSession());
+  const request = useRef(0);
+
+  const term = q.trim();
+  const isLink = type === "location" && MAPLINK_RE.test(term);
+  const looksLikeCode = type === "location" && !isLink && CODE_RE.test(term) && /\d{3,}/.test(term);
+  const res = [...areas, ...places];
+  const tail = `&act=${act || ""}${cc ? `&cc=${cc}` : ""}`;
+  const base = "/api/meta/ads/targeting?type=";
+
   useEffect(() => {
-    if (q.trim().length < 2) {
-      setRes([]);
-      setEmpty(false);
+    const id = ++request.current;
+    const current = () => request.current === id;
+    setError("");
+    setHint("");
+    if (term.length < 2) {
+      setAreas([]);
+      setPlaces([]);
+      setSearched(false);
+      setBusy(false);
       return;
     }
     setBusy(true);
     const t = setTimeout(async () => {
-      try {
-        const r = await api(`/api/meta/ads/targeting?type=${type}&q=${encodeURIComponent(q.trim())}&act=${act || ""}${cc ? `&cc=${cc}` : ""}`);
-        setRes(r.results || []);
-        setEmpty(!(r.results || []).length);
-        setHi(0);
-        setOpen(true);
-      } catch {
-        setRes([]);
-      } finally {
-        setBusy(false);
-      }
+      const get = (url: string) =>
+        api(url).catch((e: any) => {
+          if (current()) setError(e.message);
+          return { results: [] };
+        });
+      // Show each list as soon as it arrives: the first business search in a new city takes a few seconds
+      const show = (r: any, put: (list: any[]) => void) => {
+        if (!current()) return;
+        put(r.results || []);
+        if (r.hint) setHint(r.hint);
+        if (r.results?.length) {
+          setSearched(true);
+          setOpen(true);
+        }
+      };
+      setHi(0);
+      setPlaces([]);
+      const jobs = isLink ? [get(`${base}maplink&url=${encodeURIComponent(term)}${tail}`).then((r) => show(r, setPlaces))] : [get(`${base}${type}&q=${encodeURIComponent(term)}${tail}`).then((r) => show(r, setAreas))];
+      if (isLink) setAreas([]);
+      else if (type === "location" && !looksLikeCode && term.length > 2)
+        jobs.push(get(`${base}place&q=${encodeURIComponent(term)}&session=${session.current}${near ? `&near=${near}` : ""}${tail}`).then((r) => show(r, setPlaces)));
+      await Promise.all(jobs);
+      if (!current()) return;
+      setSearched(true);
+      setOpen(true);
+      setBusy(false);
     }, 350);
     return () => clearTimeout(t);
-  }, [q, type, act, cc]);
-  const pick = (r: any) => {
-    onPick(r);
+  }, [term, type, isLink, looksLikeCode, tail, near]);
+
+  const pick = async (r: any) => {
+    let chosen = r;
+    if (r.placeId) {
+      const id = ++request.current;
+      setBusy(true);
+      setError("");
+      try {
+        chosen = { ...r, ...(await api(`${base}placepos&id=${encodeURIComponent(r.placeId)}&session=${session.current}${tail}`)) };
+      } catch (e: any) {
+        if (request.current === id) {
+          setError(e.message);
+          setBusy(false);
+        }
+        return;
+      }
+      if (request.current !== id) return;
+      session.current = newSession();
+    }
+    onPick(chosen);
     setQ("");
-    setRes([]);
+    setAreas([]);
+    setPlaces([]);
+    setBusy(false);
     setOpen(false);
   };
+
+  const showList = open && term.length >= 2 && searched;
   return (
-    <div className="relative z-30">
+    // The open list must cover the search boxes below it
+    <div className={`relative ${showList ? "z-30" : "z-10"}`}>
       {looksLikeCode ? <Hash className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-violet-500" /> : <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />}
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        onFocus={() => (res.length || empty) && setOpen(true)}
+        onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
-          if (!open || !res.length) return;
+          if (e.key === "Escape") setOpen(false);
+          if (!showList) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (res[hi]) pick(res[hi]);
+          }
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setHi((h) => Math.min(res.length - 1, h + 1));
+            setHi((h) => Math.max(0, Math.min(res.length - 1, h + 1)));
           }
           if (e.key === "ArrowUp") {
             e.preventDefault();
             setHi((h) => Math.max(0, h - 1));
           }
-          if (e.key === "Enter") {
-            e.preventDefault();
-            pick(res[hi]);
-          }
-          if (e.key === "Escape") setOpen(false);
         }}
         placeholder={placeholder}
-        className={`${input} pl-9`}
+        className={`${input} px-9`}
       />
       {busy && <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />}
-      {open && (res.length > 0 || empty) && (
-        <div className="absolute z-[1100] mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-          {res.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-slate-500">
-              {looksLikeCode ? `No PIN / ZIP code "${q.trim()}" found${cc ? ` in ${cc}` : ""}. Check the number, or search the town name instead.` : "Nothing found. Try another spelling."}
-            </p>
+      {showList && (
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute z-[1100] mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+          {res.map((r, i) => (
+            <button
+              type="button"
+              key={`${r.type || ""}-${r.id || r.key}`}
+              onMouseEnter={() => setHi(i)}
+              onClick={() => pick(r)}
+              className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === hi ? "bg-slate-50" : ""}`}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                {type === "location" &&
+                  (r.type === "zip" ? (
+                    <Hash className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+                  ) : r.type === "country" ? (
+                    <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                  ) : r.type === "custom" ? (
+                    <Store className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  ) : (
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  ))}
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-slate-800">{r.type === "custom" ? r.name : r.label || r.name}</span>
+                  {(r.path || r.detail) && <span className="block truncate text-[11px] text-slate-500">{r.path || r.detail}</span>}
+                </span>
+              </span>
+              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                {r.type === "custom" ? "Place" : type === "location" ? LOC_TYPE[r.type] || r.type : type === "locale" ? "Language" : r.size ? `${fmtNum(r.size)} people` : "Interest"}
+              </span>
+            </button>
+          ))}
+          {error ? (
+            <p className="px-3 py-2 text-xs text-rose-600">{error}</p>
           ) : (
-            res.map((r, i) => (
-              <button
-                key={`${r.type || ""}-${r.id || r.key}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setHi(i)}
-                onClick={() => pick(r)}
-                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === hi ? "bg-slate-50" : ""}`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  {type === "location" && (r.type === "zip" ? <Hash className="h-3.5 w-3.5 shrink-0 text-violet-500" /> : r.type === "country" ? <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" /> : <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-500" />)}
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium text-slate-800">{r.label || r.name}</span>
-                    {r.path && <span className="block truncate text-[11px] text-slate-400">{r.path}</span>}
-                  </span>
-                </span>
-                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                  {type === "location" ? LOC_TYPE[r.type] || r.type : type === "locale" ? "Language" : r.size ? `${fmtNum(r.size)} people` : "Interest"}
-                </span>
-              </button>
-            ))
+            res.length === 0 &&
+            !busy && (
+              <p className="px-3 py-3 text-xs text-slate-500">
+                {looksLikeCode ? `No PIN / ZIP code "${term}" found${cc ? ` in ${cc}` : ""}. Check the number, or search the town name instead.` : hint || "Nothing found. Try another spelling."}
+              </p>
+            )
+          )}
+          {busy && type === "location" && (
+            <p className="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-500">
+              <Spinner className="h-3 w-3" /> Looking for businesses…
+            </p>
+          )}
+          {places.length > 0 && !isLink && (
+            <p translate="no" className="px-3 pb-1 pt-1.5 text-right text-[11px] text-slate-500">
+              {places[0].placeId ? "Google Maps" : "© Overture Maps Foundation"}
+            </p>
           )}
         </div>
       )}

@@ -524,8 +524,7 @@ export function verifySignature(raw: string, header: string | null) {
 // Small helpers shared by pages
 // ---------------------------------------------------------------------------
 
-export const IG_CAPTION_MAX = 2200;
-export const IG_HASHTAG_MAX = 30;
+export { IG_CAPTION_MAX, IG_HASHTAG_MAX } from "@/lib/ig-limits";
 
 export function hashtagCount(text: string) {
   return (text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) || []).length;

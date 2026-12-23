@@ -7,18 +7,22 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  PenSquare, ImagePlus, Film, Clapperboard, CircleDashed, LayoutGrid, Send, CalendarClock, Save, X, Check, Link as LinkIcon,
+  PenSquare, ImagePlus, Film, Clapperboard, CircleDashed, LayoutGrid, Send, CalendarClock, Save, X, Link as LinkIcon,
   MessageCircle, Hash, AlertTriangle, Upload, Info, Layers, Users, Type, Trash2,
 } from "lucide-react";
 import {
-  MetaPage, useMetaStatus, useToast, api, card, btn, input, AccountAvatar, accountLabel, Spinner, NoAccounts, SocialAccount,
+  MetaPage, useMetaStatus, useToast, api, card, btn, input, Spinner, NoAccounts, SocialAccount,
 } from "@/components/meta/MetaUI";
 import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
+import { IG_CAPTION_MAX as IG_MAX, IG_COLLAB_MAX, IG_HASHTAG_MAX, IG_MENTION_MAX, mentionCount } from "@/lib/ig-limits";
+import MentionButton from "@/components/meta/MentionButton";
+import TagPeople, { type PersonTag } from "@/components/meta/TagPeople";
+import AccountPicker from "@/components/meta/AccountPicker";
 import MediaCheck, { useMediaInfo } from "@/components/meta/MediaCheck";
 import PostPreview from "@/components/meta/PostPreview";
 
 type PostType = "feed" | "reel" | "story" | "video";
-type Media = { url: string; type: "image" | "video"; name?: string };
+type Media = { url: string; type: "image" | "video"; name?: string; tags?: PersonTag[] };
 
 const TYPES: { id: PostType; label: string; icon: any; hint: string; fb: boolean; ig: boolean }[] = [
   { id: "feed", label: "Post", icon: LayoutGrid, hint: "Text, a photo, or up to 10 photos (a carousel on Instagram).", fb: true, ig: true },
@@ -27,12 +31,10 @@ const TYPES: { id: PostType; label: string; icon: any; hint: string; fb: boolean
   { id: "video", label: "Video", icon: Film, hint: "A regular video post. On Instagram, videos are published as Reels.", fb: true, ig: true },
 ];
 
-const IG_MAX = 2200;
 const FB_MAX = 63206;
 const countTags = (t: string) => (t.match(/(^|\s)#[\p{L}\p{N}_]+/gu) || []).length;
 const tagsIn = (t: string) => Array.from(new Set((t.match(/#[\p{L}\p{N}_]+/gu) || []).map((x) => x.toLowerCase())));
 const SETS_KEY = "allchat:hashtag-sets";
-type Network = "both" | "facebook" | "instagram";
 type HashSet = { name: string; tags: string };
 
 function toLocalInput(d: Date) {
@@ -50,7 +52,6 @@ function Composer() {
   const presetDate = params.get("date");
   const presetCaption = params.get("caption");
 
-  const [network, setNetwork] = useState<Network>("both");
   const [customize, setCustomize] = useState(false);
   const [fbCaption, setFbCaption] = useState("");
   const [igCaption, setIgCaption] = useState("");
@@ -114,15 +115,6 @@ function Composer() {
     localStorage.setItem(SETS_KEY, JSON.stringify(list));
   };
 
-  const pickNetwork = (n: Network) => {
-    setNetwork(n);
-    if (n !== "both") setSelected((cur) => cur.filter((id) => accounts.find((a) => a.id === id)?.platform === n));
-  };
-  const toggleGroup = (list: SocialAccount[]) => {
-    const ids = list.map((a) => a.id);
-    const allOn = ids.every((id) => selected.includes(id));
-    setSelected((cur) => (allOn ? cur.filter((id) => !ids.includes(id)) : Array.from(new Set([...cur, ...ids]))));
-  };
   const turnOnCustomize = (on: boolean) => {
     setCustomize(on);
     if (on) {
@@ -289,11 +281,13 @@ function Composer() {
   if (!chosen.length) issues.push("Choose where to post.");
   if (hasIG && !media.length) issues.push("Instagram needs a photo or video.");
   if (hasIG && igText.length > IG_MAX) issues.push(`Instagram caption is ${igText.length - IG_MAX} characters too long.`);
-  if (hasIG && countTags(igText) > 30) issues.push("Instagram allows at most 30 hashtags.");
+  if (hasIG && countTags(igText) > IG_HASHTAG_MAX) issues.push(`Instagram allows at most ${IG_HASHTAG_MAX} hashtags in a post.`);
+  if (hasIG && showFirst && countTags(firstComment) > IG_HASHTAG_MAX) issues.push(`The first comment has more than ${IG_HASHTAG_MAX} hashtags, so Instagram won't post it.`);
+  if (hasIG && mentionCount(igText) > IG_MENTION_MAX) issues.push(`Instagram allows at most ${IG_MENTION_MAX} @names in a caption.`);
   if (hasFB && fbText.length > FB_MAX) issues.push("Facebook post text is too long.");
   if (split && postType !== "story" && !fbCaption.trim() && !media.length && !link) issues.push("Write the Facebook caption.");
   const collabList = collabs.split(/[\s,]+/).map((c) => c.replace(/^@/, "").trim()).filter(Boolean);
-  if (hasIG && collabList.length > 3) issues.push("Instagram allows up to 3 collaborators.");
+  if (hasIG && collabList.length > IG_COLLAB_MAX) issues.push(`You can add up to ${IG_COLLAB_MAX} collaborators.`);
   if (hasIG && collabList.length && media.length > 1 && postType === "feed") warnings.push("Collaborators are added to the whole carousel.");
   if ((postType === "reel" || postType === "video") && !media.some((m) => m.type === "video")) issues.push("Add a video.");
   if (postType === "story" && media.length !== 1) issues.push("A story takes exactly one photo or video.");
@@ -314,7 +308,7 @@ function Composer() {
         captions: split ? { facebook: fbCaption, instagram: igCaption } : { facebook: "", instagram: "" },
         igOptions: {
           altText: altText.trim(),
-          collaborators: collabList.slice(0, 3),
+          collaborators: collabList.slice(0, IG_COLLAB_MAX),
           shareToFeed,
           coverUrl: coverMode === "image" ? coverUrl : "",
           thumbOffset: coverMode === "frame" ? thumbSec * 1000 : 0,
@@ -364,94 +358,34 @@ function Composer() {
           <div className="space-y-5">
             {/* Where */}
             <section className={`${card} p-5`}>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h3 className="font-semibold text-slate-900">Post to</h3>
-                <div className="flex rounded-xl bg-slate-100 p-1">
-                  {(
-                    [
-                      ["both", "Facebook + Instagram", null],
-                      ["facebook", "Facebook only", FacebookIcon],
-                      ["instagram", "Instagram only", InstagramIcon],
-                    ] as [Network, string, any][]
-                  ).map(([v, l, I]) => (
-                    <button
-                      key={v}
-                      onClick={() => pickNetwork(v)}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${network === v ? "bg-white text-slate-900 shadow" : "text-slate-500 hover:text-slate-700"}`}
-                    >
-                      {I ? (
-                        <I className={`h-3.5 w-3.5 ${v === "facebook" ? "text-[#1877F2]" : "text-pink-600"}`} />
-                      ) : (
-                        <span className="flex -space-x-1">
-                          <FacebookIcon className="h-3.5 w-3.5 text-[#1877F2]" />
-                          <InstagramIcon className="h-3.5 w-3.5 text-pink-600" />
-                        </span>
-                      )}
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className={`grid gap-4 ${network === "both" ? "lg:grid-cols-2" : ""}`}>
+              <h3 className="mb-4 font-semibold text-slate-900">Post to</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
                 {(
                   [
-                    ["facebook", "Facebook Pages", fbAccounts, FacebookIcon],
-                    ["instagram", "Instagram accounts", igAccounts, InstagramIcon],
-                  ] as [Network, string, SocialAccount[], any][]
-                )
-                  .filter(([p]) => network === "both" || network === p)
-                  .map(([p, title, list, I]) => {
-                    const on = list.filter((a) => selected.includes(a.id)).length;
-                    return (
-                      <div key={p} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-3">
-                        <div className="mb-2 flex items-center justify-between">
-                          <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                            <I className={`h-4 w-4 ${p === "facebook" ? "text-[#1877F2]" : "text-pink-600"}`} /> {title}
-                            <span className="text-xs font-normal text-slate-400">
-                              {on}/{list.length}
-                            </span>
-                          </p>
-                          {list.length > 1 && (
-                            <button className={btn.ghost} onClick={() => toggleGroup(list)}>
-                              {on === list.length ? "Clear" : "Select all"}
-                            </button>
-                          )}
-                        </div>
-                        {list.length === 0 ? (
-                          <p className="px-1 py-2 text-xs text-slate-500">
-                            {p === "instagram" ? "No Instagram account linked to your Pages yet." : "No Facebook Pages connected."}{" "}
-                            <Link href="/social/accounts" className="font-semibold text-emerald-700 hover:underline">
-                              Connected Accounts
-                            </Link>
-                          </p>
-                        ) : (
-                          <div className="flex flex-wrap gap-2">
-                            {list.map((a) => {
-                              const isOn = selected.includes(a.id);
-                              return (
-                                <button
-                                  key={`${a.platform}-${a.id}`}
-                                  onClick={() => setSelected((cur) => (isOn ? cur.filter((x) => x !== a.id) : [...cur, a.id]))}
-                                  className={`relative flex items-center gap-2.5 rounded-xl border py-2 pl-2 pr-3.5 transition ${
-                                    isOn ? "border-emerald-400 bg-white ring-4 ring-emerald-500/10" : "border-slate-200 bg-white hover:border-slate-300"
-                                  }`}
-                                >
-                                  <AccountAvatar account={a} size={30} />
-                                  <span className="max-w-[160px] truncate text-sm font-semibold text-slate-800">{accountLabel(a)}</span>
-                                  {isOn && (
-                                    <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white shadow">
-                                      <Check className="h-3 w-3" />
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                    ["facebook", "Facebook Pages", fbAccounts],
+                    ["instagram", "Instagram accounts", igAccounts],
+                  ] as [string, string, SocialAccount[]][]
+                ).map(([p, title, list]) => (
+                  <div key={p}>
+                    <p className="mb-1.5 text-sm font-semibold text-slate-700">{title}</p>
+                    {list.length === 0 ? (
+                      <p className={`${input} bg-slate-50 !text-slate-500`}>
+                        {p === "instagram" ? "No Instagram linked." : "No Pages connected."}{" "}
+                        <Link href="/social/accounts" className="font-semibold text-emerald-700 hover:underline">
+                          Connect
+                        </Link>
+                      </p>
+                    ) : (
+                      <AccountPicker
+                        label={title}
+                        accounts={list}
+                        value={selected.filter((id) => list.some((a) => a.id === id))}
+                        onChange={(ids) => setSelected((cur) => [...cur.filter((id) => !list.some((a) => a.id === id)), ...ids])}
+                        placeholder={p === "instagram" ? "Choose Instagram accounts" : "Choose Facebook Pages"}
+                      />
+                    )}
+                  </div>
+                ))}
               </div>
 
               {chosen.length > 0 && (
@@ -620,7 +554,7 @@ function Composer() {
                   {(postType === "feed" || postType === "reel" || postType === "video") && (
                     <div>
                       <label className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                        <Users className="h-3.5 w-3.5" /> Collaborators <span className="font-normal text-slate-400">(up to 3, optional)</span>
+                        <Users className="h-3.5 w-3.5" /> Collaborators <span className="font-normal text-slate-400">(up to {IG_COLLAB_MAX}, optional)</span>
                       </label>
                       <input value={collabs} onChange={(e) => setCollabs(e.target.value)} placeholder="@partnerbrand, @creator" className={input} />
                       <p className="mt-1 text-[11px] text-slate-500">They get an invite; once accepted the post shows on their profile too.</p>
@@ -746,6 +680,16 @@ function Composer() {
                   ))}
                 </div>
               )}
+            </section>
+
+            {/* Tag people */}
+            <section className={`${card} p-5`}>
+              <TagPeople
+                media={media}
+                hasInstagram={hasIG}
+                hasFacebook={hasFB}
+                onChange={(i, tags) => setMedia((cur) => cur.map((m, j) => (j === i ? { ...m, tags } : m)))}
+              />
             </section>
 
             {/* When */}
@@ -956,7 +900,22 @@ const EMOJIS = ["✨", "🔥", "🎉", "📣", "💬", "👉", "✅", "❤️", 
 function CaptionBox({ platform, value, onChange }: { platform: "facebook" | "instagram" | "both"; value: string; onChange: (v: string) => void }) {
   const ig = platform !== "facebook";
   const tags = countTags(value);
+  const mentions = mentionCount(value);
   const over = ig && value.length > IG_MAX;
+  const box = useRef<HTMLTextAreaElement>(null);
+  /** Put the name where the cursor is, with spaces around it. */
+  const mention = (username: string) => {
+    const from = box.current?.selectionStart ?? value.length;
+    const to = box.current?.selectionEnd ?? from;
+    const before = value.slice(0, from);
+    const after = value.slice(to);
+    const text = `${before && !/\s$/.test(before) ? " " : ""}@${username}${/^\s/.test(after) ? "" : " "}`;
+    onChange(before + text + after);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(from + text.length, from + text.length);
+    });
+  };
   return (
     <div>
       {platform !== "both" && (
@@ -966,6 +925,7 @@ function CaptionBox({ platform, value, onChange }: { platform: "facebook" | "ins
         </p>
       )}
       <textarea
+        ref={box}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={platform === "both" ? 7 : 8}
@@ -973,7 +933,17 @@ function CaptionBox({ platform, value, onChange }: { platform: "facebook" | "ins
         className={`${input} resize-y leading-relaxed ${over ? "border-rose-300" : ""}`}
       />
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-0.5">
+        <div className="flex flex-wrap items-center gap-0.5">
+          <MentionButton
+            onInsert={mention}
+            note={
+              platform === "instagram"
+                ? undefined
+                : platform === "facebook"
+                  ? "On Facebook the name shows as plain text, not a link."
+                  : "Use the person's Instagram username. On Facebook the name shows as plain text, not a link."
+            }
+          />
           {EMOJIS.map((e) => (
             <button key={e} type="button" onClick={() => onChange(value + e)} className="rounded-lg px-1 py-0.5 text-base hover:bg-slate-100" title="Insert emoji">
               {e}
@@ -982,8 +952,13 @@ function CaptionBox({ platform, value, onChange }: { platform: "facebook" | "ins
         </div>
         <div className="flex items-center gap-3 text-[11px] text-slate-500">
           {ig && (
-            <span className={`inline-flex items-center gap-1 ${tags > 30 ? "font-semibold text-rose-600" : ""}`}>
-              <Hash className="h-3 w-3" /> {tags}/30
+            <span className={`inline-flex items-center gap-1 ${tags > IG_HASHTAG_MAX ? "font-semibold text-rose-600" : ""}`}>
+              <Hash className="h-3 w-3" /> {tags}/{IG_HASHTAG_MAX}
+            </span>
+          )}
+          {ig && mentions > 0 && (
+            <span className={mentions > IG_MENTION_MAX ? "font-semibold text-rose-600" : ""}>
+              @ {mentions}/{IG_MENTION_MAX}
             </span>
           )}
           <span className={over ? "font-semibold text-rose-600" : ""}>

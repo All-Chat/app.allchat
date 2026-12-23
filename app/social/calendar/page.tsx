@@ -11,6 +11,7 @@ import {
   AlertTriangle, Layers,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, PlatformIcon, fmtDateTime, Spinner, EmptyState, fmtNum } from "@/components/meta/MetaUI";
+import AccountPicker from "@/components/meta/AccountPicker";
 import PostPreview, { type PreviewKind } from "@/components/meta/PostPreview";
 
 const STATUS: Record<string, { label: string; cls: string; dot: string }> = {
@@ -313,38 +314,11 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        {/* Channels + type */}
+        {/* Account + type */}
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Channels</span>
-          <button
-            onClick={() => setChannels([])}
-            className={`rounded-full px-3 py-1 text-xs font-semibold ${!channels.length ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-          >
-            All
-          </button>
-          {accounts.map((a) => {
-            const on = channels.includes(a.id);
-            return (
-              <button
-                key={a.id}
-                onClick={() => setChannels((c) => (c.includes(a.id) ? c.filter((x) => x !== a.id) : [...c, a.id]))}
-                className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3 text-xs font-semibold ring-1 transition ${on ? "bg-emerald-50 text-emerald-800 ring-emerald-300" : "bg-white text-slate-600 ring-slate-200 hover:ring-slate-300"}`}
-              >
-                <span className="relative">
-                  {a.picture ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={a.picture} alt="" className="h-6 w-6 rounded-full object-cover" />
-                  ) : (
-                    <span className="block h-6 w-6 rounded-full bg-slate-200" />
-                  )}
-                  <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-white p-px">
-                    <PlatformIcon platform={a.platform} className="h-2.5 w-2.5" />
-                  </span>
-                </span>
-                <span className="max-w-[140px] truncate">{a.platform === "instagram" && a.username ? `@${a.username}` : a.name}</span>
-              </button>
-            );
-          })}
+          <div className="w-full sm:w-72">
+            <AccountPicker label="Filter by account" accounts={accounts} value={channels} onChange={setChannels} placeholder="All accounts" filter />
+          </div>
           <span className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" />
           <div className="flex flex-wrap gap-1">
             {Object.keys(TYPE_LABEL).map((t) => (
@@ -429,7 +403,7 @@ export default function CalendarPage() {
           <EmptyState
             icon={FileText}
             title={merged.length ? "Nothing matches these filters" : "No posts yet"}
-            text={merged.length ? "Try another channel, type or status." : showLive ? (libLoading ? "Loading your posts from Facebook and Instagram…" : "Posts you create, and posts already on your accounts, appear here.") : "Posts you create appear here."}
+            text={merged.length ? "Try another account, type or status." : showLive ? (libLoading ? "Loading your posts from Facebook and Instagram…" : "Posts you create, and posts already on your accounts, appear here.") : "Posts you create appear here."}
             action={<Link href="/social/publish" className={btn.primary}>Create a post</Link>}
           />
         </div>
@@ -765,6 +739,9 @@ function Drawer({ p, onClose, act, acting, accounts }: { p: any; onClose: () => 
               </div>
             )}
             {p.igOptions?.collaborators?.length > 0 && <p className="mt-2 text-xs text-slate-500">🤝 Collaborators: {p.igOptions.collaborators.map((c: string) => `@${c}`).join(", ")}</p>}
+            {p.media?.some((m: any) => m.tags?.length) && (
+              <p className="mt-2 text-xs text-slate-500">Tagged: {Array.from(new Set(p.media.flatMap((m: any) => (m.tags || []).map((t: any) => `@${t.username}`)))).join(", ")}</p>
+            )}
             {p.link && <p className="mt-2 truncate text-xs text-sky-600">{p.link}</p>}
             {p.firstComment && <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">💬 First comment: {p.firstComment}</p>}
           </div>
