@@ -7,6 +7,7 @@ import { handOver } from "@/lib/work/hand-over";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
 import SocialPost, { ISocialPost } from "@/models/SocialPost";
 import { graph, accountToken, GRAPH_VERSION, MetaError, IG_CAPTION_MAX, IG_HASHTAG_MAX, hashtagCount } from "@/lib/meta-social";
+import { IG_COLLAB_MAX, IG_MENTION_MAX, IG_PEOPLE_MAX, mentionCount } from "@/lib/ig-limits";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -112,8 +113,21 @@ async function igWaitReady(containerId: string, token: string) {
 }
 
 async function igContainer(igId: string, token: string, body: Record<string, any>) {
-  const r = await graph(`/${igId}/media`, { token, method: "POST", body });
-  return r.id as string;
+  try {
+    const r = await graph(`/${igId}/media`, { token, method: "POST", body });
+    return r.id as string;
+  } catch (e: any) {
+    if (body.user_tags && e instanceof MetaError && /tag|user/i.test(e.message))
+      throw new MetaError(`${e.message} Check the people you tagged (${body.user_tags.map((t: any) => `@${t.username}`).join(", ")}): the username must be right and the account public.`);
+    throw e;
+  }
+}
+
+/** People tagged on a photo (with a position) or a video (without). */
+function userTags(m: Media): Record<string, any> {
+  const tags = (m.tags || []).slice(0, IG_PEOPLE_MAX);
+  if (!tags.length) return {};
+  return { user_tags: tags.map((t) => (m.type === "image" ? { username: t.username, x: t.x ?? 0.5, y: t.y ?? 0.5 } : { username: t.username })) };
 }
 
 async function publishInstagram(igId: string, token: string, post: ISocialPost): Promise<Result> {
@@ -121,19 +135,19 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
   if (!media.length) throw new MetaError("Instagram posts need at least one photo or video.");
   const caption = captionFor(post, "instagram") || undefined;
   const opts = post.igOptions || {};
-  const collaborators = (opts.collaborators || []).filter(Boolean).slice(0, 3);
+  const collaborators = (opts.collaborators || []).filter(Boolean).slice(0, IG_COLLAB_MAX);
   const extra: Record<string, any> = collaborators.length ? { collaborators } : {};
   const alt = (opts.altText || "").trim();
   let container: string;
 
   if (post.postType === "story") {
     const m = media[0];
-    container = await igContainer(igId, token, m.type === "image" ? { media_type: "STORIES", image_url: m.url } : { media_type: "STORIES", video_url: m.url });
+    container = await igContainer(igId, token, { media_type: "STORIES", ...(m.type === "image" ? { image_url: m.url } : { video_url: m.url }), ...userTags(m) });
   } else if (post.postType === "reel" || post.postType === "video") {
     const m = media.find((x) => x.type === "video");
     if (!m) throw new MetaError("A reel needs a video.");
     const cover = opts.coverUrl ? { cover_url: opts.coverUrl } : opts.thumbOffset ? { thumb_offset: opts.thumbOffset } : {};
-    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...cover, ...extra });
+    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...cover, ...extra, ...userTags(m) });
   } else if (media.length > 1) {
     const children: string[] = [];
     for (const m of media.slice(0, 10)) {
@@ -141,7 +155,7 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
         igId,
         token,
         m.type === "image"
-          ? { image_url: m.url, is_carousel_item: true, ...(alt ? { alt_text: alt } : {}) }
+          ? { image_url: m.url, is_carousel_item: true, ...(alt ? { alt_text: alt } : {}), ...userTags(m) }
           : { media_type: "VIDEO", video_url: m.url, is_carousel_item: true }
       );
       if (m.type === "video") await igWaitReady(c, token);
@@ -154,8 +168,8 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
       igId,
       token,
       m.type === "image"
-        ? { image_url: m.url, caption, ...(alt ? { alt_text: alt } : {}), ...extra }
-        : { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra }
+        ? { image_url: m.url, caption, ...(alt ? { alt_text: alt } : {}), ...extra, ...userTags(m) }
+        : { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra, ...userTags(m) }
     );
   }
 
@@ -224,13 +238,23 @@ export async function publishDuePosts() {
   return due.length;
 }
 
+/** Usernames once each; a position only on photos. */
+function cleanTags(m: any) {
+  const seen = new Set<string>();
+  const at = (n: any) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(1, Number(n))) : 0.5);
+  return (Array.isArray(m.tags) ? m.tags : [])
+    .map((t: any) => ({ username: String(t?.username || "").replace(/^@/, "").trim().toLowerCase(), ...(m.type === "image" ? { x: at(t?.x), y: at(t?.y) } : {}) }))
+    .filter((t: any) => /^[a-z0-9._]{1,30}$/.test(t.username) && !seen.has(t.username) && seen.add(t.username))
+    .slice(0, IG_PEOPLE_MAX);
+}
+
 /** Clean and check a post before saving. Returns the errors that block publishing. */
 export function validatePost(body: any, accounts: any[]) {
   const postType = ["feed", "reel", "story", "video"].includes(body.postType) ? body.postType : "feed";
   const media = (Array.isArray(body.media) ? body.media : [])
     .filter((m: any) => m && /^https:\/\//.test(m.url) && ["image", "video"].includes(m.type))
     .slice(0, 10)
-    .map((m: any) => ({ url: String(m.url), type: m.type, name: String(m.name || "").slice(0, 120) }));
+    .map((m: any) => ({ url: String(m.url), type: m.type, name: String(m.name || "").slice(0, 120), tags: cleanTags(m) }));
   const caption = String(body.caption || "");
   const captions = {
     facebook: String(body.captions?.facebook || "").slice(0, 63206),
@@ -241,7 +265,7 @@ export function validatePost(body: any, accounts: any[]) {
     collaborators: (Array.isArray(body.igOptions?.collaborators) ? body.igOptions.collaborators : [])
       .map((c: any) => String(c).replace(/^@/, "").trim())
       .filter((c: string) => /^[A-Za-z0-9._]{1,30}$/.test(c))
-      .slice(0, 3),
+      .slice(0, IG_COLLAB_MAX),
     shareToFeed: body.igOptions?.shareToFeed !== false,
     coverUrl: /^https:\/\//.test(String(body.igOptions?.coverUrl || "")) ? String(body.igOptions.coverUrl).slice(0, 1000) : "",
     thumbOffset: Math.max(0, Math.min(15 * 60 * 1000, Math.round(Number(body.igOptions?.thumbOffset) || 0))),
@@ -256,6 +280,7 @@ export function validatePost(body: any, accounts: any[]) {
     if (!media.length) errors.push("Instagram needs a photo or video.");
     if (igCaption.length > IG_CAPTION_MAX) errors.push(`Instagram captions can be at most ${IG_CAPTION_MAX} characters.`);
     if (hashtagCount(igCaption) > IG_HASHTAG_MAX) errors.push(`Instagram allows at most ${IG_HASHTAG_MAX} hashtags.`);
+    if (mentionCount(igCaption) > IG_MENTION_MAX) errors.push(`Instagram allows at most ${IG_MENTION_MAX} @names in a caption.`);
   }
   if ((postType === "reel" || postType === "video") && !media.some((m: any) => m.type === "video")) errors.push("Add a video for a reel or video post.");
   if (postType === "story" && media.length !== 1) errors.push("A story needs exactly one photo or video.");

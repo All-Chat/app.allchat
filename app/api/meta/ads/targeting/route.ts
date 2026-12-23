@@ -3,6 +3,8 @@ import { metaRoute, graph, MetaError, requirePage } from "@/lib/meta-social";
 import { estimateReach, CreateCampaignInput } from "@/lib/meta-ads";
 import { adContext } from "../_shared";
 import { geocodePlace } from "@/lib/geo-lookup";
+import { correctCity } from "@/lib/city-finder";
+import { findBusinesses, googlePosition, googleSuggest, hasGooglePlaces, placeFromText } from "@/lib/places";
 
 export const runtime = "nodejs";
 
@@ -26,6 +28,9 @@ function mapLocation(x: any) {
 /**
  * Search for targeting options.
  *  ?type=location&q=   cities, states, countries, areas — or a PIN / ZIP code when q is a number (&cc=IN)
+ *  ?type=place&q=      businesses, shops, landmarks ("Tata Motors Ambala", spelling mistakes are fine); &near=lat,lng
+ *  ?type=placepos&id=  position of a chosen Google place
+ *  ?type=maplink&url=  position from a pasted Google Maps link or "lat, lng"
  *  ?type=interest&q=   interests
  *  ?type=locale&q=     languages
  *  ?type=suggest&names=Fitness,Yoga   interests similar to the ones chosen
@@ -86,6 +91,24 @@ export const GET = metaRoute(async (actor, req: Request) => {
     return Response.json({ coords });
   }
 
+  if (type === "place") {
+    const cc = (u.searchParams.get("cc") || "IN").replace(/[^A-Za-z]/g, "").slice(0, 2) || "IN";
+    const text = (u.searchParams.get("q") || "").trim().slice(0, 120);
+    if (text.length < 3) return Response.json({ results: [] });
+    if (hasGooglePlaces()) {
+      const found = await googleSuggest(text, cc, (u.searchParams.get("session") || "").slice(0, 36)).catch(() => []);
+      if (found.length) return Response.json({ results: found });
+    }
+    const [lat, lng] = (u.searchParams.get("near") || "").split(",").map((n) => parseFloat(n));
+    return Response.json(await findBusinesses(text, cc, Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined));
+  }
+  if (type === "placepos") {
+    return Response.json(await googlePosition(u.searchParams.get("id") || "", (u.searchParams.get("session") || "").slice(0, 36)));
+  }
+  if (type === "maplink") {
+    return Response.json({ results: [await placeFromText((u.searchParams.get("url") || "").slice(0, 2000))] });
+  }
+
   if (type === "suggest") {
     const names = (u.searchParams.get("names") || "").split(",").map((n) => n.trim()).filter(Boolean).slice(0, 10);
     if (!names.length) return Response.json({ results: [] });
@@ -110,7 +133,13 @@ export const GET = metaRoute(async (actor, req: Request) => {
       if (!(r.data || []).length) r = await graph("/search", { token, params: { type: "adgeolocation", q: code, location_types: ["zip"], limit: 10 } }).catch(() => ({ data: [] }));
       return Response.json({ results: (r.data || []).map(mapLocation), code: true });
     }
-    const r = await graph("/search", { token, params: { type: "adgeolocation", q, location_types: TEXT_TYPES, limit: 15 } });
+    const search = (text: string) => graph("/search", { token, params: { type: "adgeolocation", q: text, location_types: TEXT_TYPES, limit: 15 } });
+    let r = await search(q);
+    if (!(r.data || []).length && q.length >= 4) {
+      // Misspelled city ("chandigar"): try again with the right spelling
+      const city = await correctCity(q, (u.searchParams.get("cc") || "IN").toUpperCase().slice(0, 2)).catch(() => null);
+      if (city) r = await search(city.name);
+    }
     return Response.json({ results: (r.data || []).map(mapLocation) });
   }
 

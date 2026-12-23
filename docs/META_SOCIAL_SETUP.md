@@ -124,3 +124,12 @@ approved template, the sending number and the country code for 10-digit numbers.
 `{name}`, `{first_name}`, `{phone}`, `{email}`, `{form}`, `{campaign}`, `{ad}`, `{page}` and any form
 field such as `{city}`. Only leads that arrive through the webhook are messaged automatically — leads
 downloaded from old forms never are. Messages appear in Live Chat and are charged like other templates.
+
+## Business search in Create Ad
+
+Works without any key. "tata motr ambla" finds Tata Motors in Ambala: the city is corrected with a GeoNames list
+(`lib/data/cities.tsv`), and businesses come from Overture Maps, a free worldwide list. The first search in a city
+downloads that area (a few seconds) and keeps it in `storage/places-cache`, which is safe to delete.
+
+Optional: `GOOGLE_MAPS_API_KEY=` in `.env.local` (Places API (New), billing on) puts Google's results first. Google's
+terms restrict showing them on a non-Google map, and the Create Ad map is OpenStreetMap, so check that first.
