@@ -84,6 +84,9 @@ function getTxVisual(tx: Transaction) {
   return { icon: ArrowUpCircle, iconBg: "bg-slate-50", iconColor: "text-slate-600", amountClass: "text-red-600", sign: "-" };
 }
 
+/** Charges for messages without a template: all-time total, and per day for the last month */
+type ServiceStats = { total: number; count: number; days: { day: string; amount: number }[] };
+
 type TabKey = "recharge" | "usage" | "messages";
 
 export default function TransactionHistoryPage() {
@@ -107,6 +110,7 @@ export default function TransactionHistoryPage() {
 
   // Chart data: a larger, unpaginated slice of each tab, loaded once
   const [chartTx, setChartTx] = useState<{ recharge: Transaction[]; usage: Transaction[]; messages: Transaction[] } | null>(null);
+  const [service, setService] = useState<ServiceStats | null>(null);
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -115,6 +119,11 @@ export default function TransactionHistoryPage() {
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => (d?.success ? (d.transactions as Transaction[]) || [] : []))
         .catch(() => [] as Transaction[]);
+    const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+    fetch(`/api/user/transactions?type=service-stats&tz=${tz}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.success && setService(d.service))
+      .catch(() => {});
     Promise.all([load("recharge"), load("usage"), load("messages")]).then(([recharge, usage, messages]) =>
       setChartTx({ recharge, usage, messages })
     );
@@ -189,41 +198,56 @@ export default function TransactionHistoryPage() {
           </div>
 
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 ac-stagger">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 ac-stagger">
             <StatCard label="Current Balance" value={summary.currentBalance} icon={Wallet} tone="emerald" format={formatINR} />
             <StatCard label="Total Recharged" value={summary.totalRecharged} icon={TrendingUp} tone="sky" format={formatINR} />
             <StatCard label="Total Spent" value={summary.totalSpent} icon={TrendingDown} tone="rose" format={formatINR} />
+            <StatCard
+              label="Service Messages"
+              value={service?.total || 0}
+              icon={MessageSquare}
+              tone="violet"
+              format={formatINR}
+              hint={service ? `${service.count.toLocaleString("en-IN")} message${service.count === 1 ? "" : "s"} charged` : undefined}
+            />
           </div>
 
           {/* Charts */}
           {chartTx && (() => {
             const amt = (t: Transaction) => Math.abs(Number(t.amount) || 0);
             const inflow = bucketByDay(chartTx.recharge, (t) => t.createdAt, 30, amt);
-            const outflow = bucketByDay([...chartTx.usage, ...chartTx.messages], (t) => t.createdAt, 30, amt);
+            // Until the full numbers are there, use the loaded records
+            const serviceDays = service
+              ? bucketByDay(service.days, (d) => `${d.day}T12:00:00`, 30, (d) => d.amount)
+              : bucketByDay(chartTx.messages, (t) => t.createdAt, 30, amt);
+            const usageDays = bucketByDay(chartTx.usage, (t) => t.createdAt, 30, amt);
+            const outflow = usageDays.values.map((v, i) => v + serviceDays.values[i]);
+            const round = (v: number) => Math.round(v * 100) / 100;
             const sum = (rows: Transaction[]) => Math.round(rows.reduce((a, t) => a + amt(t), 0) * 100) / 100;
             const bySource = (src: string) => chartTx.usage.filter((t) => (t.metadata?.source || "campaign") === src);
             const otherUsage = chartTx.usage.filter((t) => !["drip", "appointments"].includes(t.metadata?.source || "campaign"));
             return (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <ChartCard className="lg:col-span-2" title="Money in vs money out" subtitle="Recharges and spending over the last 30 days (₹)">
+                <ChartCard className="lg:col-span-2" title="Money in vs money out" subtitle="Last 30 days (₹). Service messages are part of Spent.">
                   <AreaChart
                     labels={inflow.labels}
                     series={[
-                      { name: "Recharged", data: inflow.values.map((v) => Math.round(v * 100) / 100), color: "#10b981" },
-                      { name: "Spent", data: outflow.values.map((v) => Math.round(v * 100) / 100), color: "#f43f5e" },
+                      { name: "Recharged", data: inflow.values.map(round), color: "#10b981" },
+                      { name: "Spent", data: outflow.map(round), color: "#f43f5e" },
+                      { name: "Service messages", data: serviceDays.values.map(round), color: "#6366f1" },
                     ]}
                   />
                 </ChartCard>
-                <ChartCard title="Where the money went" subtitle="Spending by source (recent records)">
+                <ChartCard title="Where the money went" subtitle="Spending by source">
                   <DonutChart
                     size={150}
                     thickness={18}
                     centerLabel="Spent ₹"
                     data={[
-                      { name: "Campaigns", value: sum(otherUsage), color: "#8b5cf6" },
+                      { name: "Campaigns", value: sum(otherUsage), color: "#f43f5e" },
                       { name: "Drip campaigns", value: sum(bySource("drip")), color: "#0ea5e9" },
                       { name: "Appointments", value: sum(bySource("appointments")), color: "#f59e0b" },
-                      { name: "Message charges", value: sum(chartTx.messages), color: "#f43f5e" },
+                      { name: "Service messages", value: service ? service.total : sum(chartTx.messages), color: "#6366f1" },
                     ].filter((d) => d.value > 0)}
                   />
                 </ChartCard>
@@ -236,7 +260,7 @@ export default function TransactionHistoryPage() {
             <div className="flex bg-slate-100 p-1 rounded-xl w-full sm:w-auto gap-1">
               <button
                 onClick={() => handleTabChange("recharge")}
-                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                   activeTab === "recharge" ? "bg-white shadow-sm text-emerald-700" : "text-slate-500 hover:text-slate-700"
                 }`}
               >
@@ -244,7 +268,7 @@ export default function TransactionHistoryPage() {
               </button>
               <button
                 onClick={() => handleTabChange("usage")}
-                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                   activeTab === "usage" ? "bg-white shadow-sm text-blue-700" : "text-slate-500 hover:text-slate-700"
                 }`}
               >
@@ -252,11 +276,11 @@ export default function TransactionHistoryPage() {
               </button>
               <button
                 onClick={() => handleTabChange("messages")}
-                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                   activeTab === "messages" ? "bg-white shadow-sm text-violet-700" : "text-slate-500 hover:text-slate-700"
                 }`}
               >
-                <MessageSquare size={14} /> Message Charges
+                <MessageSquare size={14} /> Service Messages
               </button>
             </div>
 
@@ -274,13 +298,13 @@ export default function TransactionHistoryPage() {
             </div>
           </div>
 
-          {/* Info banner for the new Message Charges tab */}
+          {/* Info banner for the Service Messages tab */}
           {activeTab === "messages" && (
             <div className="bg-violet-50 border border-violet-200 rounded-xl p-3 sm:p-4 flex items-start gap-3">
               <MessageSquare className="w-5 h-5 text-violet-600 shrink-0 mt-0.5" />
               <div>
                 <p className="text-xs sm:text-sm font-bold text-violet-800">
-                  Outgoing Message Charges
+                  Service message charges{service ? `: ${formatINR(service.total)} in total` : ""}
                 </p>
                 <p className="text-[11px] sm:text-xs text-violet-600 mt-0.5">
                   This tab shows charges for every non-template message sent via Workflows, Forms, AI Agents, Appointments (booking chat, plain-text reminders, birthday wishes) or manual replies. Template messages, campaign usage and template reminders appear in the &quot;Campaigns & Usage&quot; tab.
@@ -303,7 +327,7 @@ export default function TransactionHistoryPage() {
                     ? "No recharges found"
                     : activeTab === "usage"
                     ? "No campaign usage found"
-                    : "No message charges yet"}
+                    : "No service message charges yet"}
                 </p>
                 {activeTab === "messages" && (
                   <p className="text-xs text-slate-400 mt-1">

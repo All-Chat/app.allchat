@@ -269,6 +269,7 @@ export const extraTitles: Record<string, { name: string; category?: string }> = 
   "/admin/billing": { name: "Admin Panel", category: "Admin" },
   "/reseller": { name: "Admin Panel", category: "Admin" },
   "/admin/workers": { name: "Workers", category: "Admin" },
+  "/admin/number-setup": { name: "Number Setup", category: "Admin" },
   "/admin/reseller-reports": { name: "Reseller Reports", category: "Admin" },
   "/sync-campaign": { name: "Sync Campaign", category: "Campaigns" },
 };

@@ -1000,7 +1000,7 @@ TRANSACTION HISTORY:
 To see recharges, campaign usage and message charges:
 Go to Transactions.
 
-It shows the current balance, total recharged, total spent, a chart of money in and money out for the last 30 days, where the money went by source, and a searchable list of all transactions.
+It shows the current balance, total recharged, total spent, the total charged for service messages (messages without a template), a chart of money in, money out and service messages for the last 30 days, where the money went by source, and a searchable list of all transactions.
 
 QUICK SEARCH:
 Press Ctrl + K anytime to open quick search and jump to any page in AllChat.
