@@ -7,7 +7,7 @@ import { agreementOk, autoPayOf, autoPayPrice, FREE_LIMIT, startAutoPay, stopAut
 import { planOver } from "@/lib/plan-over";
 import { allPlans, offersFor, planAccessOf, signupRules } from "@/lib/plans";
 import { TRIAL_ID } from "@/lib/plan-features";
-import { lastBuyer, readBuyer, rechargeReady, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
+import { lastBuyer, payerOf, readBuyer, rechargeReady, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
 import { readRenewToken } from "@/lib/renew-token";
 import AutoPay from "@/models/AutoPay";
 import RechargeOrder from "@/models/RechargeOrder";
@@ -22,17 +22,22 @@ async function me(req: Request): Promise<any | null> {
   const id = pass ? readRenewToken(pass) : session?.user?.id;
   if (!id) return null;
   await connectDB();
-  const user: any = await User.findById(id).select("name isTenant tenantId parentTenantId resellerId isReseller accountStatus planId planExpiry planAccess minPlanMonths trialWaiting graceUntil whatsappNumbers billTo kyc twoFactor.enabled").lean();
+  const user: any = await User.findById(id).select("name isTenant tenantId parentTenantId resellerId isReseller accountStatus planId planExpiry planAccess minPlanMonths trialWaiting graceUntil whatsappNumbers billTo kyc loginEmail twoFactor.enabled").lean();
   if (!user) return null;
   // Without the second step of the login the saved business details are not shown
-  if (pass && user.twoFactor?.enabled) return { ...user, billTo: null, kyc: null };
+  if (pass && user.twoFactor?.enabled) return { ...user, billTo: null, kyc: null, loginEmail: "" };
   return user;
 }
 
 /** The plan of this account and what it can buy. */
 export async function GET(req: Request) {
-  const user = await me(req);
+  let user = await me(req);
   if (!user) return fail("Please log in again", 401);
+  if (user.trialWaiting) {
+    // Perhaps they agreed, but the window was closed before it could tell us
+    const open: any = await AutoPay.findOne({ userId: String(user._id), status: "created", createdAt: { $gt: new Date(Date.now() - 3 * 3600_000) } }).sort({ createdAt: -1 }).select("subId").lean();
+    if (open && (await syncAutoPay(open.subId).catch(() => "created")) === "on") user = await me(req);
+  }
   const profile = await billingProfile();
   // Without AllChat's company details there can be no bill, so nobody can pay yet
   const access = sellerReady(profile) && rechargeReady() ? planAccessOf(user) : "hide";
@@ -82,7 +87,7 @@ export async function POST(req: Request) {
       if (trial || !big || body.auto === true) {
         if ((await AutoPay.countDocuments({ userId: String(user._id), createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 15) return fail("Too many tries. Please wait an hour.", 429);
         try {
-          return Response.json({ success: true, name: buyer.name, ...(await startAutoPay(user, { ...choice, pay: term.pay, until: new Date(term.until), startsNow: term.startsNow }, buyer, trial)) });
+          return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startAutoPay(user, { ...choice, pay: term.pay, until: new Date(term.until), startsNow: term.startsNow }, buyer, trial)) });
         } catch (e: any) {
           // A trial needs the agreement. A plan can still be paid once, so nobody is stuck.
           if (trial) throw e;
@@ -90,7 +95,7 @@ export async function POST(req: Request) {
         }
       }
     }
-    return Response.json({ success: true, name: buyer.name, ...(await startRecharge(user, term.pay, buyer, choice)) });
+    return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startRecharge(user, term.pay, buyer, choice)) });
   } catch (e: any) {
     console.error("[plans] start:", e?.message);
     return fail(`The payment window could not be opened. Please try again. (Razorpay: ${String(e?.message || "no answer").slice(0, 150)})`, 502);

@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { billingProfile, sellerReady } from "@/lib/bills";
-import { accessOf, lastBuyer, MAX_RECHARGE, minOf, readBuyer, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
+import { accessOf, lastBuyer, MAX_RECHARGE, minOf, payerOf, readBuyer, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
 import RechargeOrder from "@/models/RechargeOrder";
 import User from "@/models/User";
 
@@ -13,7 +13,7 @@ async function me(): Promise<any | null> {
   const session: any = await getServerSession(authOptions);
   if (!session?.user?.id) return null;
   await connectDB();
-  return User.findById(session.user.id).select("name parentTenantId resellerId rechargeAccess minRecharge accountStatus balance billTo kyc").lean();
+  return User.findById(session.user.id).select("name parentTenantId resellerId rechargeAccess minRecharge accountStatus balance billTo kyc loginEmail").lean();
 }
 
 const BILLS = 10;
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
   if (typeof buyer === "string") return fail(buyer);
   await User.updateOne({ _id: user._id }, { $set: { billTo: buyer } });
   try {
-    return Response.json({ success: true, name: buyer.name, ...(await startRecharge(user, amount, buyer)) });
+    return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startRecharge(user, amount, buyer)) });
   } catch (e: any) {
     console.error("[recharge] start:", e?.message);
     return fail("The payment could not be started. Please try again.", 502);

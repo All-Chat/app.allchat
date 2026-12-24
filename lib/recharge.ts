@@ -81,6 +81,13 @@ export function lastBuyer(user: any): Buyer {
   const gstin = String(user.kyc?.gstin || "").toUpperCase();
   return { name: user.kyc?.businessName || user.name, gstin: gstinOk(gstin) ? gstin : "", state: gstinOk(gstin) ? gstin.slice(0, 2) : "", address: user.kyc?.address || "" };
 }
+/** For the Razorpay window. Without both of them it asks first, and hides the UPI code behind that question. */
+export function payerOf(user: any, name: string): { name: string; email?: string; contact?: string } {
+  const email = String(user?.loginEmail || user?.kyc?.contactEmail || "").trim();
+  let phone = String(user?.kyc?.contactPhone || "").replace(/\D/g, "").replace(/^0+/, "");
+  if (phone.length === 10) phone = `91${phone}`;
+  return { name, ...(email.includes("@") ? { email } : {}), ...(phone.length >= 11 && phone.length <= 15 ? { contact: `+${phone}` } : {}) };
+}
 export const tooManyTries = async (userId: string) => (await RechargeOrder.countDocuments({ userId, createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 20;
 
 /** `choice` = a plan is bought; without it the amount is added to the balance. */
