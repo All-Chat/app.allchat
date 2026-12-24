@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, Loader2, RefreshCw } from "lucide-react";
 import { useBrand } from "@/components/BrandProvider";
+import AutoPayOn, { type Resume } from "@/components/AutoPayOn";
 import PlanBox, { boxGrid, TermButtons } from "@/components/PlanBox";
 import { TERM_NAME } from "@/lib/plan-features";
 import { type Buyer, buyerFilled, BuyerFields, inr, NO_BUYER, openRazorpay, type Paid } from "@/components/pay";
@@ -16,7 +17,7 @@ type Offer = { id: string; name: string; line: string; points: string[]; badge: 
 type Auto = { plan: string; months: number; total: number; nextAt: string; problem: boolean; asks: boolean };
 type Info = {
   access: "show" | "disable" | "hide"; current: { id: string; name: string; expiry: string | null; active: boolean } | null; plans: Offer[]; gstPercent: number; buyer: Buyer;
-  autoPay: boolean; freeLimit: number; trialDays: number; trialWaiting: boolean; auto: Auto | null;
+  autoPay: boolean; freeLimit: number; trialDays: number; trialWaiting: boolean; auto: Auto | null; resume?: Resume | null;
 };
 
 const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
@@ -144,7 +145,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
     setError("");
     try {
       await call("DELETE");
-      setDone("Auto-pay is off. Nothing more is taken from your bank.");
+      setDone("Auto-pay is off. Nothing more is taken from your bank. You can turn it on again below.");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -178,6 +179,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
               <button type="button" disabled={busy} onClick={stop} className="rounded-lg border border-current/30 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Turn off auto-pay</button>
             </div>
           )}
+          {!info.auto && info.resume && <AutoPayOn key={`${info.resume.planId}${info.resume.from}`} resume={info.resume} buyer={info.buyer} freeLimit={info.freeLimit} call={call} reload={load} onDone={(text) => { setDone(text); setNote(""); onPaid?.(); }} />}
         </>
       )}
       {!sellable && !pass && now.expiry && <p className="mt-3 text-sm text-slate-600">To renew or change it, please ask your admin.</p>}

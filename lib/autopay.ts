@@ -2,6 +2,7 @@
 /**
  * Auto-pay for plans, with Razorpay Subscriptions.
  *  - A trial: the customer agrees with a card or UPI app now, and the first payment is taken when the trial ends.
+ *  - Turning it on again for a running plan: nothing is paid now, the first payment is taken when the plan ends.
  *  - Buying or renewing: today's price is taken with the agreement, and the same plan again when it runs out.
  * The browser is never believed: Razorpay is asked what was paid. Every payment becomes one paid plan order with its GST
  * bill, known by its payment id, so nothing is given or billed twice. A worker looks again (checkAutoPays).
@@ -13,8 +14,8 @@ import RechargeOrder from "@/models/RechargeOrder";
 import User from "@/models/User";
 import { logActivity } from "@/lib/activity";
 import { billingProfile, makeBill } from "@/lib/bills";
-import { TERM_NAME, TRIAL_ID } from "@/lib/plan-features";
-import { givePlan, type PlanChoice, signupRules } from "@/lib/plans";
+import { TERM_NAME, termPrice, TERMS, TRIAL_ID } from "@/lib/plan-features";
+import { allPlans, givePlan, minMonthsOf, planAccessOf, type PlanChoice, signupRules } from "@/lib/plans";
 import { type Buyer, keys, priceOf, razorpay } from "@/lib/recharge";
 
 const DAY = 24 * 3600_000;
@@ -46,19 +47,19 @@ export async function autoPayPrice(price: number) {
   return { ...p, free: p.total <= FREE_LIMIT };
 }
 
-export async function startAutoPay(user: any, choice: PlanChoice & { pay: number; until: Date; startsNow: boolean }, buyer: Buyer, trial: boolean) {
+export async function startAutoPay(user: any, choice: PlanChoice & { pay: number; until: Date; startsNow: boolean }, buyer: Buyer, trial: boolean, resume = false) {
   const { price, gst, gstPercent, total } = await autoPayPrice(choice.price).then((p) => ({ ...p, price: p.amount }));
   const now = Date.now();
   const nextAt = trial ? new Date(now + (await signupRules()).days * DAY) : choice.until;
-  const today = trial ? null : priceOf(choice.pay, gstPercent);
+  const today = trial || resume ? null : priceOf(choice.pay, gstPercent);
   const sub = await razorpay("/subscriptions", {
     plan_id: await razorpayPlan(choice.plan.name, choice.months, Math.round(total * 100)),
     total_count: TIMES[choice.months], quantity: 1, customer_notify: true,
     // A plan that starts today at its full price: Razorpay takes the first payment at once, so UPI works up to the limit.
     // Else the regular payments start later, and today's amount goes on top of the agreement.
-    ...(choice.startsNow && !trial ? {} : { start_at: Math.floor(nextAt.getTime() / 1000) }),
+    ...(choice.startsNow && !trial && !resume ? {} : { start_at: Math.floor(nextAt.getTime() / 1000) }),
     ...(today && !choice.startsNow ? { addons: [{ item: { name: `${choice.plan.name}, ${TERM_NAME[choice.months]}`, amount: Math.round(today.total * 100), currency: "INR" } }] } : {}),
-    notes: { purpose: trial ? "allchat_trial" : "allchat_plan", userId: String(user._id), plan: choice.plan.id, months: String(choice.months) },
+    notes: { purpose: trial ? "allchat_trial" : resume ? "allchat_autopay_on" : "allchat_plan", userId: String(user._id), plan: choice.plan.id, months: String(choice.months) },
   });
   await AutoPay.create({
     userId: String(user._id), subId: sub.id, trial, def: choice.plan, months: choice.months, price, gst, gstPercent, total, buyer, nextAt,
@@ -66,6 +67,23 @@ export async function startAutoPay(user: any, choice: PlanChoice & { pay: number
     nextCheckAt: new Date(now + 3 * 60_000),
   });
   return { subscriptionId: String(sub.id), keyId: keys().id, today: today?.total || 0, later: total, nextAt };
+}
+
+export type Resume = { planId: string; name: string; months: number; from: string; terms: { months: number; total: number }[] };
+/**
+ * What "Turn on auto-pay" offers a running plan that has none: the same plan again when it ends, at today's price. In a
+ * trial it is the plan that was chosen for after it. null = nothing to turn on.
+ */
+export async function resumeOf(user: any): Promise<Resume | null> {
+  const end = user?.planExpiry ? new Date(user.planExpiry).getTime() : 0;
+  if (!user?.planId || user.trialWaiting || end < Date.now() + 10 * 60_000 || planAccessOf(user) !== "show") return null;
+  const [rules, plans, last] = await Promise.all([signupRules(), allPlans(), AutoPay.findOne({ userId: String(user._id), status: "off" }).sort({ createdAt: -1 }).select("def.id months").lean() as any]);
+  const plan = plans.find((p) => p.id === (user.planId === TRIAL_ID ? last?.def?.id : user.planId));
+  if (!rules.autopay || !plan) return null;
+  const lengths = TERMS.filter((m) => m >= minMonthsOf(user, rules));
+  const had = (last?.def?.id === plan.id && last.months) || ({ "3mo": 3, "6mo": 6 } as Record<string, number>)[user.planDuration] || 12;
+  const terms = await Promise.all(lengths.map(async (months) => ({ months, total: (await autoPayPrice(termPrice(plan, months))).total })));
+  return { planId: plan.id, name: plan.name, months: (lengths as readonly number[]).includes(had) ? had : lengths[0], from: new Date(end).toISOString(), terms };
 }
 
 /** Razorpay signs a finished agreement with our secret. */
@@ -125,7 +143,7 @@ export async function syncAutoPay(subId: string, paymentId = ""): Promise<"creat
   }
   const list = [...paid.values()].sort((x, y) => x.at.getTime() - y.at.getTime());
 
-  if (a.status === "created" && (a.trial ? agreed : list.length > 0)) {
+  if (a.status === "created" && (a.first ? list.length > 0 : agreed)) {
     if (a.trial) await beginTrial(a);
     await AutoPay.updateOne({ subId }, { $set: { status: "on" } });
     a = { ...a, status: "on" };
