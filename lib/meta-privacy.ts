@@ -15,23 +15,22 @@ import SocialPost from "@/models/SocialPost";
 import MetaLead from "@/models/MetaLead";
 import MetaPaymentMethod from "@/models/MetaPaymentMethod";
 import MetaDeletionRequest from "@/models/MetaDeletionRequest";
-import { appCreds } from "@/lib/meta-social";
+import { appOfSealed } from "@/lib/meta-social";
+import { appThatSigned } from "@/lib/meta-app";
 import { logActivity } from "@/lib/activity";
 
 const b64url = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 
-/** Returns the payload of a valid signed_request, or null. */
-export function parseSignedRequest(signed: string | null | undefined): { user_id?: string; algorithm?: string; issued_at?: number } | null {
+/** Returns the payload of a valid signed_request and the app that sent it, or null. */
+export async function parseSignedRequest(signed: string | null | undefined): Promise<{ user_id?: string; algorithm?: string; issued_at?: number; appId: string } | null> {
   if (!signed || !signed.includes(".")) return null;
   const [sig, payload] = signed.split(".", 2);
-  const { appSecret } = appCreds();
-  const expected = crypto.createHmac("sha256", appSecret).update(payload).digest();
-  const got = b64url(sig);
-  if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) return null;
+  const appId = await appThatSigned(payload, b64url(sig));
+  if (!appId) return null;
   try {
     const data = JSON.parse(b64url(payload).toString("utf8"));
     if (String(data.algorithm || "").toUpperCase() !== "HMAC-SHA256") return null;
-    return data;
+    return { ...data, appId };
   } catch {
     return null;
   }
@@ -50,12 +49,17 @@ export async function readSignedRequest(req: Request) {
 
 export const newConfirmationCode = () => `AC-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
 
+/** Accounts this person connected through this app. Another app can't touch them. */
+async function connectedWith(fbUserId: string, appId: string): Promise<string[]> {
+  const conns = await MetaConnection.find({ fbUserId }).select("userId accessToken").lean();
+  return conns.filter((c) => appOfSealed(c.accessToken) === appId).map((c) => c.userId);
+}
+
 /** Remove AllChat's access tokens for this Facebook user (posting, inbox and ads stop). */
-export async function forgetTokens(fbUserId: string) {
-  const conns = await MetaConnection.find({ fbUserId }).select("userId").lean();
-  const ownerIds = conns.map((c) => c.userId);
+export async function forgetTokens(fbUserId: string, appId: string) {
+  const ownerIds = await connectedWith(fbUserId, appId);
   if (ownerIds.length) {
-    await Promise.all([MetaConnection.deleteMany({ fbUserId }), MetaSocialAccount.deleteMany({ userId: { $in: ownerIds } })]);
+    await Promise.all([MetaConnection.deleteMany({ userId: { $in: ownerIds } }), MetaSocialAccount.deleteMany({ userId: { $in: ownerIds } })]);
     for (const id of ownerIds)
       logActivity({ userId: id, type: "integration", status: "info", message: "Facebook access was removed from the Facebook side (deauthorized). Reconnect to use Meta features again." });
   }
@@ -63,14 +67,13 @@ export async function forgetTokens(fbUserId: string) {
 }
 
 /** Delete everything AllChat stored from Meta for this Facebook user's AllChat account(s). */
-export async function deleteMetaData(fbUserId: string) {
-  const conns = await MetaConnection.find({ fbUserId }).select("userId").lean();
-  const ownerIds = conns.map((c) => c.userId);
+export async function deleteMetaData(fbUserId: string, appId: string) {
+  const ownerIds = await connectedWith(fbUserId, appId);
   const counts: Record<string, number> = {};
   if (ownerIds.length) {
     const q = { userId: { $in: ownerIds } };
     const [a, b, c, d, e, f, g] = await Promise.all([
-      MetaConnection.deleteMany({ fbUserId }),
+      MetaConnection.deleteMany(q),
       MetaSocialAccount.deleteMany(q),
       SocialConversation.deleteMany(q),
       SocialMessage.deleteMany(q),

@@ -621,7 +621,8 @@ export async function uploadTemplateSampleHandle(
   mimeType: string,
   tokenAppId?: string
 ): Promise<string> {
-  const appId = tokenAppId || process.env.META_APP_ID || "";
+  // The upload must go to the app that made the token
+  const appId = tokenAppId || (await (await import("@/lib/meta-app")).tokenAppId(token));
   if (!appId) throw new Error("META_APP_ID is missing in environment variables.");
 
   const params = new URLSearchParams({

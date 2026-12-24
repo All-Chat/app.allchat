@@ -740,6 +740,7 @@ export async function updateUser(scope: Scope, body: any) {
   delete safe.panelPassword;
   delete safe.twoFactor;
   delete safe.googleTokens;
+  delete safe.whiteLabel; // holds the encrypted app secrets
   if (safe.whatsappAccessToken) safe.whatsappAccessToken = maskToken(safe.whatsappAccessToken);
   return { user: safe, resellerBalance: reseller ? reseller.balance || 0 : undefined };
 }

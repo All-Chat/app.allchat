@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { tokenAppId } from "@/lib/meta-app";
 import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
@@ -297,7 +298,7 @@ async function handlePOST(req: Request) {
       process.env.WHATSAPP_PHONE_NUMBER_ID ||
       "";
 
-    const APP_ID = process.env.META_APP_ID || "";
+    const APP_ID = META_TOKEN ? await tokenAppId(META_TOKEN) : "";
 
     if (!META_TOKEN || !WABA_ID) {
       return NextResponse.json(

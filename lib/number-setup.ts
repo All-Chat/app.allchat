@@ -10,6 +10,7 @@
 import { randomInt } from "crypto";
 import User from "@/models/User";
 import { graphFetch } from "@/lib/commerce";
+import { allchatAppId, publicMetaApp } from "@/lib/meta-app";
 
 export const SETUP_STEPS = ["details", "credit", "subscribe", "register"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
@@ -114,17 +115,18 @@ const RUN: Record<SetupStep, (userId: string, n: any, pin: string) => Promise<st
   },
 
   async subscribe(userId, n) {
-    // Meta subscribes the app that made the token, so it must be ours
-    const ours = process.env.META_APP_ID || "";
+    // Meta subscribes the app that made the token, so it must be ours or the white label client's own
+    let ours = (await publicMetaApp(userId)).appId;
     const app = await graphFetch("app", n.whatsappAccessToken, { query: { fields: "id,name" } }).catch(() => null);
+    if (app?.id && String(app.id) === allchatAppId()) ours = allchatAppId(); // connected before they had their own app
     if (app?.id && ours && String(app.id) !== ours) {
-      throw new SetupError(`This number's token was made by another Meta app (${app.name || app.id}), so it can't subscribe our app. Connect the number with "Connect with Meta", or use a token from our app.`);
+      throw new SetupError(`This number's token was made by another Meta app (${app.name || app.id}), so it can't be subscribed. Connect the number with "Connect with Meta".`);
     }
     await graphFetch(`${n.wabaId}/subscribed_apps`, n.whatsappAccessToken, { method: "POST" });
     const apps = await subscribedApps(n).catch(() => null);
-    if (apps && ours && !apps.some((a) => a.id === ours)) throw new SetupError("Meta accepted the request, but our app is not in the list yet. Check again in a minute.");
+    if (apps && ours && !apps.some((a) => a.id === ours)) throw new SetupError("Meta accepted the request, but the app is not in the list yet. Check again in a minute.");
     await save(userId, String(n._id), { subscriptionStatus: "SUBSCRIBED", subscriptionError: null });
-    return "Our app is subscribed to this WABA.";
+    return "The app is subscribed to this WABA.";
   },
 
   async register(userId, n, typedPin) {
@@ -209,7 +211,7 @@ export async function runStep(userId: string, numberId: string, step: SetupStep,
 /** Asks Meta what is really done, and saves it. Useful for numbers that were set up by hand. */
 export async function checkNumber(userId: string, numberId: string) {
   const n = await load(userId, numberId);
-  const ours = process.env.META_APP_ID || "";
+  const ours = [...new Set([allchatAppId(), (await publicMetaApp(userId)).appId])].filter(Boolean);
   const problems: string[] = [];
   const soft = async <T>(label: string, job: Promise<T>): Promise<T | null> =>
     job.catch((e: any) => {
@@ -230,8 +232,8 @@ export async function checkNumber(userId: string, numberId: string) {
     if (phone.display_phone_number) values.displayPhoneNumber = phone.display_phone_number;
     if (phone.verified_name) values.verifiedName = phone.verified_name;
   }
-  if (apps && ours) {
-    const ok = apps.some((a) => a.id === ours);
+  if (apps && ours.length) {
+    const ok = apps.some((a) => ours.includes(a.id));
     values.subscriptionStatus = ok ? "SUBSCRIBED" : "PENDING";
     if (ok) values.subscriptionError = null;
   }

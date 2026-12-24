@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { publicMetaApp } from "@/lib/meta-app";
 import { NextResponse } from "next/server";
 import { publicNumber } from "@/lib/mask";
 import { termsNeeded } from "@/lib/terms-status";
@@ -50,6 +51,8 @@ export async function GET() {
         canAddUsers: isManager(user),
         // "shared" = uses the number of the account above and can't connect an own one
         numberRule: (await ruleFor(user)).mode,
+        // Which Meta app "Connect with Meta" opens: the white label client's own, or ours
+        metaApp: await publicMetaApp(String(user._id)),
         termsPending: await (async () => {
           const originalId = (session.user as any).originalId;
           const me: any = originalId && String(originalId) !== String(session.user.id)

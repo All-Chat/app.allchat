@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { isClientVerifyToken } from "@/lib/meta-app";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
@@ -250,7 +251,7 @@ export async function GET(req: NextRequest) {
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
-  if (mode === "subscribe" && token === VERIFY_TOKEN) return new NextResponse(challenge || "", { status: 200, headers: { "Content-Type": "text/plain" } });
+  if (mode === "subscribe" && (token === VERIFY_TOKEN || isClientVerifyToken(token))) return new NextResponse(challenge || "", { status: 200, headers: { "Content-Type": "text/plain" } });
   return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 }
 

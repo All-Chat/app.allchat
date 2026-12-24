@@ -52,6 +52,8 @@ export default function SettingsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [signingUp, setSigningUp] = useState(false);
   const [fbReady, setFbReady] = useState(false);
+  /** The Meta app "Connect with Meta" opens: the white label client's own, or AllChat's */
+  const [metaApp, setMetaApp] = useState<{ appId: string; configId: string; own: boolean } | null>(null);
 
   const [disconnectingGoogle, setDisconnectingGoogle] = useState(false);
 
@@ -103,6 +105,8 @@ export default function SettingsPage() {
         setBalance(settingsData.settings.balance || 0);
         setTotalRecharged(settingsData.settings.totalRecharged || 0);
         setWhatsappNumbers(settingsData.settings.whatsappNumbers || []);
+        const m = settingsData.settings.metaApp;
+        if (m) setMetaApp((old) => (old?.appId === m.appId && old?.configId === m.configId ? old : m));
         setSharedOnly(settingsData.settings.numberRule === "shared");
         setPendingRequest(settingsData.settings.pendingRequest || null);
         setHideIntegrations(settingsData.settings.hideIntegrations || false);
@@ -174,11 +178,11 @@ export default function SettingsPage() {
   }, [status]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !metaApp?.appId) return;
 
     window.fbAsyncInit = function () {
       window.FB.init({
-        appId: process.env.NEXT_PUBLIC_META_APP_ID || "",
+        appId: metaApp.appId,
         cookie: true,
         xfbml: true,
         version: "v24.0", // Aligned with backend
@@ -187,7 +191,7 @@ export default function SettingsPage() {
     };
 
     if (document.getElementById("facebook-jssdk")) {
-      if (window.FB) setFbReady(true);
+      if (window.FB) window.fbAsyncInit();
       return;
     }
 
@@ -202,7 +206,7 @@ export default function SettingsPage() {
       const existingScript = document.getElementById("facebook-jssdk");
       if (existingScript) document.body.removeChild(existingScript);
     };
-  }, []);
+  }, [metaApp]);
 
   const resetForm = () => {
     setShowForm(false);
@@ -274,8 +278,8 @@ const handleEmbeddedSignup = () => {
           code: authCode,
           wabaId,
           phoneNumberId,
-          configId: process.env.NEXT_PUBLIC_META_CONFIG_ID || "",
-          solutionId: "1691305462165667",
+          appId: metaApp?.appId,
+          configId: metaApp?.configId || "",
           businessId,
           catalogId,
           catalogName,
@@ -458,13 +462,12 @@ const handleEmbeddedSignup = () => {
       void submitSignup();
     },
     {
-      config_id: process.env.NEXT_PUBLIC_META_CONFIG_ID || "",
+      config_id: metaApp?.configId || "",
       response_type: "code",
       override_default_response_type: true,
       extras: {
-        setup: {
-          solutionID: "1691305462165667",
-        },
+        // The Pinbot solution belongs to the AllChat app; another app can't use it
+        setup: metaApp?.own ? {} : { solutionID: "1691305462165667" },
         featureType: "whatsapp_business_app_onboarding",
         sessionInfoVersion: "3",
       },
