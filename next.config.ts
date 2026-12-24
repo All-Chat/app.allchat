@@ -11,6 +11,8 @@ const SECURITY_HEADERS = [
 
 const nextConfig = {
   poweredByHeader: false,
+  // It reads its own files (fonts), so it is not bundled
+  serverExternalPackages: ['pdfkit'],
   // A page opened before shows at once when you come back (its data is always loaded fresh).
   experimental: { staleTimes: { dynamic: 300 } },
   async headers() {

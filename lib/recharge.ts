@@ -11,6 +11,7 @@ import RechargeOrder from "@/models/RechargeOrder";
 import Transaction from "@/models/Transaction";
 import User from "@/models/User";
 import { logActivity } from "@/lib/activity";
+import { billingProfile, makeBill, makeMissingBills } from "@/lib/bills";
 
 /** When the admin set nothing for the account */
 export const MIN_RECHARGE = 100;
@@ -22,8 +23,7 @@ export const RECHARGE_ACCESS: RechargeAccess[] = ["show", "disable", "hide"];
 
 const keys = () => ({ id: process.env.RAZORPAY_KEY_ID || "", secret: process.env.RAZORPAY_KEY_SECRET || "" });
 export const rechargeReady = () => !!(keys().id && keys().secret);
-/** Extra on top of the balance, e.g. 18. Empty = no GST is added. */
-export const gstPercent = () => Math.min(100, Math.max(0, Number(process.env.RECHARGE_GST_PERCENT) || 0));
+export type Buyer = { name: string; gstin: string; state: string; address: string };
 
 /**
  * What the admin chose for this account. When nothing was chosen, a reseller's customer doesn't see it: that money
@@ -39,9 +39,10 @@ export const accessOf = (user: any): RechargeAccess => (!rechargeReady() || user
 export const minOf = (user: any) => (Number(user?.minRecharge) >= 1 ? Math.min(MAX_RECHARGE, Math.round(Number(user.minRecharge))) : MIN_RECHARGE);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-export function priceOf(amount: number) {
-  const gst = round2((amount * gstPercent()) / 100);
-  return { amount, gst, total: round2(amount + gst) };
+/** GST comes on top: ₹500 balance costs ₹590 at 18%. The percent is set in Admin Panel → Bills. */
+export function priceOf(amount: number, percent: number) {
+  const gst = round2((amount * percent) / 100);
+  return { amount, gst, gstPercent: percent, total: round2(amount + gst) };
 }
 
 async function razorpay(path: string, body?: unknown): Promise<any> {
@@ -58,8 +59,8 @@ async function razorpay(path: string, body?: unknown): Promise<any> {
   return d;
 }
 
-export async function startRecharge(user: any, amount: number) {
-  const price = priceOf(amount);
+export async function startRecharge(user: any, amount: number, buyer: Buyer) {
+  const price = priceOf(amount, (await billingProfile()).gstPercent);
   const order = await razorpay("/orders", {
     amount: Math.round(price.total * 100),
     currency: "INR",
@@ -67,7 +68,7 @@ export async function startRecharge(user: any, amount: number) {
     payment_capture: 1,
     notes: { purpose: "allchat_balance", userId: String(user._id), balance: String(price.amount), gst: String(price.gst) },
   });
-  await RechargeOrder.create({ userId: String(user._id), orderId: order.id, ...price, nextCheckAt: new Date(Date.now() + 2 * 60_000) });
+  await RechargeOrder.create({ userId: String(user._id), orderId: order.id, ...price, buyer, nextCheckAt: new Date(Date.now() + 2 * 60_000) });
   return { orderId: String(order.id), keyId: keys().id, paise: Number(order.amount), ...price };
 }
 
@@ -123,11 +124,14 @@ export async function settleRecharge(orderId: string): Promise<"paid" | "waiting
   );
   await RechargeOrder.updateOne({ orderId }, { $set: { status: "paid", paymentId: payment.id, paidAt: new Date() } });
   if (added) logActivity({ userId: doc.userId, type: "recharge", status: "success", actorName: added.name, message: `Added ₹${doc.amount} online with Razorpay` });
+  // The bill. A problem here never touches the payment: a worker tries again.
+  await makeBill(orderId).catch((e) => console.error("[recharge] bill:", e?.message));
   return "paid";
 }
 
 /** Payments whose answer never reached us (the browser was closed). Asked less and less often, for 3 days. */
 export async function checkOpenRecharges(): Promise<number> {
+  await makeMissingBills().catch((e) => console.error("[recharge] bills:", e?.message));
   if (!rechargeReady()) return 0;
   const due: any[] = await RechargeOrder.find({ status: "created", nextCheckAt: { $lte: new Date() } }).sort({ nextCheckAt: 1 }).limit(30).lean();
   for (const d of due) {

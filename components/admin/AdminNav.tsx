@@ -3,12 +3,13 @@
 /** The pages of the AllChat admin, in one row on top of each of them. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, ClipboardList, Cpu, Phone, Users } from "lucide-react";
+import { BarChart3, ClipboardList, Cpu, Phone, ReceiptText, Users } from "lucide-react";
 
 const PAGES = [
   { href: "/admin/billing", label: "Users", icon: Users },
   { href: "/admin/reseller-reports", label: "Reseller reports", icon: BarChart3 },
   { href: "/admin/campaign-management", label: "Campaigns", icon: ClipboardList },
+  { href: "/admin/bills", label: "Bills", icon: ReceiptText },
   { href: "/admin/number-setup", label: "Number setup", icon: Phone },
   { href: "/admin/workers", label: "Workers", icon: Cpu },
 ];

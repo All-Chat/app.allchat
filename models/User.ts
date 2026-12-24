@@ -344,6 +344,13 @@ const UserSchema = new mongoose.Schema(
     rechargeAccess: { type: String, enum: ["", "show", "disable", "hide"], default: "" },
     /** The least they may add at once, in rupees: 0 = the usual amount, 1 = any amount. AllChat admin only (lib/recharge.ts) */
     minRecharge: { type: Number, default: 0 },
+    /** Who the bills of "Add balance" are for, as typed last time */
+    billTo: {
+      name: { type: String, default: "" },
+      gstin: { type: String, default: "" },
+      state: { type: String, default: "" },
+      address: { type: String, default: "" },
+    },
     /** New lead alerts of the lead pipelines (lib/lead-alerts.ts); false = switched off by the admin or reseller */
     leadAlerts: { type: Boolean, default: true },
     /** Razorpay orders already added to the balance, so none is added twice */
