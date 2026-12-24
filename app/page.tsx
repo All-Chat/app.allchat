@@ -72,17 +72,21 @@ export default function SignInPage() {
   const secsLeft = Math.max(0, Math.ceil((lockUntil - now) / 1000));
   const countdown = `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, "0")}`;
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (locked) return;
+    if (!locked) login();
+  };
+  /** `paid`: the plan was just paid here. The window with the plans stays until the dashboard opens. */
+  const login = async (paid = false) => {
     setLoading(true);
-    setError("");
+    if (!paid) setError("");
 
     try {
       const result = await signIn("credentials", { name, password, ...(needOtp ? { otp } : {}), device: await readDevice(), redirect: false });
 
       if (result?.error === "OTP_REQUIRED") {
         setNeedOtp(true);
+        setError("");
         setLoading(false);
         return;
       }
@@ -248,7 +252,7 @@ export default function SignInPage() {
               <div>
                 <p className="text-sm font-semibold text-red-800">{locked ? "Too many wrong attempts" : errorTitle}</p>
                 <p className="mt-0.5 text-xs text-red-600">{error || LOCKED}</p>
-                {error === EXPIRED && !locked && <RenewWindow name={name} password={password} />}
+                {error === EXPIRED && !locked && <RenewWindow name={name} password={password} onPaid={() => login(true)} />}
                 {locked && <p className="mt-1.5 font-mono text-lg font-bold text-red-700">{countdown}</p>}
                 {attemptsLeft !== null && (
                   <div className="mt-2 flex items-center gap-1" aria-label={`${attemptsLeft} of ${MAX_ATTEMPTS} attempts left`}>

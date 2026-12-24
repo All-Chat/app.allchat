@@ -86,6 +86,8 @@ export function readForm(raw: any): SignupForm | string {
   const business = String(raw?.business ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
   let phone = String(raw?.phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
   if (phone.length === 10) phone = `91${phone}`;
+  // +91 098… is the same number as +91 98…
+  phone = phone.replace(/^910(?=\d{10}$)/, "91");
   if (!business) return "Enter your business name";
   if (!/^[a-z\d][a-z\d._-]{2,29}$/.test(name)) return "The username needs 3 to 30 letters or numbers, without spaces";
   if (phone.length < 11 || phone.length > 15) return "Enter your mobile number with 10 digits";
@@ -100,12 +102,19 @@ const RESERVED = /^(all[-._]?chat.*|admin\d*|administrator|support|help|root|sys
 export async function createDemo(proof: Proof, form: SignupForm, basic: Plan, rules: SignupRules, from: { ip: string; userAgent: string }): Promise<{ name: string; id: string } | string> {
   if (RESERVED.test(form.name) || (await User.exists({ name: new RegExp(`^${form.name.replace(/[.\-]/g, "\\$&")}$`, "i") }))) return "This username is already taken. Please choose another one.";
   const _id = new mongoose.Types.ObjectId();
-  const key = `google:${proof.id}`;
-  try {
-    await DemoUsed.create({ key, userId: String(_id) });
-  } catch (e: any) {
-    if (e?.code === 11000) return "You already had a free demo with this Google account. Please log in and choose a plan.";
-    throw e;
+  const usedPhone = "This mobile number already had a free trial. Please log in to that account and choose a plan.";
+  // Accounts from before mobile numbers were noted
+  if (await User.exists({ "signup.googleId": { $gt: "" }, "kyc.contactPhone": form.phone })) return usedPhone;
+  // One free trial for each Google account and each mobile number, for life
+  const undo = () => DemoUsed.deleteMany({ userId: String(_id) });
+  for (const [key, used] of [[`google:${proof.id}`, "You already had a free trial with this Google account. Please log in and choose a plan."], [`phone:${form.phone}`, usedPhone]]) {
+    try {
+      await DemoUsed.create({ key, userId: String(_id) });
+    } catch (e: any) {
+      await undo();
+      if (e?.code === 11000) return used;
+      throw e;
+    }
   }
   const now = new Date();
   // Google confirmed this address; it is used for a new password unless another account has it already
@@ -120,7 +129,7 @@ export async function createDemo(proof: Proof, form: SignupForm, basic: Plan, ru
       termsAccepted: { version: TERMS_VERSION, at: now, ip: from.ip, userAgent: from.userAgent },
     });
   } catch (e: any) {
-    await DemoUsed.deleteOne({ key });
+    await undo();
     if (e?.code === 11000) return "This username is already taken. Please choose another one.";
     throw e;
   }
