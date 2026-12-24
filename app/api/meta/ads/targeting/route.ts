@@ -3,8 +3,9 @@ import { metaRoute, graph, MetaError, requirePage } from "@/lib/meta-social";
 import { estimateReach, CreateCampaignInput } from "@/lib/meta-ads";
 import { adContext } from "../_shared";
 import { geocodePlace } from "@/lib/geo-lookup";
+import { findSaved } from "@/lib/saved-places";
 import { correctCity } from "@/lib/city-finder";
-import { findBusinesses, googlePosition, googleSuggest, hasGooglePlaces, placeFromText } from "@/lib/places";
+import { findBusinesses, googlePosition, googleStatus, googleSuggest, matchMeta, placeFromText } from "@/lib/places";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ function mapLocation(x: any) {
  * Search for targeting options.
  *  ?type=location&q=   cities, states, countries, areas — or a PIN / ZIP code when q is a number (&cc=IN)
  *  ?type=place&q=      businesses, shops, landmarks ("Tata Motors Ambala", spelling mistakes are fine); &near=lat,lng
- *  ?type=placepos&id=  position of a chosen Google place
+ *  ?type=placepos&id=  a chosen Google place: Meta's own city / state / PIN when it has one, else a circle
  *  ?type=maplink&url=  position from a pasted Google Maps link or "lat, lng"
  *  ?type=interest&q=   interests
  *  ?type=locale&q=     languages
@@ -94,16 +95,33 @@ export const GET = metaRoute(async (actor, req: Request) => {
   if (type === "place") {
     const cc = (u.searchParams.get("cc") || "IN").replace(/[^A-Za-z]/g, "").slice(0, 2) || "IN";
     const text = (u.searchParams.get("q") || "").trim().slice(0, 120);
-    if (text.length < 3) return Response.json({ results: [] });
-    if (hasGooglePlaces()) {
-      const found = await googleSuggest(text, cc, (u.searchParams.get("session") || "").slice(0, 36)).catch(() => []);
-      if (found.length) return Response.json({ results: found });
-    }
     const [lat, lng] = (u.searchParams.get("near") || "").split(",").map((n) => parseFloat(n));
-    return Response.json(await findBusinesses(text, cc, Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined));
+    const near = Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined;
+    const saved = text.length >= 2 ? await findSaved(actor.ownerId, text).catch(() => []) : [];
+    if (text.length >= 2 && (await googleStatus()).on) {
+      const found = await googleSuggest(text, cc, (u.searchParams.get("session") || "").slice(0, 36), near).catch(() => []);
+      if (found.length) return Response.json({ results: [...saved, ...found], google: true });
+    }
+    if (text.length < 3) return Response.json({ results: saved });
+    const free = await findBusinesses(text, cc, near).catch((e) => {
+      if (saved.length) return { results: [] };
+      throw e;
+    });
+    return Response.json({ ...free, results: [...saved, ...free.results] });
   }
   if (type === "placepos") {
-    return Response.json(await googlePosition(u.searchParams.get("id") || "", (u.searchParams.get("session") || "").slice(0, 36)));
+    if (!(await googleStatus()).on) throw new MetaError("Google search is off right now. Search again.", 503);
+    const p = await googlePosition(u.searchParams.get("id") || "", (u.searchParams.get("session") || "").slice(0, 36));
+    const at = { lat: p.lat, lng: p.lng, countryCode: p.countryCode };
+    if (p.kind === "country" && p.countryCode) return Response.json({ ...at, key: p.countryCode, type: "country", name: p.country, label: p.country });
+    const hit = await matchMeta(p, async (kind, name) => {
+      const r = await graph("/search", { token, params: { type: "adgeolocation", q: name, location_types: [kind], country_code: p.countryCode, limit: 25 } });
+      return r.data || [];
+    });
+    if (hit) return Response.json({ ...at, ...mapLocation(hit) });
+    // A small circle in the middle of a state would be wrong
+    if (p.kind === "region" || p.kind === "country") throw new MetaError("Meta does not offer this state or country for ads. Pick its cities instead.", 404);
+    return Response.json({ ...at, radius: p.kind === "city" ? 25 : p.district ? 40 : 5 });
   }
   if (type === "maplink") {
     return Response.json({ results: [await placeFromText((u.searchParams.get("url") || "").slice(0, 2000))] });

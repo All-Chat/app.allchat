@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Map for ad locations (Leaflet + OpenStreetMap), loaded only in the browser (next/dynamic in the page).
+ * Map for ad locations (Leaflet; Google map when Google search is on, else OpenStreetMap), loaded only in the browser (next/dynamic in the page).
  * Plain Leaflet with our own setup/cleanup, so React's double mount in development can't break it.
  * - Every chosen place with a position gets a circle: green = included, red = excluded.
  *   Cities use their radius; PIN codes show an approximate area; states / countries a marker.
  * - "Drop a pin" mode: click the map to add a custom circle; drag its centre to move it.
  */
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 
 export type MapLoc = {
@@ -56,14 +56,18 @@ export default function TargetMap({
   pinMode,
   onPin,
   onMove,
+  google,
   height = 340,
 }: {
   locations: MapLoc[];
   pinMode: boolean;
   onPin: (lat: number, lng: number) => void;
   onMove: (index: number, lat: number, lng: number) => void;
+  /** Show Google's map. undefined = not known yet */
+  google?: boolean;
   height?: number;
 }) {
+  const [credit, setCredit] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -82,7 +86,6 @@ export default function TargetMap({
     const el = boxRef.current;
     if (!el) return;
     const map = L.map(el, { center: [22.5, 79], zoom: 4, worldCopyJump: true, scrollWheelZoom: true });
-    L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 18 }).addTo(map);
     // Hide the "Leaflet" label; the map data credit stays (OpenStreetMap's licence requires it)
     map.attributionControl.setPrefix(false);
     layerRef.current = L.layerGroup().addTo(map);
@@ -99,6 +102,39 @@ export default function TargetMap({
       layerRef.current = null;
     };
   }, []);
+
+  // Map pictures, and the copyright line that belongs to them
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || google === undefined) return;
+    const tiles = google
+      ? L.tileLayer("/api/meta/ads/map?type=tile&z={z}&x={x}&y={y}", { maxZoom: 20 })
+      : L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 18 });
+    tiles.addTo(map);
+    if (!google) return () => void tiles.remove();
+    let last = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const id = ++last;
+        const b = map.getBounds();
+        const lng = (v: number) => Math.max(-180, Math.min(180, v)).toFixed(5);
+        const lat = (v: number) => Math.max(-85, Math.min(85, v)).toFixed(5);
+        const area = `zoom=${map.getZoom()}&north=${lat(b.getNorth())}&south=${lat(b.getSouth())}&east=${lng(b.getEast())}&west=${lng(b.getWest())}`;
+        const d = await fetch(`/api/meta/ads/map?type=credit&${area}`).then((r) => r.json()).catch(() => null);
+        if (id === last && d?.copyright) setCredit(d.copyright);
+      }, 400);
+    };
+    map.on("moveend", refresh);
+    refresh();
+    return () => {
+      last = -1;
+      clearTimeout(timer);
+      map.off("moveend", refresh);
+      tiles.remove();
+    };
+  }, [google]);
 
   // Crosshair cursor while dropping a pin
   useEffect(() => {
@@ -169,13 +205,19 @@ export default function TargetMap({
       style={{ height }}
     >
       <div ref={boxRef} className="h-full w-full" />
+      {google && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[450] flex items-end justify-between gap-3 px-2 pb-1 text-slate-700">
+          <span translate="no" className="text-sm font-semibold [text-shadow:0_0_3px_#fff,0_0_3px_#fff]">Google Maps</span>
+          {credit && <span className="bg-white/80 px-1 text-[10px]">{credit}</span>}
+        </div>
+      )}
       {pinMode && (
         <div className="pointer-events-none absolute left-1/2 top-3 z-[500] -translate-x-1/2 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-semibold text-white shadow">
           Click anywhere on the map to drop a pin
         </div>
       )}
       {!hasPlaces && !pinMode && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[500] mx-auto w-fit rounded-full bg-white/90 px-3 py-1.5 text-xs text-slate-600 shadow">
+        <div className="pointer-events-none absolute inset-x-0 bottom-8 z-[500] mx-auto w-fit rounded-full bg-white/90 px-3 py-1.5 text-xs text-slate-600 shadow">
           Places you add appear here. Use “Drop a pin” to target an exact area.
         </div>
       )}
