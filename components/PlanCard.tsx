@@ -93,7 +93,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
         ok = !!(await call("PUT", r)).paid;
       }
       if (!ok) throw new Error();
-      setDone(trial ? `Your free trial is on until ${day(inDays(info.trialDays))}.` : `Thank you! Your ${p?.name} plan is active until ${t ? day(t.until) : ""}. ${pass ? "You can log in now." : "Your bill is in Billing."}`);
+      setDone(trial ? `Your free trial is on until ${day(inDays(info.trialDays))}.` : `Thank you! Your ${p?.name} plan is active until ${t ? day(t.until) : ""}. ${pass ? "Your dashboard opens now." : "Your bill is in Billing."}`);
       setPick("");
     } catch {
       // The money is safe: the server asks Razorpay again by itself
@@ -102,7 +102,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
     setChecking(false);
     setBusy(false);
     await load();
-    // The signup page goes on to the account, so there it has to be sure
+    // The signup and login pages go on to the account, so there it has to be sure
     if (ok || !pass) onPaid?.();
   };
   const pay = async () => {
@@ -122,10 +122,10 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
         modal: {
           ondismiss: async () => {
             // Paid in the UPI app and closed this window: look before saying nothing happened
-            const now = trial ? await load() : null;
+            const now = trial || pass ? await load() : null;
             setBusy(false);
             if (now && !now.trialWaiting && now.current?.active) {
-              setDone(`Your free trial is on until ${now.current.expiry ? day(now.current.expiry) : ""}.`);
+              setDone(`Your ${trial ? "free trial" : "plan"} is on until ${now.current.expiry ? day(now.current.expiry) : ""}.`);
               setPick("");
               onPaid?.();
             }
