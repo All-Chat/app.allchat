@@ -31,6 +31,36 @@ const MESSAGE_CHARGE_DESCRIPTIONS = [
   "birthday wish",
 ];
 
+/** Service messages: every outgoing message without a template. Drip campaigns have their own row under usage. */
+const serviceMessageQuery = (userIds: mongoose.Types.ObjectId[]) => ({
+  userId: { $in: userIds },
+  type: { $in: ["debit", "charge", "usage"] },
+  description: { $regex: MESSAGE_CHARGE_DESCRIPTIONS.join("|"), $options: "i" },
+  "metadata.source": { $ne: "drip" },
+});
+
+/** All-time total for service messages, and the amount per day for the graph (days in the viewer's time zone). */
+async function serviceStats(userIds: mongoose.Types.ObjectId[], tz: string) {
+  let timezone = "Asia/Kolkata";
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    if (tz) timezone = tz;
+  } catch {
+    /* unknown time zone: use India's */
+  }
+  const match = { ...serviceMessageQuery(userIds), status: "success", amount: { $gt: 0 } };
+  const [[all], days] = await Promise.all([
+    Transaction.aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
+    Transaction.aggregate([
+      { $match: { ...match, createdAt: { $gte: new Date(Date.now() - 31 * 86400_000) } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone } }, amount: { $sum: "$amount" } } },
+      { $sort: { _id: 1 } },
+    ]),
+  ]);
+  const round = (n: number) => Math.round((n || 0) * 100) / 100;
+  return { total: round(all?.total), count: all?.count || 0, days: days.map((d: any) => ({ day: d._id as string, amount: round(d.amount) })) };
+}
+
 export async function GET(req: Request) {
   try {
     await connectDB();
@@ -71,6 +101,10 @@ export async function GET(req: Request) {
     const userIdsToQuery = [userObjId];
     if (parentTenantId) {
       userIdsToQuery.push(new mongoose.Types.ObjectId(parentTenantId));
+    }
+
+    if (type === "service-stats") {
+      return NextResponse.json({ success: true, service: await serviceStats(userIdsToQuery, searchParams.get("tz") || "") });
     }
 
     let transactions: any[] = [];
@@ -237,11 +271,7 @@ export async function GET(req: Request) {
     // ✅ NEW: MESSAGES TAB — Outgoing non-template message charges
     // =========================================================================
     else if (type === "messages") {
-      const query: any = {
-        userId: { $in: userIdsToQuery },
-        type: { $in: ["debit", "charge", "usage"] },
-        description: { $regex: MESSAGE_CHARGE_DESCRIPTIONS.join("|"), $options: "i" }
-      };
+      const query: any = serviceMessageQuery(userIdsToQuery);
 
       if (search) {
         const searchNum = parseFloat(search);
