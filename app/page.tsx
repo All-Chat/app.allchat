@@ -14,14 +14,15 @@ import {
   MessagesSquare,
   Workflow,
   CheckCheck,
-  Info,
 } from "lucide-react";
 import { signIn } from "next-auth/react";
 import { readDevice } from "@/lib/device-name";
+import ForgotPassword from "@/components/ForgotPassword";
+import RenewWindow from "@/components/RenewWindow";
 import { useBrand } from "@/components/BrandProvider";
 
 const SUSPENDED = "Your account has been suspended. Contact your administrator.";
-const EXPIRED = "Your subscription plan has expired. Contact your administrator to renew.";
+const EXPIRED = "Your plan has ended, or your free trial has not started yet. Choose a plan here, or ask your administrator.";
 const LOCKED = "Too many wrong tries. Please wait for the timer: even the correct username and password won't work until it ends. Each further wrong try doubles the wait.";
 const WRONG_DOMAIN = "This account can't sign in on this website. Use the website your provider gave you.";
 
@@ -129,7 +130,7 @@ export default function SignInPage() {
     }
   };
 
-  const errorTitle = error === LOCKED ? "Too many wrong attempts" : error.startsWith("Wrong username") ? "Sign-in failed" : error.startsWith("That code") ? "Wrong code" : error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "Plan expired" : error === WRONG_DOMAIN ? "Wrong website" : error.startsWith("Too many") ? "Temporarily locked" : "Sign-in failed";
+  const errorTitle = error === LOCKED ? "Too many wrong attempts" : error.startsWith("Wrong username") ? "Sign-in failed" : error.startsWith("That code") ? "Wrong code" : error === SUSPENDED ? "Account suspended" : error === EXPIRED ? "No active plan" : error === WRONG_DOMAIN ? "Wrong website" : error.startsWith("Too many") ? "Temporarily locked" : "Sign-in failed";
   const clearError = () => error && setError("");
 
   return (
@@ -247,6 +248,7 @@ export default function SignInPage() {
               <div>
                 <p className="text-sm font-semibold text-red-800">{locked ? "Too many wrong attempts" : errorTitle}</p>
                 <p className="mt-0.5 text-xs text-red-600">{error || LOCKED}</p>
+                {error === EXPIRED && !locked && <RenewWindow name={name} password={password} />}
                 {locked && <p className="mt-1.5 font-mono text-lg font-bold text-red-700">{countdown}</p>}
                 {attemptsLeft !== null && (
                   <div className="mt-2 flex items-center gap-1" aria-label={`${attemptsLeft} of ${MAX_ATTEMPTS} attempts left`}>
@@ -323,13 +325,7 @@ export default function SignInPage() {
                 </button>
               </div>
               {showForgot && (
-                <p className="mt-2 flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
-                  <Info className="mt-px h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  Passwords are managed by your administrator. Ask them to reset yours from the admin panel.
-                  {brand.isWhiteLabel && brand.supportEmail && (
-                    <> Need help? <a className="font-semibold underline" href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a></>
-                  )}
-                </p>
+                <ForgotPassword name={name} google={!brand.isWhiteLabel} onDone={(n) => { setName(n); setPassword(""); clearError(); }} />
               )}
             </div>
 
@@ -380,6 +376,12 @@ export default function SignInPage() {
               )}
             </button>
           </form>
+
+          {!brand.isWhiteLabel && (
+            <p className="mt-6 text-center text-sm text-slate-600">
+              No account yet? <a href="/signup" className="font-bold text-[var(--brand-dark,#008a4a)] underline">Sign up</a>
+            </p>
+          )}
 
           <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-slate-400">
             <ShieldCheck className="h-3.5 w-3.5" />

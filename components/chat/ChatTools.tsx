@@ -16,6 +16,10 @@ export type ChatContext = {
   hasProvider: boolean;
   aiPaused: boolean;
   pausedByName: string;
+  done?: boolean;
+  doneByName?: string;
+  blocked?: boolean;
+  blockedByName?: string;
   ad: { headline?: string; body?: string; sourceId?: string; sourceUrl?: string; sourceType?: string; clickedAt: string } | null;
   notes: ChatNote[];
   scheduled?: { _id: string; text: string; sendAt: string; status: "pending" | "sending" | "failed"; error: string; createdByName: string }[];
@@ -112,6 +116,11 @@ export function ChatBanners({ context, onTemplate }: { context: ChatContext | nu
   if (!context) return null;
   return (
     <>
+      {context.blocked && (
+        <div className="z-20 border-b border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-800">
+          You blocked this customer{context.blockedByName ? ` (${context.blockedByName})` : ""}. They can&apos;t write to this number. Unblock them in the menu at the top to write again.
+        </div>
+      )}
       {context.ad && (
         <div className="z-20 flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-800">
           <Megaphone size={14} className="shrink-0" />
@@ -126,7 +135,7 @@ export function ChatBanners({ context, onTemplate }: { context: ChatContext | nu
           <Bot size={14} className="shrink-0" /> AI is paused in this chat{context.pausedByName ? ` by ${context.pausedByName}` : ""}.
         </div>
       )}
-      {!context.windowEndsAt && (
+      {!context.windowEndsAt && !context.blocked && (
         <div className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
           <span>
             {context.hasReplied ? "This person last messaged more than 24 hours ago." : "This person has not messaged you yet."} WhatsApp only allows an approved template until they reply.

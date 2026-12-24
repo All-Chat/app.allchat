@@ -11,7 +11,7 @@ import { useSession, signOut } from "next-auth/react";
 import { FileText, Loader2, ShieldCheck } from "lucide-react";
 
 // Pages that never show the gate (public pages, legal pages, login)
-const OPEN = ["/", "/terms", "/privacy", "/acceptable-use", "/reseller-agreement", "/meta-data-deletion"];
+const OPEN = ["/", "/signup", "/terms", "/privacy", "/acceptable-use", "/reseller-agreement", "/meta-data-deletion"];
 const OPEN_PREFIX = ["/f/", "/s/"];
 
 export default function TermsGate() {

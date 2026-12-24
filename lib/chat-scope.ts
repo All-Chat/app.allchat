@@ -21,6 +21,8 @@ export interface ScopeNumber {
 export interface ChatScope {
   userId: string;
   userName: string;
+  /** The person at the keyboard: someone above who opened this dashboard, else the same as userId */
+  personId: string;
   /** Shared by the owner and all sub-users. */
   tenantId: string;
   userIds: mongoose.Types.ObjectId[];
@@ -74,6 +76,7 @@ export async function getChatScope(): Promise<ChatScope | null> {
 
   return {
     userId: String(userId),
+    personId: String((session?.user as any)?.originalId || userId),
     userName: me.name || me.email || "Team member",
     tenantId: tenant || String(me._id),
     userIds: team.map((u) => u._id),

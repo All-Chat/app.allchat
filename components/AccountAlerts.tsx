@@ -9,7 +9,7 @@ import { AlertTriangle, Bell, X } from "lucide-react";
 type Alert = { _id: string; title: string; text: string; link: string; level: "warning" | "danger" | "good" };
 
 /** Pages without the side menu */
-const PLAIN = ["/f/", "/privacy", "/terms", "/acceptable-use", "/reseller-agreement", "/meta-data-deletion"];
+const PLAIN = ["/signup", "/f/", "/privacy", "/terms", "/acceptable-use", "/reseller-agreement", "/meta-data-deletion"];
 
 export default function AccountAlerts() {
   const { data: session, status } = useSession();

@@ -133,6 +133,7 @@ export async function POST(request: NextRequest) {
       whatsappMessageId: wamid,
       status: "sent",
       whatsappPhoneNumberId: phoneNumberId,
+      sentBy: String((session?.user as any)?.originalId || userId),
     }).catch((e: any) => console.warn("Message save failed:", e?.message));
 
     return NextResponse.json({ success: true, wamid, message: "Sent." });

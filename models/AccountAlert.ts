@@ -7,7 +7,7 @@ const AccountAlertSchema = new mongoose.Schema(
     userId: { type: String, required: true, index: true },
     /** The same event is never saved twice for one user */
     key: { type: String, required: true },
-    kind: { type: String, enum: ["balance", "number", "template", "message", "lead"], required: true },
+    kind: { type: String, enum: ["balance", "number", "template", "message", "lead", "plan"], required: true },
     level: { type: String, enum: ["warning", "danger", "good"], default: "warning" },
     title: { type: String, required: true },
     text: { type: String, default: "" },

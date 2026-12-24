@@ -30,7 +30,7 @@ export async function GET(req: Request) {
   const query = billQuery(params.get("month") || "", search, found.map((u) => String(u._id)));
   const [p, rows, total, sum] = await Promise.all([
     billingProfile(),
-    RechargeOrder.find(query).sort({ paidAt: -1 }).skip((page - 1) * PER_PAGE).limit(PER_PAGE).select("orderId userId billNo amount gst total paidAt buyer.name").lean<any[]>(),
+    RechargeOrder.find(query).sort({ paidAt: -1 }).skip((page - 1) * PER_PAGE).limit(PER_PAGE).select("orderId userId billNo amount gst total paidAt buyer.name kind plan.name").lean<any[]>(),
     RechargeOrder.countDocuments(query),
     RechargeOrder.aggregate([{ $match: query }, { $group: { _id: null, amount: { $sum: "$amount" }, gst: { $sum: "$gst" } } }]),
   ]);

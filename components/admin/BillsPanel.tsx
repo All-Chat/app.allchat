@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Building2, CheckCircle2, Download, FileSpreadsheet, FileText, FolderDown, Loader2, Search } from "lucide-react";
 import { toast } from "react-toastify";
 
-type Row = { orderId: string; user: string; billNo: string; amount: number; gst: number; total: number; paidAt: string; buyer?: { name: string } };
+type Row = { orderId: string; user: string; billNo: string; amount: number; gst: number; total: number; paidAt: string; buyer?: { name: string }; kind?: string; plan?: { name?: string } };
 type Data = {
   seller: Record<string, string>; gstPercent: number; prefix: string;
   ready: { razorpay: boolean; seller: boolean }; bills: Row[]; total: number; page: number; pages: number; sum: { amount: number; gst: number };
@@ -140,8 +140,8 @@ export default function BillsPanel() {
       {!done && form}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-5">
-          <h2 className="font-bold text-slate-900">All online recharges <span className="font-normal text-slate-400">{d.total}</span></h2>
-          <p className="text-sm text-slate-500">Balance <b className="text-slate-900">{inr(d.sum.amount)}</b> · GST collected <b className="text-slate-900">{inr(d.sum.gst)}</b></p>
+          <h2 className="font-bold text-slate-900">All online payments <span className="font-normal text-slate-400">{d.total}</span></h2>
+          <p className="text-sm text-slate-500">Before GST <b className="text-slate-900">{inr(d.sum.amount)}</b> · GST collected <b className="text-slate-900">{inr(d.sum.gst)}</b></p>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50/60 p-4">
           <div className="relative min-w-0 flex-1 basis-56">
@@ -163,7 +163,7 @@ export default function BillsPanel() {
           <ul className="divide-y divide-slate-100">
             {d.bills.map((r) => (
               <li key={r.orderId} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
-                <div className="min-w-0 flex-1 basis-52"><p className="text-sm font-semibold text-slate-900">{r.user}</p><p className="truncate text-xs text-slate-500">{r.billNo || "No bill"} · {new Date(r.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}{r.buyer?.name && r.buyer.name !== r.user ? ` · ${r.buyer.name}` : ""}</p></div>
+                <div className="min-w-0 flex-1 basis-52"><p className="text-sm font-semibold text-slate-900">{r.user}</p><p className="truncate text-xs text-slate-500">{r.kind === "plan" ? `${r.plan?.name || ""} plan` : "Balance"} · {r.billNo || "No bill"} · {new Date(r.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}{r.buyer?.name && r.buyer.name !== r.user ? ` · ${r.buyer.name}` : ""}</p></div>
                 <p className="text-right text-sm"><b className="tabular-nums text-slate-900">{inr(r.total)}</b><span className="block text-xs text-slate-500">{inr(r.amount)} + {inr(r.gst)} GST</span></p>
                 {r.billNo && (
                   <div className="flex gap-2">

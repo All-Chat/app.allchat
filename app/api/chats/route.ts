@@ -8,6 +8,8 @@
 
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { digits } from "@/lib/chat-scope";
+import { chatStates, cleanFilter, fits } from "@/lib/chat-state";
 import { chatMatch } from "@/lib/number-owners";
 import Message from "@/models/Message";
 import User from "@/models/User";
@@ -150,6 +152,11 @@ export async function GET(req: Request) {
       allPhones = [...new Set([...matchingPhones, ...outPhones])];
     }
 
+    // Open, Done or Blocked (only for one number)
+    const filter = cleanFilter(searchParams.get("state"));
+    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId) : { done: new Set<string>(), blocked: new Set<string>() };
+    if (filter !== "all") allPhones = allPhones.filter((p) => fits(filter, p, states));
+
     if (allPhones.length === 0)
       return NextResponse.json({ success: true, chats: [], hasMore: false });
 
@@ -203,7 +210,7 @@ export async function GET(req: Request) {
     const totalChats = allPhones.length;
     const hasMore = skip + chats.length < totalChats && chats.length === limit;
 
-    return NextResponse.json({ success: true, chats, hasMore });
+    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)) })), hasMore });
   } catch (error) {
     console.error("Error in /api/chats:", error);
     return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 500 });

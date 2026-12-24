@@ -151,6 +151,7 @@ async function processSheetCampaign(campaign: any) {
       if (!processedPhones.has(log.phone)) processedPhones.set(log.phone, log.status);
     });
 
+    await (await import("@/lib/price-list")).priceListReady();
     // Price is worked out per recipient below (their country's price)
     let totalDeducted = 0;
     let newSentCount = 0;

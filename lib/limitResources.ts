@@ -14,12 +14,14 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "voiceNotes", label: "Voice Notes", group: "Live Chat", description: "Voice notes recorded and sent from Live Chat" },
   { key: "scheduledMessages", label: "Send Later Messages", group: "Live Chat", description: "Live Chat messages planned for a later time" },
   { key: "paymentLinks", label: "Payment Links", group: "Live Chat", description: "Razorpay payment links sent from Live Chat" },
+  { key: "chatDownloads", label: "Chat Downloads", group: "Live Chat", description: "Chats downloaded as a text or Excel file" },
   { key: "whatsappAlerts", label: "WhatsApp Alerts", group: "Live Chat", description: "Low balance, number and template alerts sent to this account on WhatsApp" },
   // Telegram
   { key: "telegramBroadcasts", label: "Telegram Broadcasts", group: "Telegram", description: "Broadcasts sent to everyone who started the Telegram bot (drafts are free)" },
   { key: "telegramReplies", label: "Telegram Inbox Replies", group: "Telegram", description: "Replies sent from the Telegram Inbox to people who messaged the bot" },
   // Campaigns
   { key: "campaigns", label: "Campaigns", group: "Campaigns", description: "Campaign creation & launch" },
+  { key: "scheduledCampaigns", label: "Planned Campaigns", group: "Campaigns", description: "Campaigns set to start by themselves at a later time" },
   { key: "dripCampaigns", label: "Drip Campaigns", group: "Campaigns", description: "Drip campaign creation" },
   // E-commerce
   { key: "products", label: "Products", group: "E-commerce", description: "Product creation" },

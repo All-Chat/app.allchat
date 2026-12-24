@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BellRing, Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
 
-type Settings = { low: boolean; lowAmount: number | string; health: boolean; phone: string; from: string };
+type Settings = { low: boolean; lowAmount: number | string; health: boolean; plan: boolean; phone: string; from: string };
 
 const APPROVAL: Record<string, [string, string]> = {
   APPROVED: ["Approved. Alerts can be sent on WhatsApp.", "text-emerald-700"],
@@ -134,6 +134,15 @@ export default function AlertSettingsCard() {
               <span className="mt-0.5 block text-slate-600">For example, WhatsApp lowers the quality of your number or rejects a template.</span>
             </span>
           </label>
+          {ownWallet && (
+            <label className="flex items-start gap-3">
+              <input type="checkbox" checked={s.plan} onChange={(e) => setS({ ...s, plan: e.target.checked })} className={tick} />
+              <span className="text-sm">
+                <b className="text-slate-900">My plan ends soon</b>
+                <span className="mt-0.5 block text-slate-600">We tell you 15, 7, 3 and 1 days before, and when it has ended.</span>
+              </span>
+            </label>
+          )}
           <label className="block">
             <span className="text-xs font-semibold text-slate-600">Send alerts to this WhatsApp number (optional)</span>
             <input inputMode="tel" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} placeholder="91 98765 43210" className={`${box} mt-1.5 w-full sm:max-w-xs`} />

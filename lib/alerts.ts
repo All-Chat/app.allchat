@@ -19,9 +19,9 @@ export const ALERT_TEMPLATE = "account_update_alert";
 export const ALERT_LANGUAGE = "en";
 export const ALERT_BODY = "Hello {{1}}, this is an update about your account.\n\n{{2}}\n\nPlease open your dashboard to check it.";
 
-export const USER_FIELDS = "name balance parentTenantId whatsappPhoneNumberId whatsappAccessToken wabaId whatsappNumbers alerts priceMarketing priceUtility priceAuthentication";
+export const USER_FIELDS = "name balance parentTenantId whatsappPhoneNumberId whatsappAccessToken wabaId whatsappNumbers alerts priceMarketing priceUtility priceAuthentication usesPriceList enabledCountries";
 
-export type NewAlert = { key: string; kind: "balance" | "number" | "template" | "message" | "lead"; level?: "warning" | "danger" | "good"; title: string; text: string; link?: string };
+export type NewAlert = { key: string; kind: "balance" | "number" | "template" | "message" | "lead" | "plan"; level?: "warning" | "danger" | "good"; title: string; text: string; link?: string };
 
 export type AlertSender = { userId: string; phoneNumberId: string; token: string; wabaId: string; name: string; display: string };
 

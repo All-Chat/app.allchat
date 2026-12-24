@@ -30,7 +30,7 @@ async function razorpay(keys: { keyId: string; secret: string }, path: string, m
 }
 
 export async function sendPaymentLink(o: {
-  ownerId: string; teamOwnerId: string; phoneNumberId: string; phone: string; amount: number; note: string; name: string; by: { id: string; name: string };
+  ownerId: string; teamOwnerId: string; phoneNumberId: string; phone: string; amount: number; note: string; name: string; by: { id: string; name: string; personId?: string };
 }) {
   const keys = await razorpayFor([o.ownerId, o.teamOwnerId]);
   if (!keys) throw new Error("Razorpay is not connected. Add your keys in E-commerce → Order settings.");
@@ -56,7 +56,7 @@ export async function sendPaymentLink(o: {
     // Saved before the message goes out, so a quick payment is never missed
     await ChatPayment.updateOne({ _id: doc._id }, { $set: { linkId, url: link.short_url } });
     await sendTextForUser({
-      userId: o.ownerId, to: o.phone, phoneNumberId: o.phoneNumberId, source: "chat-payment",
+      userId: o.ownerId, to: o.phone, phoneNumberId: o.phoneNumberId, source: "chat-payment", sentBy: o.by.personId || o.by.id,
       text: `${o.note ? `*${o.note}*\n` : ""}Amount: *${formatMoney(o.amount)}*\n\nPay safely here:\n${link.short_url}`,
     });
   } catch (e) {

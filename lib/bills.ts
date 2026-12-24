@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * GST bills for "Add balance": numbered when the payment is confirmed and made as a PDF, to open or download.
+ * GST bills for "Add balance" and plans: numbered when the payment is confirmed and made as a PDF, to open or download.
  * AllChat's company details are filled in by the admin (Admin Panel → Bills).
  */
 import fs from "fs";
@@ -8,6 +8,7 @@ import path from "path";
 import PDFDocument from "pdfkit";
 import BillingProfile from "@/models/BillingProfile";
 import RechargeOrder from "@/models/RechargeOrder";
+import { TERM_NAME } from "@/lib/plan-features";
 import { amountInWords, financialYear, stateName, taxSplit } from "@/lib/gst";
 
 const ID = "allchat";
@@ -67,6 +68,7 @@ export function billPdf(o: any): Promise<Buffer> {
     const normal = (size: number, color = text) => doc.font("Helvetica").fontSize(size).fillColor(color);
     const sellerState = o.seller.gstin.slice(0, 2);
     const tax = taxSplit(o.gst, sellerState, o.buyer.state);
+    const isPlan = o.kind === "plan" && !!o.plan;
 
     // ---------- top: soft green head with the logo's dots
     doc.rect(0, 0, PAGE_W, 128).fill(mint);
@@ -117,8 +119,9 @@ export function billPdf(o: any): Promise<Buffer> {
     doc.roundedRect(L, y, W, 30, 8).fill(dark);
     bold(9.5, "#ffffff").text("Description", L + 16, y + 10.5).text("SAC", 340, y + 10.5, { width: 70 }).text("Amount", 430, y + 10.5, { width: R - 446, align: "right" });
     y += 44;
-    bold(11).text("AllChat balance recharge", L + 16, y, { width: 270 });
-    normal(9, grey).text("Added to the account balance for messages", L + 16, y + 16, { width: 270 });
+    bold(11).text(isPlan ? `AllChat ${o.plan.name} plan, ${TERM_NAME[o.plan.months || 12]}` : "AllChat balance recharge", L + 16, y, { width: 270 });
+    normal(9, grey).text(isPlan ? `${day(o.plan.from)} to ${day(o.plan.to)}${o.plan.credit ? `. Price ${rs(o.plan.price)} less ${rs(o.plan.credit)} for unused days` : ""}` : "Added to the account balance for messages", L + 16, y + 16, { width: 270 });
+    if (isPlan && o.plan.credit) y += 10;
     normal(10.5).text(o.seller.sac || "-", 340, y + 1, { width: 70 });
     bold(11).text(rs(o.amount), 430, y + 1, { width: R - 446, align: "right" });
     y += 42;
@@ -146,7 +149,7 @@ export function billPdf(o: any): Promise<Buffer> {
     if (y + 50 < PAGE_H - 84) {
       doc.roundedRect(L, y, W, 50, 10).fill(mint);
       bold(11, green).text("Thank you for your payment!", L + 16, y + 11, { width: W - 32 });
-      normal(9.5).text(`${rs(o.amount)} was added to your AllChat balance.${o.seller.email ? ` Questions? Write to ${o.seller.email}` : ""}`, L + 16, y + 28, { width: W - 32, height: 12, ellipsis: true });
+      normal(9.5).text(`${isPlan ? `Your ${o.plan.name} plan is active until ${day(o.plan.to)}.` : `${rs(o.amount)} was added to your AllChat balance.`}${o.seller.email ? ` Questions? Write to ${o.seller.email}` : ""}`, L + 16, y + 28, { width: W - 32, height: 12, ellipsis: true });
     }
 
     // ---------- foot

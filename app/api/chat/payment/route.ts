@@ -26,7 +26,7 @@ export async function POST(req: Request) {
       amount,
       note: String(body.note || "").replace(/\s+/g, " ").trim().slice(0, 200),
       name: String(body.name || "").trim().slice(0, 100),
-      by: { id: scope.userId, name: scope.userName },
+      by: { id: scope.userId, name: scope.userName, personId: scope.personId },
     });
     await incrementUsage(scope.userId, "paymentLinks");
     return Response.json({ success: true });

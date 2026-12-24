@@ -10,7 +10,8 @@ import Message from "@/models/Message";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForCategory, matchCountry, takeBalance } from "@/lib/billing";
+import { getPriceForRecipient, mayMessage, takeBalance } from "@/lib/billing";
+import { priceListReady } from "@/lib/price-list";
 import { checkLimit, incrementUsage } from "@/lib/limits";
 import {
   buildCarouselComponentsFromMeta,
@@ -474,18 +475,9 @@ export async function POST(req: Request) {
     const limitBlocked = limitNumber ? await singleSendBlocked(limitNumber, String(phone)) : null;
     if (limitBlocked) return NextResponse.json({ success: false, message: limitBlocked }, { status: 409 });
 
-    let messagePrice = 0;
-    if (payer.enabledCountries && payer.enabledCountries.length > 0) {
-      const matchedCountry = matchCountry(payer, phone);
-      if (!matchedCountry) {
-        return NextResponse.json({ success: false, message: "Messaging to this country is not enabled." }, { status: 403 });
-      }
-      if (cat === "MARKETING") messagePrice = matchedCountry.priceMarketing || 0;
-      else if (cat === "UTILITY") messagePrice = matchedCountry.priceUtility || 0;
-      else if (cat === "AUTHENTICATION") messagePrice = matchedCountry.priceAuthentication || 0;
-    } else {
-      messagePrice = getPriceForCategory(payer, cat);
-    }
+    if (!mayMessage(payer, phone)) return NextResponse.json({ success: false, message: "Messaging to this country is not enabled." }, { status: 403 });
+    await priceListReady();
+    const messagePrice = getPriceForRecipient(payer, cat, phone);
 
     const currentBalance = payer.balance || 0;
     if (messagePrice > 0 && currentBalance < messagePrice) {

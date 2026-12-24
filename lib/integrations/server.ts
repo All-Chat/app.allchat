@@ -307,6 +307,7 @@ export async function sendTemplateForUser(opts: {
   variables?: string[];
   contactName?: string;
   phoneNumberId?: string;
+  sentBy?: string;
   source: string;
   /** Optional button parameters: quick-reply payloads, or a URL button's {{1}} suffix. */
   buttons?: ({ index: number; type: "quick_reply"; payload: string } | { index: number; type: "url"; text: string })[];
@@ -367,13 +368,14 @@ export async function sendTemplateForUser(opts: {
     status: "sent",
     whatsappPhoneNumberId: phoneNumberId,
     source: opts.source,
+    ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
   }).catch((e: any) => console.warn("[integrations] message log failed:", e?.message));
 
   return { wamid, price: balance.price, template: template.name };
 }
 
 /** Free-form text; WhatsApp only delivers it within 24 hours of the customer's last message. */
-export async function sendTextForUser(opts: { userId: string; to: string; text: string; phoneNumberId?: string; source: string }) {
+export async function sendTextForUser(opts: { userId: string; to: string; text: string; phoneNumberId?: string; source: string; sentBy?: string }) {
   await connectDB();
   const { phoneNumberId, token } = await credentialsFor(opts.userId, opts.phoneNumberId);
   const text = opts.text.slice(0, 4096);
@@ -388,6 +390,7 @@ export async function sendTextForUser(opts: { userId: string; to: string; text: 
     status: "sent",
     whatsappPhoneNumberId: phoneNumberId,
     source: opts.source,
+    ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
   }).catch((e: any) => console.warn("[integrations] message log failed:", e?.message));
   return { wamid };
 }

@@ -11,6 +11,9 @@ import RechargeOrder from "@/models/RechargeOrder";
 import Transaction from "@/models/Transaction";
 import User from "@/models/User";
 import { logActivity } from "@/lib/activity";
+import { givePlan, type PlanChoice } from "@/lib/plans";
+import { TERM_NAME } from "@/lib/plan-features";
+import { englishOnly, gstinOk, stateName } from "@/lib/gst";
 import { billingProfile, makeBill, makeMissingBills } from "@/lib/bills";
 
 /** When the admin set nothing for the account */
@@ -21,7 +24,7 @@ const GIVE_UP_MS = 3 * 24 * 3600_000;
 export type RechargeAccess = "show" | "disable" | "hide";
 export const RECHARGE_ACCESS: RechargeAccess[] = ["show", "disable", "hide"];
 
-const keys = () => ({ id: process.env.RAZORPAY_KEY_ID || "", secret: process.env.RAZORPAY_KEY_SECRET || "" });
+export const keys = () => ({ id: process.env.RAZORPAY_KEY_ID || "", secret: process.env.RAZORPAY_KEY_SECRET || "" });
 export const rechargeReady = () => !!(keys().id && keys().secret);
 export type Buyer = { name: string; gstin: string; state: string; address: string };
 
@@ -45,7 +48,7 @@ export function priceOf(amount: number, percent: number) {
   return { amount, gst, gstPercent: percent, total: round2(amount + gst) };
 }
 
-async function razorpay(path: string, body?: unknown): Promise<any> {
+export async function razorpay(path: string, body?: unknown): Promise<any> {
   const { id, secret } = keys();
   const res = await fetch(`https://api.razorpay.com/v1${path}`, {
     method: body ? "POST" : "GET",
@@ -59,16 +62,39 @@ async function razorpay(path: string, body?: unknown): Promise<any> {
   return d;
 }
 
-export async function startRecharge(user: any, amount: number, buyer: Buyer) {
+/** Checks who the bill is for. Returns the details, or what is wrong. */
+export function readBuyer(raw: any): Buyer | string {
+  const t = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const b = { name: t(raw?.name, 150), gstin: t(raw?.gstin, 15).toUpperCase(), state: t(raw?.state, 2), address: t(raw?.address, 300) };
+  if (!b.name) return "Enter the name for the bill";
+  if (!englishOnly(b.name) || !englishOnly(b.address)) return "Please write the name and address for the bill in English letters";
+  if (b.gstin) {
+    if (!gstinOk(b.gstin)) return "This GST number is not correct. Check it, or leave it empty.";
+    b.state = b.gstin.slice(0, 2);
+  }
+  if (!stateName(b.state)) return "Choose your state";
+  return b;
+}
+/** Who the bill was for last time, else from the business details of the account. */
+export function lastBuyer(user: any): Buyer {
+  if (user.billTo?.state) return user.billTo;
+  const gstin = String(user.kyc?.gstin || "").toUpperCase();
+  return { name: user.kyc?.businessName || user.name, gstin: gstinOk(gstin) ? gstin : "", state: gstinOk(gstin) ? gstin.slice(0, 2) : "", address: user.kyc?.address || "" };
+}
+export const tooManyTries = async (userId: string) => (await RechargeOrder.countDocuments({ userId, createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 20;
+
+/** `choice` = a plan is bought; without it the amount is added to the balance. */
+export async function startRecharge(user: any, amount: number, buyer: Buyer, choice?: PlanChoice) {
   const price = priceOf(amount, (await billingProfile()).gstPercent);
   const order = await razorpay("/orders", {
     amount: Math.round(price.total * 100),
     currency: "INR",
-    receipt: `bal_${Date.now()}`,
+    receipt: `${choice ? "plan" : "bal"}_${Date.now()}`,
     payment_capture: 1,
-    notes: { purpose: "allchat_balance", userId: String(user._id), balance: String(price.amount), gst: String(price.gst) },
+    notes: { purpose: choice ? `allchat_plan_${choice.plan.id}_${choice.months}m` : "allchat_balance", userId: String(user._id), [choice ? "price" : "balance"]: String(price.amount), gst: String(price.gst) },
   });
-  await RechargeOrder.create({ userId: String(user._id), orderId: order.id, ...price, buyer, nextCheckAt: new Date(Date.now() + 2 * 60_000) });
+  const plan = choice && { id: choice.plan.id, name: choice.plan.name, def: choice.plan, months: choice.months, price: choice.price, value: choice.price + Math.round((choice.price * choice.extraDays) / (choice.months * 30.4)), credit: choice.credit, extraDays: choice.extraDays, creditFrom: choice.creditFrom, endedAt: null };
+  await RechargeOrder.create({ userId: String(user._id), orderId: order.id, ...price, ...(plan ? { kind: "plan", plan } : {}), buyer, nextCheckAt: new Date(Date.now() + 2 * 60_000) });
   return { orderId: String(order.id), keyId: keys().id, paise: Number(order.amount), ...price };
 }
 
@@ -98,32 +124,42 @@ export async function settleRecharge(orderId: string): Promise<"paid" | "waiting
   }
   if (!payment) return "waiting";
 
-  // The order id is remembered on the account in the same step, so it can never be added twice
-  const added = await User.findOneAndUpdate(
-    { _id: doc.userId, rechargeOrders: { $ne: orderId } },
-    { $inc: { balance: doc.amount, totalRecharged: doc.amount }, $push: { rechargeOrders: { $each: [orderId], $slice: -200 } } },
-    { returnDocument: "after" },
-  )
-    .select("balance name")
-    .lean<any>();
-  if (!added && !(await User.exists({ _id: doc.userId }))) {
+  const closed = async () => {
     console.error(`[recharge] ${orderId} is paid but its account no longer exists`);
     await RechargeOrder.updateOne({ orderId }, { $set: { status: "closed", paymentId: payment.id } });
-    return "waiting";
-  }
-  await Transaction.updateOne(
-    { "metadata.orderId": orderId, type: "recharge" },
-    {
-      $setOnInsert: {
-        userId: doc.userId, type: "recharge", amount: doc.amount, status: "success", createdAt: new Date(),
-        description: "Balance added online",
-        metadata: { method: "razorpay", orderId, paymentId: payment.id, gst: doc.gst, paid: doc.total, ...(added ? { newBalance: added.balance } : {}) },
+    return "waiting" as const;
+  };
+  if (doc.kind === "plan") {
+    const name = await givePlan(doc);
+    if (name === null) return closed();
+    const paid = await RechargeOrder.updateOne({ orderId, status: { $ne: "paid" } }, { $set: { status: "paid", paymentId: payment.id, paidAt: new Date() } });
+    if (paid.modifiedCount) logActivity({ userId: doc.userId, type: "plan", status: "success", actorName: name, message: `Paid ₹${doc.total} online for the ${doc.plan.name} plan, ${TERM_NAME[doc.plan.months || 12]}` });
+  } else {
+    // The order id is remembered on the account in the same step, so it can never be added twice
+    const added = await User.findOneAndUpdate(
+      { _id: doc.userId, rechargeOrders: { $ne: orderId } },
+      { $inc: { balance: doc.amount, totalRecharged: doc.amount }, $push: { rechargeOrders: { $each: [orderId], $slice: -200 } } },
+      { returnDocument: "after" },
+    )
+      .select("balance name")
+      .lean<any>();
+    if (!added && !(await User.exists({ _id: doc.userId }))) {
+      return closed();
+    }
+    await Transaction.updateOne(
+      { "metadata.orderId": orderId, type: "recharge" },
+      {
+        $setOnInsert: {
+          userId: doc.userId, type: "recharge", amount: doc.amount, status: "success", createdAt: new Date(),
+          description: "Balance added online",
+          metadata: { method: "razorpay", orderId, paymentId: payment.id, gst: doc.gst, paid: doc.total, ...(added ? { newBalance: added.balance } : {}) },
+        },
       },
-    },
-    { upsert: true },
-  );
-  await RechargeOrder.updateOne({ orderId }, { $set: { status: "paid", paymentId: payment.id, paidAt: new Date() } });
-  if (added) logActivity({ userId: doc.userId, type: "recharge", status: "success", actorName: added.name, message: `Added ₹${doc.amount} online with Razorpay` });
+      { upsert: true },
+    );
+    await RechargeOrder.updateOne({ orderId }, { $set: { status: "paid", paymentId: payment.id, paidAt: new Date() } });
+    if (added) logActivity({ userId: doc.userId, type: "recharge", status: "success", actorName: added.name, message: `Added ₹${doc.amount} online with Razorpay` });
+  }
   // The bill. A problem here never touches the payment: a worker tries again.
   await makeBill(orderId).catch((e) => console.error("[recharge] bill:", e?.message));
   return "paid";

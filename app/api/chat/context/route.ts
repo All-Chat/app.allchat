@@ -44,6 +44,11 @@ export async function GET(req: Request) {
       hasProvider: !!provider,
       aiPaused: !!setting?.aiPaused,
       pausedByName: setting?.pausedByName || "",
+      // The customer wrote after it was marked as done: open again
+      done: !!setting?.doneAt && !(last && new Date(last.createdAt) > new Date(setting.doneAt)),
+      doneByName: setting?.doneByName || "",
+      blocked: !!setting?.blockedAt,
+      blockedByName: setting?.blockedByName || "",
       ad: ad || null,
       scheduled,
       payments,

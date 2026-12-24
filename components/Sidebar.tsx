@@ -37,7 +37,7 @@ export default function Sidebar() {
   const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending, canAddUsers } = useHiddenLinks(pathname);
+  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending, canAddUsers, canChangePlan } = useHiddenLinks(pathname);
   // Until the Terms are accepted, every page except Settings is locked
   const termsLocked = termsPending ? allNavLinks.map((l) => l.href).filter((h) => h !== "/settings") : [];
   const hiddenLinks = termsLocked.length ? [...adminHidden, ...termsLocked] : adminHidden;
@@ -211,17 +211,17 @@ export default function Sidebar() {
             <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
               <Lock className="h-5 w-5" />
             </span>
-            <p className="text-base font-bold text-slate-900">{termsPending ? "Accept the Terms to continue" : "This page is disabled"}</p>
+            <p className="text-base font-bold text-slate-900">{termsPending ? "Accept the Terms to continue" : canChangePlan ? "Not in your plan" : "This page is disabled"}</p>
             <p className="mt-1 text-sm text-slate-500">
               {termsPending
                 ? "Please read and accept the Terms of Service in Settings → Legal. Everything unlocks right after."
-                : "Your admin has turned off access to this page for your account. Contact them if you need it."}
+                : canChangePlan ? "Your plan does not include this page. You can move to a bigger plan in Settings → Plan." : "Your admin has turned off access to this page for your account. Contact them if you need it."}
             </p>
             <Link
-              href={termsPending ? "/settings#legal" : homeHref}
+              href={termsPending ? "/settings#legal" : canChangePlan ? "/settings#plan" : homeHref}
               className="mt-4 inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
             >
-              {termsPending ? "Go to Settings → Legal" : "Go back"}
+              {termsPending ? "Go to Settings → Legal" : canChangePlan ? "See the plans" : "Go back"}
             </Link>
           </div>
         </div>

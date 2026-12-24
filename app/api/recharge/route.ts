@@ -3,8 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { billingProfile, sellerReady } from "@/lib/bills";
-import { englishOnly, gstinOk, stateName } from "@/lib/gst";
-import { accessOf, type Buyer, MAX_RECHARGE, minOf, settleRecharge, signatureOk, startRecharge } from "@/lib/recharge";
+import { accessOf, lastBuyer, MAX_RECHARGE, minOf, readBuyer, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
 import RechargeOrder from "@/models/RechargeOrder";
 import User from "@/models/User";
 
@@ -20,7 +19,7 @@ async function me(): Promise<any | null> {
 const BILLS = 10;
 /** The account's own bills, newest first, and if there are older ones. */
 async function billsOf(userId: string, skip: number) {
-  const rows = await RechargeOrder.find({ userId, status: "paid", billNo: { $gt: "" } }).sort({ paidAt: -1 }).skip(skip).limit(BILLS + 1).select("orderId billNo amount total paidAt").lean();
+  const rows = await RechargeOrder.find({ userId, status: "paid", billNo: { $gt: "" } }).sort({ paidAt: -1 }).skip(skip).limit(BILLS + 1).select("orderId billNo amount total paidAt kind plan.name").lean();
   return { bills: rows.slice(0, BILLS), more: rows.length > BILLS };
 }
 
@@ -33,25 +32,7 @@ export async function GET(req: Request) {
   const profile = await billingProfile();
   // Without AllChat's company details there can be no bill, so nobody can pay yet
   const access = sellerReady(profile) ? accessOf(user) : "hide";
-  const gstin = String(user.kyc?.gstin || "").toUpperCase();
-  const buyer = user.billTo?.state
-    ? user.billTo
-    : { name: user.kyc?.businessName || user.name, gstin: gstinOk(gstin) ? gstin : "", state: gstinOk(gstin) ? gstin.slice(0, 2) : "", address: user.kyc?.address || "" };
-  return Response.json({ success: true, access, min: minOf(user), max: MAX_RECHARGE, gstPercent: profile?.gstPercent ?? 18, buyer, ...(await billsOf(String(user._id), 0)) });
-}
-
-/** Checks who the bill is for. Returns the details, or what is wrong. */
-function readBuyer(raw: any): Buyer | string {
-  const t = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-  const b = { name: t(raw?.name, 150), gstin: t(raw?.gstin, 15).toUpperCase(), state: t(raw?.state, 2), address: t(raw?.address, 300) };
-  if (!b.name) return "Enter the name for the bill";
-  if (!englishOnly(b.name) || !englishOnly(b.address)) return "Please write the name and address for the bill in English letters";
-  if (b.gstin) {
-    if (!gstinOk(b.gstin)) return "This GST number is not correct. Check it, or leave it empty.";
-    b.state = b.gstin.slice(0, 2);
-  }
-  if (!stateName(b.state)) return "Choose your state";
-  return b;
+  return Response.json({ success: true, access, min: minOf(user), max: MAX_RECHARGE, gstPercent: profile?.gstPercent ?? 18, buyer: lastBuyer(user), ...(await billsOf(String(user._id), 0)) });
 }
 
 /** Start a payment: { amount, buyer } */
@@ -64,8 +45,7 @@ export async function POST(req: Request) {
   const amount = Number(raw);
   if (!Number.isInteger(amount) || amount < minOf(user) || amount > MAX_RECHARGE)
     return fail(`Enter a full amount from ₹${minOf(user).toLocaleString("en-IN")} to ₹${MAX_RECHARGE.toLocaleString("en-IN")}`);
-  if ((await RechargeOrder.countDocuments({ userId: String(user._id), createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 20)
-    return fail("Too many tries. Please wait an hour.", 429);
+  if (await tooManyTries(String(user._id))) return fail("Too many tries. Please wait an hour.", 429);
   const buyer = readBuyer(rawBuyer);
   if (typeof buyer === "string") return fail(buyer);
   await User.updateOne({ _id: user._id }, { $set: { billTo: buyer } });

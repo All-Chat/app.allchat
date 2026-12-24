@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
+import { COUNTRIES, type Country, countryOf, type Price } from "@/lib/meta-rates";
+import { listPrice, priceListReady } from "@/lib/price-list";
 
 /**
  * Valid WhatsApp template categories
@@ -32,6 +34,7 @@ async function getPayer(userId: string) {
  */
 export function getPriceForCategory(user: any, category: string): number {
   const cat = (category || "MARKETING").toUpperCase().trim();
+  if (user.usesPriceList) return getPriceForRecipient(user, category, "919999999999");
 
   switch (cat) {
     case "MARKETING":
@@ -60,9 +63,32 @@ export function matchCountry(user: any, phone: unknown): any | null {
 }
 
 /**
- * Price of one template message to this recipient: the price of the recipient's country
- * (from the payer's country list), or the category price when no country matches.
+ * Price of one template message to this recipient: first the special price of this account for the country, then the
+ * price list of all countries (Admin Panel → Prices). Accounts from before the list keep their own price for India.
  */
+const INDIA = COUNTRIES.find((c) => c.iso === "IN") as Country;
+const priceIn = (p: Price, category: string) => {
+  const cat = (category || "MARKETING").toUpperCase().trim();
+  return cat === "UTILITY" ? p.utility : cat === "AUTHENTICATION" ? p.authentication : p.marketing;
+};
+
+export type CountryPrice = { name: string; code: string; priceMarketing: number; priceUtility: number; priceAuthentication: number; special?: boolean };
+/** Every country this account can message, with what it pays: its special prices first, then India, then the rest. */
+export async function countriesFor(payer: any): Promise<CountryPrice[]> {
+  await priceListReady();
+  const special: CountryPrice[] = (payer?.enabledCountries || []).map((c: any) => ({ name: c.name || `+${c.code}`, code: String(c.code || "").replace(/\D/g, ""), priceMarketing: Number(c.priceMarketing) || 0, priceUtility: Number(c.priceUtility) || 0, priceAuthentication: Number(c.priceAuthentication) || 0, special: true }));
+  if (Number(payer?.maxEnabledCountries) > 0 && special.length) return special;
+  const have = new Set(special.map((c) => c.code));
+  // Kazakhstan is dialled like Russia (+7); its own price is found by the number itself
+  const rest = COUNTRIES.filter((c) => c.iso !== "KZ" && !have.has(c.codes[0])).map((c) => {
+    const at = (category: string) => getPriceForRecipient(payer || {}, category, c.codes[0].padEnd(11, "0"));
+    return { name: c.iso === "RU" ? "Russia, Kazakhstan" : c.name, code: c.codes[0], priceMarketing: at("MARKETING"), priceUtility: at("UTILITY"), priceAuthentication: at("AUTHENTICATION") };
+  });
+  return [...special, ...rest.filter((c) => c.code === "91"), ...rest.filter((c) => c.code !== "91")];
+}
+/** false = this account may only message its own countries, and this is another one */
+export const mayMessage = (payer: any, phone: unknown) => !(Number(payer?.maxEnabledCountries) > 0 && payer.enabledCountries?.length) || !!matchCountry(payer, phone);
+
 export function getPriceForRecipient(user: any, category: string, phone: unknown): number {
   const country = matchCountry(user, phone);
   if (country) {
@@ -71,7 +97,9 @@ export function getPriceForRecipient(user: any, category: string, phone: unknown
     const v = Number(country[key]);
     if (Number.isFinite(v) && v >= 0) return v;
   }
-  return getPriceForCategory(user, category);
+  const c = countryOf(phone);
+  if (c && (c.iso !== "IN" || user?.usesPriceList)) return priceIn(listPrice(c), category);
+  return user?.usesPriceList ? priceIn(listPrice(INDIA), category) : getPriceForCategory(user, category);
 }
 
 /**
@@ -79,11 +107,14 @@ export function getPriceForRecipient(user: any, category: string, phone: unknown
  * Used to determine if the user can send at least one message.
  */
 export function getMinPrice(user: any): number {
-  const prices = [
+  const own = [
     user.priceMarketing ?? 0.90,
     user.priceUtility ?? 0.50,
     user.priceAuthentication ?? 0.30,
-  ].filter((p) => p > 0);
+    // A country can be cheaper than the price for the rest of the world
+    ...(Array.isArray(user.enabledCountries) ? user.enabledCountries : []).flatMap((c: any) => [Number(c?.priceMarketing), Number(c?.priceUtility), Number(c?.priceAuthentication)]),
+  ];
+  const prices = (user.usesPriceList ? [...own.slice(3), ...(["marketing", "utility", "authentication"] as const).map((k) => listPrice(INDIA)[k])] : own).filter((p) => p > 0);
 
   if (prices.length === 0) return 0; // All free
   return Math.min(...prices);
@@ -120,6 +151,7 @@ export async function hasSufficientBalanceForCategory(
   category: string,
   phone?: unknown
 ): Promise<{ sufficient: boolean; balance: number; price: number; category: string }> {
+  await priceListReady();
   const payer = await getPayer(userId);
   if (!payer) return { sufficient: false, balance: 0, price: 0, category };
 

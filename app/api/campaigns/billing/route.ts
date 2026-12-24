@@ -7,6 +7,7 @@ import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getPriceForRecipient } from "@/lib/billing";
+import { priceListReady } from "@/lib/price-list";
 import { Job } from "@/lib/queue";
 
 /** A free worker takes a new campaign within a second or two. */
@@ -19,7 +20,8 @@ export async function GET() {
     const userId = session?.user?.id;
     if (!userId) return NextResponse.json({ success: false }, { status: 401 });
 
-    const PRICE_FIELDS = "enabledCountries priceMarketing priceUtility priceAuthentication pricePerMessage parentTenantId";
+    await priceListReady();
+    const PRICE_FIELDS = "usesPriceList enabledCountries priceMarketing priceUtility priceAuthentication pricePerMessage parentTenantId";
     let user: any = await User.findById(userId).select(PRICE_FIELDS).lean();
     if (!user) return NextResponse.json({ success: false }, { status: 404 });
     // Sub-users are charged at their main account's prices

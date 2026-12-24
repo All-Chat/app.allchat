@@ -7,6 +7,8 @@ import { effectiveSidebar } from "@/lib/sidebar-access";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { isManager } from "@/lib/team-levels";
+import { countriesFor } from "@/lib/billing";
+import { planAccessOf } from "@/lib/plans";
 import { CANT_CONNECT, ruleFor } from "@/lib/number-rule";
 import { refreshShared } from "@/lib/shared-numbers";
 import SettingsRequest from "@/models/SettingsRequest";
@@ -45,10 +47,13 @@ export async function GET() {
         pendingRequest: latestRequest ? { status: latestRequest.status, createdAt: latestRequest.createdAt } : null,
         googleSheetId: user.googleSheetId || null,
         hideIntegrations: user.hideIntegrations || false,
-        enabledCountries: user.enabledCountries || [], 
+        // Every country with its price; sub-users pay the prices of the main account
+        enabledCountries: await countriesFor(billingUser),
         isReseller: !!(user as any).isReseller,
         // A sub-user, at any level, who may have users of its own
         canAddUsers: isManager(user),
+        // Locked pages then say where a bigger plan can be bought
+        canChangePlan: !!(user as any).planId && planAccessOf(user) === "show",
         // "shared" = uses the number of the account above and can't connect an own one
         numberRule: (await ruleFor(user)).mode,
         // Which Meta app "Connect with Meta" opens: the white label client's own, or ours

@@ -9,10 +9,10 @@ import { authOptions } from "@/lib/auth";
 import { withActivity } from "@/lib/activity-route";
 import { metaAppForUser } from "@/lib/meta-app";
 import { CANT_CONNECT, ruleFor } from "@/lib/number-rule";
+import { TRIAL_ID } from "@/lib/plan-features";
+import DemoUsed from "@/models/DemoUsed";
 
 const META_API_VERSION = "v24.0";
-const PINBOT_URL =
-  "https://consolev1.pinbot.ai/api/client-embedded-detail-receiver";
 
 async function metaGet(
   path: string,
@@ -41,55 +41,6 @@ async function metaGet(
     throw new Error(
       data?.error?.message ||
         `Meta GET request failed: ${response.status}`
-    );
-  }
-
-  return data;
-}
-
-async function sendToPinbot(
-  wabaId: string,
-  businessId: string
-) {
-  const apiKey = process.env.PINBOT_RESELLER_API_KEY;
-
-  if (!apiKey) {
-    throw new Error(
-      "PINBOT_RESELLER_API_KEY is missing from .env.local"
-    );
-  }
-
-  const payload = {
-    waba_id: wabaId,
-    mmlite: 1,
-    business_id: businessId,
-  };
-
-  const response = await fetch(PINBOT_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: apiKey,
-    },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-  });
-
-  const responseText = await response.text();
-
-  let data: any = null;
-
-  try {
-    data = responseText ? JSON.parse(responseText) : null;
-  } catch {
-    data = responseText;
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      data?.message ||
-        data?.error ||
-        `Pinbot API failed with status ${response.status}`
     );
   }
 
@@ -159,6 +110,12 @@ async function handlePOST(req: Request) {
 
     // Users who must share the number of the account above can't connect their own
     if ((await ruleFor(user)).mode === "shared") return NextResponse.json({ success: false, message: CANT_CONNECT }, { status: 403 });
+
+    // A plan has a number of WhatsApp numbers (checked before Meta's code is used up)
+    const most = (user as any).limits?.whatsappNumbers;
+    if ((user as any).planId && most?.period === "total" && Number(most.max) >= 0 && (user.whatsappNumbers || []).filter((n: any) => !n.sharedFrom).length >= Number(most.max)) {
+      return NextResponse.json({ success: false, message: `Your plan has ${most.max} WhatsApp number${Number(most.max) === 1 ? "" : "s"}. Ask your admin if you need more.` }, { status: 403 });
+    }
 
     // STEP 1: Exchange Embedded Signup authorization code.
     const tokenParams = new URLSearchParams({
@@ -429,10 +386,21 @@ async function handlePOST(req: Request) {
       );
     }
 
+    // One free demo per WhatsApp number, also with another Google account
+    if ((user as any).planId === TRIAL_ID) {
+      const key = `number:${phoneNumberId}`;
+      const used: any = await DemoUsed.findOne({ key }).lean();
+      const elsewhere = await User.exists({ _id: { $ne: user._id }, "whatsappNumbers.whatsappPhoneNumberId": phoneNumberId });
+      if (elsewhere || (used && used.userId !== String(user._id))) {
+        return NextResponse.json({ success: false, message: `${displayPhone} was already used in another account, so it can't be used in a free demo. Choose a plan first, or use another number.` }, { status: 409 });
+      }
+      await DemoUsed.updateOne({ key }, { $setOnInsert: { key, userId: String(user._id), at: new Date() } }, { upsert: true });
+    }
+
     // STEP 7: Create WhatsApp number record.
     const setupStart = new Date();
     const nextSetupAttempt = new Date(
-      Date.now() + 4 * 60 * 1000
+      Date.now() + 2 * 60 * 1000
     );
     const isFirstNumber = existingNumbers.length === 0;
 
@@ -448,7 +416,8 @@ async function handlePOST(req: Request) {
       source: "embedded_signup",
       addedAt: setupStart,
       businessId,
-      setupStatus: "WAITING_CREDIT_LINE",
+      setupStatus: "PROCESSING",
+      autoSetup: true,
       creditLineStatus: "PENDING",
       subscriptionStatus: "PENDING",
       registrationStatus: "PENDING",
@@ -491,80 +460,26 @@ async function handlePOST(req: Request) {
       businessId,
     });
 
-    // STEP 9: Keep the existing Pinbot onboarding.
-    try {
-      const pinbotResponse = await sendToPinbot(
+    // STEP 9: Pinbot, credit line, app and registration run by themselves (lib/number-setup.ts). The page starts
+    // them with /api/settings/number-setup; if it is closed, the worker does it.
+    const savedNumber = user.whatsappNumbers[user.whatsappNumbers.length - 1] as any;
+    return NextResponse.json({
+      success: true,
+      message: `WhatsApp number ${displayPhone} connected. We are setting it up now.`,
+      data: {
+        numberId: String(savedNumber._id),
         wabaId,
-        businessId
-      );
-
-      const savedNumber = user.whatsappNumbers[
-        user.whatsappNumbers.length - 1
-      ] as any;
-
-      if (savedNumber) {
-        savedNumber.pinbotEmbeddedDetailStatus = "SUCCESS";
-        savedNumber.pinbotEmbeddedDetailResponse =
-          pinbotResponse;
-        savedNumber.pinbotEmbeddedDetailAt = new Date();
-        savedNumber.setupStatus = "WAITING_CREDIT_LINE";
-      }
-
-      await user.save();
-
-      return NextResponse.json({
-        success: true,
-        message: `WhatsApp number ${displayPhone} connected successfully.`,
-        data: {
-          wabaId,
-          businessId,
-          businessName,
-          phoneNumberId,
-          displayPhone,
-          verifiedName,
-          phoneStatus,
-          setupStatus: "WAITING_CREDIT_LINE",
-          pinbotStatus: "SUCCESS",
-          catalogId: frontendCatalogId
-            ? String(frontendCatalogId)
-            : null,
-          catalogName: frontendCatalogName || null,
-        },
-      });
-    } catch (pinbotError: any) {
-      const savedNumber = user.whatsappNumbers[
-        user.whatsappNumbers.length - 1
-      ] as any;
-
-      if (savedNumber) {
-        savedNumber.pinbotEmbeddedDetailStatus = "FAILED";
-        savedNumber.pinbotEmbeddedDetailError =
-          pinbotError?.message || String(pinbotError);
-        savedNumber.pinbotEmbeddedDetailAt = new Date();
-        savedNumber.setupStatus = "WAITING_CREDIT_LINE";
-      }
-
-      await user.save();
-
-      return NextResponse.json({
-        success: true,
-        message:
-          `WhatsApp number ${displayPhone} connected, but Pinbot synchronization failed.`,
-        data: {
-          wabaId,
-          businessId,
-          phoneNumberId,
-          displayPhone,
-          setupStatus: "WAITING_CREDIT_LINE",
-          pinbotStatus: "FAILED",
-          pinbotError:
-            pinbotError?.message || String(pinbotError),
-          catalogId: frontendCatalogId
-            ? String(frontendCatalogId)
-            : null,
-        },
-      });
-    }
+        businessId,
+        businessName,
+        phoneNumberId,
+        displayPhone,
+        verifiedName,
+        phoneStatus,
+        setupStatus: "PROCESSING",
+        catalogId: frontendCatalogId ? String(frontendCatalogId) : null,
+        catalogName: frontendCatalogName || null,
+      },
+    });
   } catch (error: any) {
     console.error(
       "[Embedded Signup] FATAL ERROR:",

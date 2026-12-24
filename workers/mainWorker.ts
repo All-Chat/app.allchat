@@ -20,6 +20,8 @@ import { Job, Cache } from '../lib/queue';
 import SendWorker from '../models/SendWorker';
 import { campaignToHelp, jobsFor, type ActiveCampaign, type WorkerPlan } from '../lib/send-workers';
 import { getPriceForRecipient } from '../lib/billing';
+import { priceListReady } from '../lib/price-list';
+import { costOf, giveBack, payBatch } from '../lib/prepaid';
 import { mergeButtonParams, trackVariableLinks, trackedButtonParams } from '../lib/link-tracking';
 import {
   buildCarouselComponentsFromMeta,
@@ -535,6 +537,24 @@ async function processCampaignLoop(data: any, jobId: any, sending: Sending, newW
       continue;
     }
 
+    await priceListReady().catch((e: any) => console.error('[prices]', e?.message));
+    // Strictly prepaid: this batch is paid now. Not enough left: these people wait, and the campaign is paused.
+    const prepaidCost = payer.prepaid ? costOf(payer, campaign.templateCategory || 'MARKETING', reports.map((r: any) => r.phone)) : 0;
+    if (prepaidCost > 0 && !(await payBatch(payerId, prepaidCost))) {
+      await CampaignReport.updateMany(
+        { campaignId, status: 'queued', workerClaimToken: token },
+        { $set: { status: 'pending' }, $unset: { workerClaimToken: 1, leaseExpiresAt: 1, queuedAt: 1 } },
+      );
+      await Campaign.updateOne({ _id: campaignId, status: 'running' }, { $set: { status: 'paused', scheduleNote: 'Paused: your balance is finished. Add balance, then resume.' } });
+      await (await import('../lib/alerts')).addAlert([payerId], {
+        key: `campaign-balance:${campaignId}:${Date.now()}`, kind: 'balance', level: 'danger', title: 'A campaign was paused',
+        text: `Your balance is not enough to finish "${campaign.name}". Add balance, then resume it.`, link: '/settings#billing',
+      }).catch((e: any) => console.error('[prepaid] alert:', e?.message));
+      sending.left = null;
+      campaign = null;
+      continue;
+    }
+
     const leaseHeartbeat = setInterval(() => {
       renewReportLease(campaignId, token).catch((e) => {
         console.error(`[campaign ${campaignId}] report lease heartbeat failed:`, e?.message || e);
@@ -702,11 +722,13 @@ async function processCampaignLoop(data: any, jobId: any, sending: Sending, newW
 
       if (totalDeducted > 0) {
         try {
-          await User.updateOne({ _id: payerId }, { $inc: { balance: -Math.round(totalDeducted * 100) / 100 } });
+          if (!prepaidCost) await User.updateOne({ _id: payerId }, { $inc: { balance: -Math.round(totalDeducted * 100) / 100 } });
         } catch (e: any) {
           console.error(`[campaign ${campaignId}] Balance deduction failed:`, e?.message || e);
         }
       }
+      // Messages that were not sent are not paid
+      if (prepaidCost) await giveBack(payerId, prepaidCost - totalDeducted).catch((e: any) => console.error(`[campaign ${campaignId}] Giving back ₹${prepaidCost - totalDeducted} failed:`, e?.message || e));
 
       try {
         await Campaign.updateOne(

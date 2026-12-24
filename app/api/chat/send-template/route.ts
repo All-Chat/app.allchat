@@ -79,6 +79,7 @@ export async function POST(req: Request) {
       variables,
       phoneNumberId: t.number.phoneNumberId,
       source: "chat",
+      sentBy: scope.personId,
     });
 
     if (sent.price > 0) {

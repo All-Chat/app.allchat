@@ -3,10 +3,10 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import {
-  AlertCircle, BellRing, Building2, CheckCircle2, Clock, Cog, ExternalLink, FileSpreadsheet, FileText, Loader2,
+  AlertCircle, BellRing, Building2, CheckCircle2, CalendarClock, Clock, Cog, ExternalLink, FileSpreadsheet, FileText, Loader2,
   Pencil, Phone, Plug, PlusCircle, Save, ShieldCheck, Trash2, Users, Wallet, X,
 } from "lucide-react";
 import { toast } from "react-toastify";
@@ -14,6 +14,11 @@ import Sidebar from "@/components/Sidebar";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import SecurityCard from "@/components/SecurityCard";
 import AddBalanceCard from "@/components/AddBalanceCard";
+import NumberSetupSteps from "@/components/NumberSetupSteps";
+import PlanBar from "@/components/PlanBar";
+import PlanCard from "@/components/PlanCard";
+import PlanUsage from "@/components/PlanUsage";
+import LoginEmailCard from "@/components/LoginEmailCard";
 import AlertSettingsCard from "@/components/AlertSettingsCard";
 import BusinessDetailsCard from "@/components/BusinessDetailsCard";
 import WhatsAppProfileEditor from "@/components/WhatsAppProfileEditor";
@@ -36,6 +41,7 @@ declare global {
 
 const TABS = [
   { id: "numbers", label: "WhatsApp numbers", icon: Phone },
+  { id: "plan", label: "Plan", icon: CalendarClock },
   { id: "billing", label: "Billing", icon: Wallet },
   { id: "alerts", label: "Alerts", icon: BellRing },
   { id: "business", label: "Business details", icon: Building2 },
@@ -45,10 +51,19 @@ const TABS = [
 ];
 
 export default function SettingsPage() {
-  const { data: session, status } = useSession();
+  const { data: session, status, update: updateSession } = useSession();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState("numbers");
+  // A bought plan can add logins and pages: the login is refreshed so the menu shows them, and the new bill is loaded
+  const [planPaid, setPlanPaid] = useState(0);
+  /** The number that was connected just now: it is set up by itself */
+  const [newNumber, setNewNumber] = useState("");
+  const onPlanPaid = () => {
+    setPlanPaid((n) => n + 1);
+    const id = (session?.user as { id?: string } | undefined)?.id;
+    if (id) updateSession({ switchTo: id }).catch(() => {});
+  };
   /** The main account decided that this user shares its number */
   const [sharedOnly, setSharedOnly] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -140,6 +155,13 @@ export default function SettingsPage() {
       setLoading(false);
     }
   };
+
+  // Kept the same between renders: the setup steps ask for it when a number is ready
+  const fetchRef = useRef(fetchSettings);
+  useEffect(() => {
+    fetchRef.current = fetchSettings;
+  });
+  const refreshNumbers = useCallback(() => void fetchRef.current(), []);
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -308,6 +330,7 @@ const handleEmbeddedSignup = () => {
       window._phoneNumberId = null;
       window._businessId = null;
 
+      setNewNumber(result.data?.numberId || "");
       await fetchSettings();
     } catch (error: any) {
       console.error("[Embedded Signup] Backend error:", error);
@@ -657,6 +680,8 @@ const handleEmbeddedSignup = () => {
         <div className="mx-auto max-w-5xl pb-12">
           <PageHeader className="mb-6" icon={Cog} title="Settings" description="Your numbers, billing and account in one place." />
 
+          <PlanBar version={planPaid} hidden={tab === "plan"} onOpen={() => { setTab("plan"); history.replaceState(null, "", "#plan"); }} />
+
           <div className="gap-6 lg:grid lg:grid-cols-[210px_minmax(0,1fr)] lg:items-start">
             <nav aria-label="Settings sections" className="mb-5 flex gap-1 overflow-x-auto [scrollbar-width:none] rounded-2xl border border-slate-200 bg-white p-1.5 lg:sticky lg:top-24 lg:mb-0 lg:flex-col">
               {TABS.map((t) => {
@@ -706,6 +731,8 @@ const handleEmbeddedSignup = () => {
                     </div>
                   </div>
                 )}
+
+                <NumberSetupSteps newest={newNumber} onReady={refreshNumbers} />
 
                 {whatsappNumbers.map((num) => (
                   <div key={num._id} className={`ac-card p-5 sm:p-6 ${num.isActive ? "!border-emerald-300" : ""}`}>
@@ -784,6 +811,13 @@ const handleEmbeddedSignup = () => {
                 )}
               </section>
 
+              {/* PLAN */}
+              <section hidden={tab !== "plan"}>
+                <PlanCard onPaid={onPlanPaid} />
+                <PlanUsage version={planPaid} />
+                <p className="mt-4 text-sm text-slate-600">The GST bills of your payments are in <button type="button" onClick={() => { setTab("billing"); history.replaceState(null, "", "#billing"); }} className="font-semibold text-emerald-700 underline">Billing</button>.</p>
+              </section>
+
               {/* BILLING */}
               <section hidden={tab !== "billing"}>
                 <div className="ac-card p-5 sm:p-6">
@@ -818,7 +852,7 @@ const handleEmbeddedSignup = () => {
                         : "You can't send messages right now. Please recharge your account."}
                   </p>
                 </div>
-                <AddBalanceCard onAdded={fetchSettings} />
+                <AddBalanceCard key={planPaid} onAdded={fetchSettings} />
               </section>
 
               <section hidden={tab !== "alerts"}><AlertSettingsCard /></section>
@@ -860,6 +894,7 @@ const handleEmbeddedSignup = () => {
               </section>
 
               <section hidden={tab !== "security"} className="space-y-4">
+                <LoginEmailCard />
                 <ChangePasswordCard />
                 <SecurityCard required={isPlatformAdmin(String((session?.user as any)?.originalName || session?.user?.name || ""))} />
               </section>

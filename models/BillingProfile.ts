@@ -16,6 +16,16 @@ const BillingProfileSchema = new mongoose.Schema(
     },
     gstPercent: { type: Number, default: 18 },
     prefix: { type: String, default: "AC" },
+    /** Changes to the yearly plans, by plan id (lib/plan-features.ts) */
+    plans: { type: Object, default: {} },
+    /** Our own message prices by country, where they differ from Meta's (lib/price-list.ts) */
+    prices: { type: Object, default: {} },
+    /** Razorpay plan ids for auto-pay, one for every price (lib/autopay.ts) */
+    razorpayPlans: { type: Object, default: {} },
+    /** The mail account for codes (lib/mailer.ts): { host, port, user, from, passEnc } */
+    mail: { type: Object, default: {} },
+    /** Free demo and shortest plan time (SignupRules in lib/plan-features.ts) */
+    signup: { type: Object, default: {} },
     /** Last bill number of each financial year, e.g. { "26-27": 41 } */
     last: { type: Object, default: {} },
   },

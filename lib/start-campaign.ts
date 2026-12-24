@@ -9,6 +9,9 @@ import Campaign from "@/models/Campaign";
 import CampaignReport from "@/models/CampaignReport";
 import User from "@/models/User";
 import { getPriceForRecipient } from "@/lib/billing";
+import { priceListReady } from "@/lib/price-list";
+import { planOver } from "@/lib/plan-over";
+import { missingBalance } from "@/lib/prepaid";
 import { campaignQueue, Job } from "@/lib/queue";
 import { campaignNumber, checkCampaign } from "@/lib/message-limit";
 
@@ -51,7 +54,7 @@ export async function startCampaign(campaignId: string, userId: string, schedule
   }
 
   // Nobody is logged in for a scheduled start, so apply the same account rules as the login page.
-  if (scheduled && [user, payer].some((u: any) => u.accountStatus === "suspended" || (u.planExpiry && new Date(u.planExpiry) < new Date())))
+  if (scheduled && [user, payer].some((u: any) => u.accountStatus === "suspended" || planOver(u)))
     return reply(403, { success: false, message: "The account is suspended or its plan has ended." });
 
   let exPhone = "";
@@ -90,10 +93,13 @@ export async function startCampaign(campaignId: string, userId: string, schedule
 
   const cat = (campaign.templateCategory || "MARKETING").toUpperCase().trim();
   // Each message is charged by its recipient's country; check the balance against the first one
+  await priceListReady();
   const bPrice = getPriceForRecipient(payer, cat, campaign.phoneNumbers?.[0]);
 
   if (bPrice > 0 && (payer.balance || 0) < bPrice)
     return reply(402, { success: false, message: `Insufficient balance.` });
+  const missing = await missingBalance(payer, campaign);
+  if (missing) return reply(402, { success: false, message: missing });
 
   // Not enough of WhatsApp's daily limit left: Meta would reject the rest, so don't start.
   const limitNumber = campaignNumber(campaign, user, payer);

@@ -5,6 +5,9 @@
  *   credit    share the partner's credit line with the WABA, through Pinbot
  *   subscribe send the WABA's messages to our Meta app
  *   register  register the number for the Cloud API
+
+ * A number connected with "Connect with Meta" goes through all steps by itself (setUpNumber). The admin page is for
+ * numbers added by hand and for problems.
  * Each step can be run again safely; a step that is already done is skipped.
  */
 import { randomInt } from "crypto";
@@ -171,9 +174,64 @@ async function saveOverall(userId: string, numberId: string, error: string | nul
   await save(userId, numberId, {
     setupStatus: all ? "READY" : error ? "FAILED" : "PROCESSING",
     setupError: all ? null : error,
-    nextSetupAttemptAt: null,
+    ...(n.autoSetup ? {} : { nextSetupAttemptAt: null }),
     ...(all && !n.setupCompletedAt ? { setupCompletedAt: new Date() } : {}),
   });
+}
+
+/** Pinbot says so when it did this step before; then it is done. */
+const ALREADY = /already\b.{0,20}\b(shared|attached|exists?|connected|added|present)/i;
+/** Minutes until the next try after a failed one. After the last, the admin has to look. */
+const WAIT = [2, 5, 15, 60, 240, 720];
+
+/**
+ * Runs every step that is not done yet. Only one process works on a number at a time: the page of the client or the
+ * worker, whoever comes first. `pin` = the two-step PIN the client typed, when the number already had one.
+ */
+export async function setUpNumber(userId: string, numberId: string, pin = ""): Promise<{ busy: boolean; needsPin: boolean }> {
+  const now = new Date();
+  const mine = await User.updateOne(
+    { _id: userId, whatsappNumbers: { $elemMatch: { _id: numberId, autoSetup: true, $or: [{ setupLease: null }, { setupLease: { $lt: now } }] } } },
+    { $set: { "whatsappNumbers.$.setupLease": new Date(now.getTime() + 4 * 60_000) }, $inc: { "whatsappNumbers.$.setupTries": 1 } },
+  );
+  if (!mine.modifiedCount) return { busy: true, needsPin: false };
+  let needsPin = false;
+  let stop = false;
+  try {
+    for (const step of SETUP_STEPS) {
+      let r = await runStep(userId, numberId, step, step === "register" ? pin : "");
+      if (!r.ok && (step === "details" || step === "credit") && ALREADY.test(r.message)) {
+        await save(userId, numberId, step === "details" ? { pinbotEmbeddedDetailStatus: "SUCCESS", pinbotEmbeddedDetailError: null } : { creditLineStatus: "CONNECTED", creditLineError: null });
+        await saveOverall(userId, numberId, null);
+        r = { ok: true, message: r.message };
+      }
+      // No answer: it may have gone through. The credit line is never asked for twice without a person looking.
+      if (!r.ok && step === "credit" && r.message.includes("did not answer")) stop = true;
+      if (r.needsPin) needsPin = true;
+    }
+  } finally {
+    const n = await load(userId, numberId);
+    const done = Object.values(doneSteps(n)).every(Boolean);
+    const next = WAIT[(n.setupTries || 1) - 1];
+    // Waiting for the PIN is not a reason to try again and again
+    const again = !done && !stop && !needsPin && next !== undefined;
+    await save(userId, numberId, { autoSetup: !done && !stop, setupLease: null, nextSetupAttemptAt: again ? new Date(Date.now() + next * 60_000) : null });
+  }
+  return { busy: false, needsPin };
+}
+
+/** Numbers whose page was closed too early, or where a step failed. For the worker. */
+export async function setUpWaitingNumbers(): Promise<number> {
+  const now = new Date();
+  const users: any[] = await User.find({ whatsappNumbers: { $elemMatch: { autoSetup: true, nextSetupAttemptAt: { $ne: null, $lte: now } } } }).select("whatsappNumbers").limit(10).lean();
+  let done = 0;
+  for (const u of users)
+    for (const n of u.whatsappNumbers) {
+      if (!n.autoSetup || !n.nextSetupAttemptAt || new Date(n.nextSetupAttemptAt) > now) continue;
+      const r = await setUpNumber(String(u._id), String(n._id)).catch((e) => (console.error("[Number setup]", e?.message), { busy: true }));
+      if (!r.busy) done++;
+    }
+  return done;
 }
 
 const running = new Set<string>();
@@ -258,6 +316,8 @@ export const publicSetup = (user: { _id: unknown; name?: string }, n: any) => ({
   hasToken: !!n.whatsappAccessToken,
   addedAt: n.addedAt || null,
   waiting: n.setupStatus === "WAITING_CREDIT_LINE",
+  /** Works by itself; the client may have to type a PIN */
+  auto: !!n.autoSetup,
   done: doneSteps(n),
   errors: { details: n.pinbotEmbeddedDetailError || "", credit: n.creditLineError || "", subscribe: n.subscriptionError || "", register: n.registrationError || "" } as Record<SetupStep, string>,
 });

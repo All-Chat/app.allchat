@@ -19,6 +19,7 @@ import LeadType from "@/models/LeadType";
 import DripCampaign from "@/models/DripCampaign";
 import DripEnrollment from "@/models/DripEnrollment";
 import { getPriceForRecipient } from "@/lib/billing";
+import { priceListReady } from "@/lib/price-list";
 import { withTrackedButtons } from "@/lib/link-tracking";
 import { computeNextRunAt } from "@/lib/drip";
 import { getScopeUserIds } from "@/lib/segments";
@@ -247,6 +248,7 @@ async function runSendTemplate(step: any, ctx: ActionCtx): Promise<ActionResult>
   if (!user) return { handle: "failed" };
   const payer: any = await getPayer(user);
   const category = String(cfg.category || "MARKETING").toUpperCase();
+  await priceListReady();
   const price = Number(getPriceForRecipient(payer, category, ctx.phone)) || 0;
   if (price > 0 && Number(payer.balance || 0) < price) {
     console.warn(`[workflow] Send Template skipped for ${ctx.phone}: insufficient balance`);
