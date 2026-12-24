@@ -56,6 +56,7 @@ export async function POST(req: Request) {
       mediaFile = formData.get("file") as File | null;
       body.trackLinks = formData.get("trackLinks") === "true";
       body.legalConsent = formData.get("legalConsent");
+      body.senderPhoneId = formData.get("senderPhoneId");
     } else {
       body = await req.json();
     }
@@ -69,11 +70,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, message: "Name, template, and phone numbers are required." }, { status: 400 });
     }
 
+    // The number to send from; empty = the active number when the campaign starts
+    const senderPhoneId = String(body.senderPhoneId || "").replace(/"/g, "").trim();
+    const user = await User.findById(userId);
+    const sender: any = senderPhoneId ? user?.whatsappNumbers?.find((n: any) => n.whatsappPhoneNumberId === senderPhoneId) : null;
+    if (senderPhoneId && !sender) return NextResponse.json({ success: false, message: "Choose one of your own WhatsApp numbers to send from." }, { status: 400 });
+
     let finalMediaUrl = mediaUrl;
     if (mediaFile) {
-      const user = await User.findById(userId);
-      const token = user?.whatsappAccessToken || process.env.META_ACCESS_TOKEN;
-      const phoneNumberId = user?.whatsappPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID;
+      const token = sender?.whatsappAccessToken || user?.whatsappAccessToken || process.env.META_ACCESS_TOKEN;
+      const phoneNumberId = sender?.whatsappPhoneNumberId || user?.whatsappPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID;
       if (!token || !phoneNumberId) return NextResponse.json({ success: false, message: "WhatsApp credentials not configured for file upload." }, { status: 400 });
 
       const mediaFormData = new FormData();
@@ -114,6 +120,7 @@ export async function POST(req: Request) {
       additionalFields: additionalFields || [],
       additionalFieldsData: additionalFieldsData || [],
       trackLinks: body.trackLinks === true,
+      senderPhoneId: senderPhoneId || null,
       // The save button only works after ticking the consent boxes: keep proof of that
       consent: consentRecord(req, "bulk"),
     });

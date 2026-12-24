@@ -37,7 +37,7 @@ export default function Sidebar() {
   const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending } = useHiddenLinks(pathname);
+  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending, canAddUsers } = useHiddenLinks(pathname);
   // Until the Terms are accepted, every page except Settings is locked
   const termsLocked = termsPending ? allNavLinks.map((l) => l.href).filter((h) => h !== "/settings") : [];
   const hiddenLinks = termsLocked.length ? [...adminHidden, ...termsLocked] : adminHidden;
@@ -56,7 +56,7 @@ export default function Sidebar() {
       let items = cat.items.filter((item) => !isRemoved(item.href));
       if (cat.title === "Team") {
         items = items.filter((item) => {
-          if (item.href === "/tenant/users") return isTenant;
+          if (item.href === "/tenant/users") return isTenant || canAddUsers;
           if (item.name === "Team Inbox") return hasTeamAccess;
           return true;
         });

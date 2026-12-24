@@ -3,6 +3,7 @@
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
 import { NextRequest, NextResponse, after } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { cartOwner, numberOwners, ownersInTurn, type NumberOwner } from "@/lib/number-owners";
 import User from "@/models/User";
 import Message from "@/models/Message";
 import LeadType from "@/models/LeadType";
@@ -455,53 +456,6 @@ export async function GET(req: NextRequest) {
 }
 
 // ===========================================================================
-// USER LOOKUP HELPER
-// ===========================================================================
-async function findUserByPhoneNumberId(phoneNumberId: string) {
-  const user = await User.findOne({
-    $or: [
-      { whatsappPhoneNumberId: phoneNumberId },
-      { "whatsappNumbers.whatsappPhoneNumberId": phoneNumberId },
-    ],
-  }).lean();
-
-  if (!user) return null;
-
-  let matchedNumber: any = user.whatsappNumbers?.find(
-    (n: any) =>
-      n.whatsappPhoneNumberId === phoneNumberId && n.whatsappAccessToken
-  );
-
-  if (
-    !matchedNumber &&
-    user.whatsappPhoneNumberId === phoneNumberId &&
-    user.whatsappAccessToken
-  ) {
-    matchedNumber = {
-      whatsappPhoneNumberId: user.whatsappPhoneNumberId,
-      whatsappAccessToken: user.whatsappAccessToken,
-      wabaId: user.wabaId,
-      name: "Default",
-    };
-  }
-
-  if (!matchedNumber) return null;
-
-  return {
-    userId: user._id,
-    tenantId: (user as any).isTenant
-      ? String((user as any).tenantId || user._id)
-      : (user as any).parentTenantId
-        ? String((user as any).parentTenantId)
-        : null,
-    name: matchedNumber.name || user.name || "Unknown",
-    phoneNumberId: matchedNumber.whatsappPhoneNumberId,
-    accessToken: matchedNumber.whatsappAccessToken,
-    wabaId: matchedNumber.wabaId,
-  };
-}
-
-// ===========================================================================
 // MESSAGE PARSING HELPERS
 // ===========================================================================
 function parseMessage(msg: any) {
@@ -592,6 +546,8 @@ function extractButtonPayload(msg: any): string | null {
 async function processAndSaveMessage(msg: any, num: any) {
   const exists = await Message.findOne({
     whatsappMessageId: msg.id,
+    // Every dashboard with this number keeps its own copy
+    userId: num.userId,
   }).lean();
 
   if (exists) return null;
@@ -1980,8 +1936,9 @@ export async function POST(req: NextRequest) {
         const phoneNumberId = value.metadata?.phone_number_id;
         if (!phoneNumberId) continue;
 
-        const num = await findUserByPhoneNumberId(phoneNumberId);
-        if (!num) continue;
+        // Every dashboard that has this number, the first one that added it at the start
+        const owners = await numberOwners(phoneNumberId);
+        if (!owners.length) continue;
 
         // Upsert contact name
         const contactInfo = value.contacts?.[0];
@@ -1990,26 +1947,26 @@ export async function POST(req: NextRequest) {
           try {
             const { default: Contact } = await import("@/models/Contact");
 
-            await Contact.findOneAndUpdate(
-              {
-                phone: contactInfo.wa_id,
-                userId: num.userId,
-              },
-              {
-                name: contactInfo.profile.name,
-              },
-              {
-                upsert: true,
-              }
-            );
+            for (const o of owners) {
+              await Contact.findOneAndUpdate(
+                {
+                  phone: contactInfo.wa_id,
+                  userId: o.userId,
+                },
+                {
+                  name: contactInfo.profile.name,
+                },
+                {
+                  upsert: true,
+                }
+              );
+            }
           } catch {}
         }
 
         // -------------------- Incoming messages --------------------
         for (const msg of value.messages || []) {
           if (msg.type === "reaction" || msg.type === "system") continue;
-
-          const saved = await processAndSaveMessage(msg, num);
 
           // ADDED: Find the WhatsApp profile name belonging to this sender.
           const senderInfo = (value.contacts || []).find(
@@ -2018,18 +1975,25 @@ export async function POST(req: NextRequest) {
           );
 
           // Which Facebook / Instagram ad this chat came from, if any.
-          await captureAdReferral(msg, num, senderInfo?.profile?.name || "");
+          // Read by number, so every dashboard with the number sees it.
+          await captureAdReferral(msg, owners[0], senderInfo?.profile?.name || "");
 
-          // Meta retries webhooks; only report messages seen for the first time.
-          if (saved) emitEvent(num.userId, "message.received", {
-            phone: msg.from,
-            name: senderInfo?.profile?.name || "",
-            text: saved.text,
-            type: saved.messageType,
-            messageId: msg.id,
-            phoneNumberId,
-            receivedAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000).toISOString() : new Date().toISOString(),
-          });
+          let saved = false;
+          for (const o of owners) {
+            const copy = await processAndSaveMessage(msg, o);
+            // Meta retries webhooks; only report messages seen for the first time.
+            if (!copy) continue;
+            saved = true;
+            emitEvent(o.userId, "message.received", {
+              phone: msg.from,
+              name: senderInfo?.profile?.name || "",
+              text: copy.text,
+              type: copy.messageType,
+              messageId: msg.id,
+              phoneNumberId,
+              receivedAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000).toISOString() : new Date().toISOString(),
+            });
+          }
 
           // Meta re-sends a webhook when we answer slowly (e.g. while the AI agent is thinking).
           // A message must trigger workflows / AI replies / orders only once, or the customer
@@ -2042,6 +2006,7 @@ export async function POST(req: NextRequest) {
           // Orders placed from the WhatsApp cart: save, reply, start checkout in chat.
           if (msg.type === "order") {
             try {
+              const num = await cartOwner(msg, owners);
               const order = await saveWhatsAppOrder(
                 msg,
                 String(num.userId),
@@ -2049,7 +2014,7 @@ export async function POST(req: NextRequest) {
                 senderInfo?.profile?.name || ""
               );
               if (order) {
-                emitEvent(num.userId, "order.created", {
+                for (const o of owners) emitEvent(o.userId, "order.created", {
                   orderId: String(order._id),
                   orderNumber: order.orderNumber || "",
                   phone: msg.from,
@@ -2074,39 +2039,40 @@ export async function POST(req: NextRequest) {
             continue; // don't let workflows / AI agent answer a cart order
           }
 
+          // One customer, one answer: the dashboards get their turn until one of them handles the message.
+          const inTurn = await ownersInTurn(msg.from, extractButtonPayload(msg), owners);
+
           // Address replies and payment buttons for an open checkout.
           try {
-            if (await handleCheckoutReply(msg, num)) continue;
+            let checkout = false;
+            for (const o of inTurn) if ((checkout = await handleCheckoutReply(msg, o))) break;
+            if (checkout) continue;
           } catch (checkoutErr) {
             console.error("❌ Checkout reply handling failed:", checkoutErr);
           }
 
           // ADDED: Automatically classify the reply into a Lead Type.
-          await captureLeadFromReply(
-            msg,
-            num,
-            senderInfo?.profile?.name || ""
-          );
+          for (const o of owners) await captureLeadFromReply(msg, o, senderInfo?.profile?.name || "");
 
           // Existing workflow handling
-          const handledByWorkflow = await executeWorkflowsForMessage(
-            msg,
-            num,
-            baseUrl
-          );
+          let handledByWorkflow = false;
+          for (const o of inTurn) if ((handledByWorkflow = await executeWorkflowsForMessage(msg, o, baseUrl))) break;
 
           if (!handledByWorkflow) {
             // The AI can take several seconds. Reply after Meta has its 200 OK,
             // so Meta doesn't time out and re-send the message.
-            after(() => handleAIAgentMessage(msg, num, baseUrl));
+            after(async () => {
+              for (const o of inTurn)
+                if (await Agent.exists({ userId: o.userId, active: true })) return handleAIAgentMessage(msg, o, baseUrl);
+            });
           }
 
-          await handleCampaignReply(msg, num);
+          await handleCampaignReply(msg, owners);
         }
 
         // -------------------- Status callbacks --------------------
         // Only stored here; the delivery worker saves them (lib/delivery-updates.ts)
-        if (value.statuses?.length) await storeDeliveryUpdates(num.userId, value.statuses);
+        if (value.statuses?.length) await storeDeliveryUpdates(owners[0].userId, value.statuses);
       }
     }
 
@@ -2120,7 +2086,8 @@ export async function POST(req: NextRequest) {
 // ===========================================================================
 // CAMPAIGN REPLY HANDLER
 // ===========================================================================
-async function handleCampaignReply(msg: any, num: any) {
+/** The reply counts for the last campaign this person got, whichever dashboard sent it. */
+async function handleCampaignReply(msg: any, owners: NumberOwner[]) {
   try {
     const phone = msg.from;
 
@@ -2144,7 +2111,7 @@ async function handleCampaignReply(msg: any, num: any) {
       : new Date();
 
     const report = await CampaignReport.findOne({
-      userId: num.userId,
+      userId: { $in: owners.map((o) => o.userId) },
       phone,
     }).sort({ createdAt: -1 });
 
@@ -2164,11 +2131,11 @@ async function handleCampaignReply(msg: any, num: any) {
       );
 
       await Cache.deleteOne({
-        key: `billing:${num.userId}`,
+        key: `billing:${report.userId}`,
       }).catch(() => {});
 
       await Cache.deleteOne({
-        key: `dashboard:${num.userId}`,
+        key: `dashboard:${report.userId}`,
       }).catch(() => {});
     }
   } catch (err) {}

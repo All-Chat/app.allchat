@@ -31,6 +31,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { toast } from "react-toastify";
+import PasswordInput from "@/components/ui/PasswordInput";
 
 type WL = {
   enabled: boolean;
@@ -593,7 +594,7 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
                   <input className={inputCls} value={gClientId} onChange={(e) => setGClientId(e.target.value.trim())} placeholder="1234-abc.apps.googleusercontent.com" />
                 </Field>
                 <Field label="Client Secret">
-                  <input className={inputCls} type="password" value={gSecret} onChange={(e) => setGSecret(e.target.value)} placeholder={gInfo.secretSet ? "•••••••• saved (paste to replace)" : "GOCSPX-…"} autoComplete="off" />
+                  <PasswordInput className={inputCls} value={gSecret} onChange={(e) => setGSecret(e.target.value)} placeholder={gInfo.secretSet ? "•••••••• saved (paste to replace)" : "GOCSPX-…"} autoComplete="off" />
                 </Field>
               </div>
               <p className="text-[11px] text-slate-400">Changing or removing it means users who connected with the old app must connect Google Sheets again.</p>

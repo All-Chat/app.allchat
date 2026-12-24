@@ -18,6 +18,7 @@ import { getServerSession } from "next-auth";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/mongodb";
+import { orderMatch } from "@/lib/number-owners";
 import { authOptions } from "@/lib/auth";
 import Order from "@/models/Order";
 import Message from "@/models/Message";
@@ -48,9 +49,10 @@ async function load(context: { params: Promise<{ id: string }> }) {
     return { error: NextResponse.json({ success: false, message: "Invalid order." }, { status: 400 }) };
   }
   await connectDB();
-  const order: any = await Order.findOne({ _id: id, userId }).lean();
+  const order: any = await Order.findOne({ $and: [{ _id: id }, await orderMatch(userId)] }).lean();
   if (!order) return { error: NextResponse.json({ success: false, message: "Order not found." }, { status: 404 }) };
-  return { userId, order };
+  // An order on a shared number keeps the settings and stock of the dashboard that received it
+  return { userId: String(order.userId), order };
 }
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {

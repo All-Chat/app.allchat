@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck, ShieldAlert, Loader2, Copy, Check, KeyRound, Smartphone, Download } from "lucide-react";
 import { toast } from "react-toastify";
+import PasswordInput from "@/components/ui/PasswordInput";
 
 export default function SecurityCard({ required = false }: { required?: boolean }) {
   const [loading, setLoading] = useState(true);
@@ -173,7 +174,7 @@ export default function SecurityCard({ required = false }: { required?: boolean 
       ) : (
         <div className="mt-5 max-w-md space-y-2.5">
           <p className="text-sm font-semibold text-slate-800">{mode === "disable" ? "Turn off two-factor authentication" : "Make new recovery codes (old ones stop working)"}</p>
-          {mode === "disable" && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" className={inputCls} />}
+          {mode === "disable" && <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" className={inputCls} />}
           <input value={code} onChange={(e) => setCode(e.target.value.slice(0, 20))} placeholder={mode === "disable" ? "6-digit code or a recovery code" : "6-digit code"} className={`${inputCls} font-mono`} />
           <div className="flex gap-2">
             <button onClick={mode === "disable" ? disable : newCodes} disabled={busy || !code || (mode === "disable" && !password)} className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50 ${mode === "disable" ? "bg-red-600 hover:bg-red-700" : "bg-slate-900 hover:bg-slate-800"}`}>

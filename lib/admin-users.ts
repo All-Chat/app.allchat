@@ -21,6 +21,8 @@ import { logActivity } from "@/lib/activity";
 import { maskToken } from "@/lib/mask";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
+import { setPanelPassword } from "@/lib/panel-password";
+import { applyRule, cleanMode } from "@/lib/number-rule";
 import { CONTROLLED_APP_IDS } from "@/lib/integration-apps";
 import { DeletionError, removeAccount } from "@/lib/user-deletion";
 import { clearBlockedAppsCache } from "@/lib/integration-access";
@@ -50,6 +52,7 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "msgBilling": return `Message billing ${body.outgoingMessageBillingEnabled ? `on at ₹${body.pricePerOutgoingMessage}` : "off"}, ${body.freeOutgoingMessages || 0} free`;
     case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
     case "disconnectGoogle": return "Google account disconnected";
+    case "panelPassword": return body.panelPassword ? "Panel password set" : "Panel password removed";
     case "reset2fa": return "Two-factor authentication reset";
     case "kyc": return body?.kyc?.verified ? "Business details saved and marked verified" : "Business details saved";
     case "resetUsage": case "resetAllUsage": return "Usage counters reset";
@@ -170,7 +173,7 @@ export async function listUsers(scope: Scope) {
   // Auto-expire any active user whose plan has elapsed
   await User.updateMany({ accountStatus: "active", planExpiry: { $ne: null, $lt: new Date() } }, { accountStatus: "expired" });
 
-  const users: any[] = await User.find(await scopeFilter(scope)).select("-password").sort({ createdAt: -1 }).lean();
+  const users: any[] = await User.find(await scopeFilter(scope)).select("-password +panelPassword").sort({ createdAt: -1 }).lean();
 
   // Tenant wallets (sub-users share their tenant's wallet)
   const tenantBalances: Record<string, { balance: number; totalRecharged: number }> = {};
@@ -204,10 +207,10 @@ export async function listUsers(scope: Scope) {
       usage[resource] = u0.resetAt && new Date() > new Date(u0.resetAt) ? { count: 0, resetAt: null } : u0;
     }
 
-    let subUsersList: { id: string; name: string }[] = [];
+    let subUsersList: { id: string; name: string; under: string | null }[] = [];
     if (u.isTenant && u.tenantId) {
-      const subs: any[] = await User.find({ parentTenantId: u.tenantId }).select("name").lean();
-      subUsersList = subs.map((s) => ({ id: s._id.toString(), name: s.name }));
+      const subs: any[] = await User.find({ parentTenantId: u.tenantId }).select("name managerId").lean();
+      subUsersList = subs.map((s) => ({ id: s._id.toString(), name: s.name, under: s.managerId || null }));
     }
 
     const sharedWallet = u.parentTenantId ? tenantBalances[u.parentTenantId] : null;
@@ -243,10 +246,16 @@ export async function listUsers(scope: Scope) {
       tenantId: u.tenantId || null,
       parentTenantId: u.parentTenantId || null,
       maxSubUsers: u.maxSubUsers || 0,
+      maxUserLevels: u.maxUserLevels || 0,
+      maxDeepUsers: u.maxDeepUsers ?? -1,
+      numberMode: u.numberMode || "any",
+      numberModeBy: u.numberModeBy || "",
       subUsersList,
       whiteLabel: u.whiteLabel?.enabled ? { enabled: true, appName: u.whiteLabel.appName || "", brandUrl: u.whiteLabel.brandUrl || "" } : null,
       isReseller: !!u.isReseller,
+      ...(scope.kind === "admin" ? { hasPanelPassword: !!u.panelPassword } : {}),
       twoFactorEnabled: !!u.twoFactor?.enabled,
+      passwordChange: u.passwordChange?.at ? { at: u.passwordChange.at, by: u.passwordChange.by || "" } : null,
       kyc: {
         businessName: u.kyc?.businessName || "",
         gstin: u.kyc?.gstin || "",
@@ -512,12 +521,33 @@ export async function updateUser(scope: Scope, body: any) {
 
   // -------------------- Tenancy --------------------
   if (body.isTenant !== undefined) {
-    if (reseller && user.parentTenantId) fail("A sub-user can't become a main account.");
+    if (reseller && user.parentTenantId && body.isTenant) fail("A sub-user can't become a main account.");
     user.isTenant = body.isTenant;
     if (body.isTenant && !user.tenantId) user.tenantId = new mongoose.Types.ObjectId().toString();
     user.markModified("isTenant");
   }
   if (body.maxSubUsers !== undefined) user.maxSubUsers = Math.max(0, Number(body.maxSubUsers) || 0);
+  // The tree of users: levels below the main account (0 = no limit) and users below its sub-users (-1 = no limit)
+  if (body.maxUserLevels !== undefined) user.maxUserLevels = Math.min(50, Math.max(0, Math.floor(Number(body.maxUserLevels) || 0)));
+  if (body.maxDeepUsers !== undefined) user.maxDeepUsers = Number(body.maxDeepUsers) >= 0 ? Math.floor(Number(body.maxDeepUsers)) : -1;
+
+  // -------------------- Panel password (AllChat admin only) --------------------
+  if (action === "panelPassword") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    if (!user.isReseller && !user.isTenant) fail("Only resellers and main accounts have a panel.");
+    const next = String(body.panelPassword || "");
+    const weak = next ? passwordProblem(next) : "";
+    if (weak) fail(weak);
+    await setPanelPassword(String(user._id), next);
+  }
+
+  // Same number or own number: for a main account's whole team, or for a sub-user and everyone below
+  const newRule = body.numberMode !== undefined && cleanMode(body.numberMode) !== cleanMode(user.numberMode);
+  if (newRule) {
+    if (reseller && user.numberModeBy === "admin") fail("AllChat set the WhatsApp number rule of this account, so you can't change it.", 403);
+    user.numberMode = cleanMode(body.numberMode);
+    user.numberModeBy = user.numberMode === "any" ? "" : reseller ? "reseller" : "admin";
+  }
 
   // -------------------- Reseller settings (AllChat admin only) --------------------
   if (scope.kind === "admin" && action === "reseller") {
@@ -599,6 +629,7 @@ export async function updateUser(scope: Scope, body: any) {
     const weak = passwordProblem(String(body.password));
     if (weak) fail(weak);
     user.password = await hashPassword(String(body.password));
+    user.passwordChange = { at: new Date(), by: actorOf(scope) };
   }
   if (body.whatsappAccessToken !== undefined && body.whatsappAccessToken !== null && body.whatsappAccessToken !== "") user.whatsappAccessToken = body.whatsappAccessToken;
   if (body.whatsappPhoneNumberId !== undefined) user.whatsappPhoneNumberId = body.whatsappPhoneNumberId?.trim() || null;
@@ -675,6 +706,7 @@ export async function updateUser(scope: Scope, body: any) {
 
   try {
     await user.save();
+  if (newRule && (user.isTenant || user.parentTenantId)) await applyRule(user);
   } catch (e) {
     // Saving failed after the reseller paid: give the money back
     if (reseller && rechargeAppliedAmount > 0) {
@@ -705,6 +737,7 @@ export async function updateUser(scope: Scope, body: any) {
 
   const safe: any = user.toObject();
   delete safe.password;
+  delete safe.panelPassword;
   delete safe.twoFactor;
   delete safe.googleTokens;
   if (safe.whatsappAccessToken) safe.whatsappAccessToken = maskToken(safe.whatsappAccessToken);

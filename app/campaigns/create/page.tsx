@@ -25,6 +25,10 @@ export default function CreateCampaign() {
   const brand = useBrand();
   const { data: session, status } = useSession();
   const [templates, setTemplates] = useState<any[]>([]);
+  /** Accounts with several WhatsApp numbers choose which one sends; its own templates are shown */
+  const [senders, setSenders] = useState<{ id: string; label: string }[]>([]);
+  const [senderPhoneId, setSenderPhoneId] = useState("");
+  const senderRef = useRef("");
   const [tags, setTags] = useState<any[]>([]);
   const [selectedTag, setSelectedTag] = useState("");
   const [segments, setSegments] = useState<any[]>([]);
@@ -155,6 +159,14 @@ export default function CreateCampaign() {
       const res = await fetch("/api/settings");
       const data = await res.json();
       if (data.success && data.settings) {
+        const connected = (data.settings.whatsappNumbers || []).filter((n: any) => n.whatsappPhoneNumberId);
+        if (connected.length > 1) {
+          const phone = (n: any) => (n.displayPhoneNumber && n.displayPhoneNumber !== "Unknown" ? n.displayPhoneNumber : n.whatsappPhoneNumberId);
+          setSenders(connected.map((n: any) => ({ id: n.whatsappPhoneNumberId, label: `${n.name} (${phone(n)})` })));
+          const first = (connected.find((n: any) => n.isActive) || connected[0]).whatsappPhoneNumberId;
+          senderRef.current = first;
+          setSenderPhoneId(first);
+        }
         if (data.settings.enabledCountries && data.settings.enabledCountries.length > 0) {
           setEnabledCountries(data.settings.enabledCountries);
           setSelectedCountryCode(data.settings.enabledCountries[0].code);
@@ -163,12 +175,23 @@ export default function CreateCampaign() {
     } catch (error) { console.error("Failed to fetch settings", error); }
   };
 
-  const fetchTemplates = async () => {
+  const chooseSender = (id: string) => {
+    senderRef.current = id;
+    setSenderPhoneId(id);
+    // Templates belong to a WhatsApp account, so another number can have other ones
+    setTemplates([]);
+    setSelectedTemplate(null);
+    fetchTemplates(id);
+  };
+
+  const fetchTemplates = async (number = "") => {
     try {
-      const res = await fetch("/api/campaigns/templates?all=1");
+      const res = await fetch(`/api/campaigns/templates?all=1${number ? `&number=${encodeURIComponent(number)}` : ""}`);
       const data = await res.json();
       if (res.status === 401) { window.location.href = "/"; return; }
+      if (number && senderRef.current !== number) return; // another number was chosen meanwhile
       if (data.success) setTemplates(data.templates);
+      else if (number) toast.error(data.message || "Could not load the templates of this number");
     } catch (err) { console.error("Failed to fetch templates", err); }
   };
 
@@ -742,6 +765,7 @@ export default function CreateCampaign() {
         scheduledAt: isSchedule ? new Date(scheduleDate).toISOString() : null,
         additionalFields: validAdditionalFields,
         additionalFieldsData: additionalFieldsData.length > 0 ? additionalFieldsData : [],
+        senderPhoneId,
       };
 
       if (mediaInputType === "upload" && mediaFile) {
@@ -854,6 +878,15 @@ export default function CreateCampaign() {
                   {nameStatus === "available" && <p className="text-xs text-emerald-600 font-medium mt-1.5 flex items-center gap-1"><CheckCircle2 size={12} /> Name is available!</p>}
                   {nameStatus === "checking" && <p className="text-xs text-slate-500 font-medium mt-1.5 flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Checking availability...</p>}
                 </div>
+
+                {senders.length > 1 && (
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-600">Send from</span>
+                    <select value={senderPhoneId} onChange={(e) => chooseSender(e.target.value)} disabled={isAtLimit} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 focus:bg-white transition-all text-sm font-medium disabled:opacity-50">
+                      {senders.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                    </select>
+                  </label>
+                )}
 
                 <select
                   value={selectedTemplate ? `${selectedTemplate.name}|${selectedTemplate.language}` : ""}

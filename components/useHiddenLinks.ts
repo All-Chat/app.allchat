@@ -15,6 +15,8 @@ export function useHiddenLinks(refreshKey?: string) {
   const [loaded, setLoaded] = useState(false);
   const [isReseller, setIsReseller] = useState(false);
   const [termsPending, setTermsPending] = useState(false);
+  /** A sub-user the main account allowed to have users of its own */
+  const [canAddUsers, setCanAddUsers] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -26,6 +28,7 @@ export function useHiddenLinks(refreshKey?: string) {
         setRemovedLinks(Array.isArray(data?.settings?.removedSidebarLinks) ? data.settings.removedSidebarLinks : []);
         setIsReseller(data?.settings?.isReseller === true);
         setTermsPending(data?.settings?.termsPending === true);
+        setCanAddUsers(data?.settings?.canAddUsers === true);
         setLoaded(true);
       })
       .catch(() => alive && setLoaded(true));
@@ -34,7 +37,7 @@ export function useHiddenLinks(refreshKey?: string) {
     };
   }, [refreshKey]);
 
-  return { hiddenLinks, removedLinks, blockedLinks: [...hiddenLinks, ...removedLinks], loaded, isReseller, termsPending };
+  return { hiddenLinks, removedLinks, blockedLinks: [...hiddenLinks, ...removedLinks], loaded, isReseller, termsPending, canAddUsers };
 }
 
 /** Pages outside the sidebar that belong to a sidebar link (create/edit/detail screens). */

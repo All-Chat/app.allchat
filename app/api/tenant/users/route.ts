@@ -6,11 +6,16 @@
  * pages the admin turned off for the tenant stay off for its sub-users.
  */
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { refreshShared, setShared, shareable, sharedIds } from "@/lib/shared-numbers";
 import { removeAccount } from "@/lib/user-deletion";
+import { panelLocked } from "@/lib/panel-password";
+import { applyRule, cleanMode, giveByRule, ruleOf, setFromPanel, teamRules } from "@/lib/number-rule";
+import { canGoDeeper, capTeamOf, capToManager, fillPaths, freeSlots, isManager, levelOf, managedBy } from "@/lib/team-levels";
 import { LIMIT_RESOURCES, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
 import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
@@ -35,16 +40,27 @@ function parseDuration(duration: string): Date | null {
   return d;
 }
 
-async function tenantContext() {
+/**
+ * Who manages users here: the main account (everyone in the team), or a user below it who may have users of its own
+ * (everyone in that branch). `tenant` is the one asking: nobody can give more than they have themselves.
+ */
+async function tenantContext(namesOnly = false) {
   const session: any = await getServerSession(authOptions);
   const u = session?.user;
   if (!u?.id) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  // While a tenant is viewing a sub-user's dashboard, this page belongs to the main account only
-  if (!u.isTenant || !u.tenantId) return { error: NextResponse.json({ error: "Only the main account can manage users." }, { status: 403 }) };
   await connectDB();
   const tenant: any = await User.findById(u.id);
   if (!tenant) return { error: NextResponse.json({ error: "Account not found" }, { status: 404 }) };
-  return { tenant, tenantKey: String(u.tenantId) };
+  const isMain = !!tenant.isTenant && !!tenant.tenantId;
+  if (!isMain && !isManager(tenant)) return { error: NextResponse.json({ error: "Only the main account can manage users." }, { status: 403 }) };
+  // The account's own panel password; someone above who opened this dashboard is not asked
+  const own = !u.originalId || String(u.originalId) === String(u.id);
+  if (isMain && own && !namesOnly && (await panelLocked(String(u.id)))) return { error: NextResponse.json({ error: "Enter the panel password again: reload this page.", code: "panel" }, { status: 403 }) };
+  const tenantKey = String(isMain ? tenant.tenantId : tenant.parentTenantId);
+  const main: any = isMain ? tenant : await User.findOne({ tenantId: tenantKey, isTenant: true });
+  if (!main) return { error: NextResponse.json({ error: "Your main account was not found." }, { status: 404 }) };
+  await fillPaths(tenantKey);
+  return { tenant, tenantKey, isMain, main, mine: managedBy(tenant, tenantKey) };
 }
 
 const isUnlimited = (l: any) => !l || l.period === "unlimited" || Number(l.max) === -1;
@@ -66,14 +82,22 @@ function checkLimits(requested: any, tenantLimits: any): { limits?: Record<strin
   return { limits: out };
 }
 
-export async function GET() {
+/** ?names=1: only ids and names, to pick someone for a lead; works without the panel password. */
+export async function GET(req: Request) {
   try {
-    const ctx = await tenantContext();
+    const namesOnly = new URL(req.url).searchParams.get("names") === "1";
+    const ctx = await tenantContext(namesOnly);
     if (ctx.error) return ctx.error;
-    const { tenant, tenantKey } = ctx;
+    if (namesOnly) {
+      const list: any[] = await User.find(ctx.mine).select("name").sort({ createdAt: -1 }).lean();
+      return NextResponse.json({ success: true, users: list.map((x) => ({ _id: String(x._id), name: x.name })) });
+    }
+    const { tenant, tenantKey, isMain, main, mine } = ctx;
+    const free = await freeSlots(main, tenant, tenantKey);
+    const ruleBy = await teamRules(main, tenantKey);
 
-    const subUsers: any[] = await User.find({ parentTenantId: tenantKey })
-      .select("name accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt")
+    const subUsers: any[] = await User.find(mine)
+      .select("name accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt managerId managerPath userSlots numberMode numberModeBy")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -82,10 +106,23 @@ export async function GET() {
       users: subUsers.map((s) => ({
         _id: String(s._id),
         name: s.name,
+        // Added by a sub-user, and how many users this one may add
+        managerId: s.managerId || null,
+        managerPath: s.managerPath || [],
+        userSlots: s.userSlots || 0,
+        level: levelOf(s),
+        // Same number or own number: the rule that counts, and whether it is set higher up or by the admin
+        numberRule: (() => {
+          const r = ruleBy(s);
+          const here = !!r.from && String(r.from._id) === String(s._id);
+          return { mode: r.mode, locked: !!r.from && (!here || setFromPanel(s)), from: r.from && !here ? r.from.name : "" };
+        })(),
+        canHaveUsers: canGoDeeper(main, levelOf(s)),
         accountStatus: s.accountStatus || "active",
         suspendedReason: s.suspendedReason || null,
         limits: { ...defaultLimits(), ...(s.limits || {}) },
         usage: s.usage || {},
+        sharedNumbers: sharedIds(s, tenant._id),
         numbers: (s.whatsappNumbers || []).length || (s.whatsappPhoneNumberId ? 1 : 0),
         // What this tenant set; the admin's own lists for the user are shown as locked
         sidebar: { disabled: s.tenantHiddenSidebarLinks || [], removed: s.tenantRemovedSidebarLinks || [] },
@@ -95,7 +132,18 @@ export async function GET() {
         hiddenReportActions: Array.isArray(s.hiddenReportActions) ? s.hiddenReportActions : [],
         createdAt: s.createdAt || null,
       })),
-      maxSubUsers: tenant.maxSubUsers || 0,
+      // Your own numbers, to give to users
+      myNumbers: shareable(tenant),
+      isMain,
+      myId: String(tenant._id),
+      // The rule new users start with
+      newUserRule: ruleBy(tenant).mode,
+      // The main account's rule for its whole team
+      teamRule: isMain ? { mode: cleanMode(main.numberMode), locked: setFromPanel(main) } : null,
+      freeSlots: free,
+      // The most users this account can give someone else
+      mySlots: isMain ? tenant.maxSubUsers || 0 : tenant.userSlots || 0,
+      maxSubUsers: subUsers.length + free,
       currentSubUsersCount: subUsers.length,
       tenantLimits: { ...defaultLimits(), ...(tenant.limits || {}) },
       // The tenant's own plan and permissions: sub-users can never get more than these
@@ -104,7 +152,7 @@ export async function GET() {
       tenantHiddenReportActions: Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [],
       // Pages the admin turned off for the tenant itself (locked for every sub-user)
       tenantSidebar: (() => {
-        const e = effectiveSidebar(tenant);
+        const e = effectiveSidebar(tenant, isMain ? null : main);
         return { disabled: e.hiddenSidebarLinks, removed: e.removedSidebarLinks };
       })(),
     });
@@ -117,7 +165,7 @@ export async function POST(req: Request) {
   try {
     const ctx = await tenantContext();
     if (ctx.error) return ctx.error;
-    const { tenant, tenantKey } = ctx;
+    const { tenant, tenantKey, isMain, main } = ctx;
 
     const body = await req.json().catch(() => ({}));
     const name = String(body?.name || "").trim();
@@ -127,19 +175,21 @@ export async function POST(req: Request) {
     if (weak) return NextResponse.json({ error: weak }, { status: 400 });
     if (await User.exists({ name })) return NextResponse.json({ error: "That username is already taken" }, { status: 400 });
 
-    const count = await User.countDocuments({ parentTenantId: tenantKey });
-    if (count >= (tenant.maxSubUsers || 0)) {
-      return NextResponse.json({ error: `Limit reached. You can create ${tenant.maxSubUsers || 0} users.` }, { status: 400 });
+    if (!canGoDeeper(main, levelOf(tenant))) return NextResponse.json({ error: "You can't add users. Your plan does not allow it." }, { status: 400 });
+    if ((await freeSlots(main, tenant, tenantKey)) < 1) {
+      return NextResponse.json({ error: isMain ? `Limit reached. Your account can have ${tenant.maxSubUsers || 0} users in total.` : "You can't add more users. Ask the person who manages your account for more." }, { status: 400 });
     }
 
     const checked = checkLimits(body?.limits, tenant.limits || {});
     if (checked.error) return NextResponse.json({ error: checked.error }, { status: 400 });
     const sidebar = cleanSidebarLists(body?.sidebar?.disabled, body?.sidebar?.removed);
 
-    const created = await User.create({
+    const created: any = new User({
       name,
       password: await hashPassword(password),
       parentTenantId: tenantKey,
+      managerId: isMain ? null : String(tenant._id),
+      managerPath: isMain ? [] : [...(tenant.managerPath || []), String(tenant._id)],
       isTenant: false,
       accountStatus: "active",
       balance: 0,
@@ -152,6 +202,12 @@ export async function POST(req: Request) {
       hiddenReportActions: Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [],
     });
 
+    if (!isMain) capToManager(created, tenant);
+    const rule = (await teamRules(main, tenantKey))(tenant).mode;
+    if (rule !== "own" && Array.isArray(body?.numbers) && body.numbers.length) setShared(tenant, created, body.numbers.map(String));
+    giveByRule(tenant, created, rule);
+    await created.save();
+
     logActivity({ userId: String(created._id), type: "user_created", status: "success", actorName: tenant.name, message: `Sub-user ${created.name} created by ${tenant.name}` });
     return NextResponse.json({ success: true, user: { _id: String(created._id), name: created.name } });
   } catch (error: any) {
@@ -163,16 +219,23 @@ export async function PUT(req: Request) {
   try {
     const ctx = await tenantContext();
     if (ctx.error) return ctx.error;
-    const { tenant, tenantKey } = ctx;
+    const { tenant, tenantKey, isMain, main, mine } = ctx;
 
     const body = await req.json().catch(() => ({}));
     const { userId, action } = body || {};
+    if (action === "teamNumberMode") {
+      if (!isMain) return NextResponse.json({ error: "Only the main account can set this." }, { status: 403 });
+      if (setFromPanel(tenant)) return NextResponse.json({ error: "Your admin set this, so you can't change it." }, { status: 403 });
+      tenant.numberMode = cleanMode(body.mode);
+      tenant.numberModeBy = "";
+      await tenant.save();
+      await applyRule(tenant);
+      return NextResponse.json({ success: true });
+    }
     if (!userId) return NextResponse.json({ error: "User ID is required" }, { status: 400 });
 
-    const subUser: any = await User.findById(userId);
-    if (!subUser || String(subUser.parentTenantId || "") !== tenantKey) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
+    const subUser: any = mongoose.isValidObjectId(userId) ? await User.findOne({ ...mine, _id: userId }) : null;
+    if (!subUser) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
     if (action === "limits") {
       const checked = checkLimits(body.limits, tenant.limits || {});
@@ -219,6 +282,20 @@ export async function PUT(req: Request) {
       const wanted: string[] = Array.isArray(body.hiddenReportActions) ? body.hiddenReportActions : [];
       subUser.hiddenReportActions = Array.from(new Set([...wanted.filter((k) => REPORT_ACTIONS.includes(k)), ...own]));
       subUser.markModified("hiddenReportActions");
+    } else if (action === "userSlots") {
+      const slots = Math.max(0, Math.floor(Number(body.slots) || 0));
+      if (slots && !canGoDeeper(main, levelOf(subUser))) return NextResponse.json({ error: "This user can't add users. Your plan does not allow it." }, { status: 400 });
+      subUser.userSlots = Math.min(slots, isMain ? tenant.maxSubUsers || 0 : tenant.userSlots || 0);
+    } else if (action === "numberMode") {
+      const byId = await User.find({ parentTenantId: tenantKey, _id: { $in: subUser.managerPath || [] } }).select("name numberMode managerPath").lean();
+      const above = ruleOf([main, ...byId.sort((a: any, b: any) => (a.managerPath?.length || 0) - (b.managerPath?.length || 0))]);
+      if (above.from || setFromPanel(subUser)) return NextResponse.json({ error: "This is set higher up, so you can't change it here." }, { status: 403 });
+      subUser.numberMode = cleanMode(body.mode);
+      subUser.numberModeBy = "";
+    } else if (action === "numbers") {
+      if (!Array.isArray(body.numbers)) return NextResponse.json({ error: "Choose the numbers to share" }, { status: 400 });
+      if (body.numbers.length && (await teamRules(main, tenantKey))(subUser).mode === "own") return NextResponse.json({ error: "This user must use their own number, so you can't share one." }, { status: 400 });
+      setShared(tenant, subUser, body.numbers.map(String));
     } else if (action === "credentials") {
       const name = String(body.name || "").trim();
       const password = String(body.password || "");
@@ -230,12 +307,19 @@ export async function PUT(req: Request) {
         const weak = passwordProblem(password);
         if (weak) return NextResponse.json({ error: weak }, { status: 400 });
         subUser.password = await hashPassword(password);
+        subUser.passwordChange = { at: new Date(), by: tenant.name };
       }
     } else {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
 
+    // Nobody has more than the user directly above them
+    const manager: any = !subUser.managerId ? null : subUser.managerId === String(tenant._id) ? tenant : await User.findById(subUser.managerId);
+    if (manager) capToManager(subUser, manager);
     await subUser.save();
+    await capTeamOf(subUser);
+    if (action === "numbers") await refreshShared(subUser._id);
+    if (action === "numberMode") await applyRule(subUser);
     logActivity({ userId: String(subUser._id), type: "account_changed", status: "success", actorName: tenant.name, message: `Sub-user ${action} changed by ${tenant.name}` });
     return NextResponse.json({ success: true });
   } catch (error: any) {
@@ -249,10 +333,8 @@ export async function DELETE(req: Request) {
     if (ctx.error) return ctx.error;
     const userId = new URL(req.url).searchParams.get("userId");
     if (!userId) return NextResponse.json({ error: "User ID is required" }, { status: 400 });
-    const subUser: any = await User.findById(userId).select("parentTenantId name");
-    if (!subUser || String(subUser.parentTenantId || "") !== ctx.tenantKey) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
+    const subUser: any = mongoose.isValidObjectId(userId) ? await User.findOne({ ...ctx.mine, _id: userId }).select("name") : null;
+    if (!subUser) return NextResponse.json({ error: "User not found" }, { status: 404 });
     await removeAccount(String(subUser._id), { mode: "user", by: ctx.tenant.name, message: `Sub-user ${subUser.name} deleted by ${ctx.tenant.name}` });
     return NextResponse.json({ success: true });
   } catch (error: any) {

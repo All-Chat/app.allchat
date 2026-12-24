@@ -11,6 +11,7 @@ import { getServerSession } from "next-auth";
 import mongoose from "mongoose";
 
 import { connectDB } from "@/lib/mongodb";
+import { orderMatch } from "@/lib/number-owners";
 import { authOptions } from "@/lib/auth";
 import Order from "@/models/Order";
 import { changeOrderStatus } from "@/lib/orders";
@@ -32,7 +33,9 @@ export async function GET(request: NextRequest) {
     if (!userId) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
 
     const params = request.nextUrl.searchParams;
-    const filter: any = { userId };
+    // Also orders another dashboard with the same WhatsApp number received
+    const mine = await orderMatch(userId);
+    const filter: any = { $and: [mine] };
     const status = params.get("status");
     const payment = params.get("payment");
     const q = (params.get("q") || "").trim();
@@ -40,16 +43,18 @@ export async function GET(request: NextRequest) {
     if (payment && ["UNPAID", "PENDING", "PAID", "REFUNDED"].includes(payment)) filter.paymentStatus = payment;
     if (q) {
       const safe = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/^#/, "");
-      filter.$or = [
-        { orderNumber: { $regex: safe, $options: "i" } },
-        { phone: { $regex: safe.replace(/\D/g, "") || safe } },
-        { customerName: { $regex: safe, $options: "i" } },
-      ];
+      filter.$and.push({
+        $or: [
+          { orderNumber: { $regex: safe, $options: "i" } },
+          { phone: { $regex: safe.replace(/\D/g, "") || safe } },
+          { customerName: { $regex: safe, $options: "i" } },
+        ],
+      });
     }
 
     const orders = await Order.find(filter).select("-events").sort({ createdAt: -1 }).limit(500).lean();
     const counts = await Order.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      { $match: mine },
       { $group: { _id: "$status", count: { $sum: 1 }, total: { $sum: "$total" } } },
     ]);
 
@@ -71,7 +76,10 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, message: "Invalid order or status." }, { status: 400 });
     }
 
-    const result = await changeOrderStatus(String(body.id), userId, body.status, {
+    // The order keeps the settings of the dashboard that received it
+    const order: any = await Order.findOne({ $and: [{ _id: body.id }, await orderMatch(userId)] }).select("userId").lean();
+    if (!order) return NextResponse.json({ success: false, message: "Order not found." }, { status: 404 });
+    const result = await changeOrderStatus(String(body.id), String(order.userId), body.status, {
       notify: body.notify !== false,
       force: !!body.force,
       by: userId,

@@ -16,14 +16,13 @@ import {
   Menu,
   Keyboard,
   Home,
-  ArrowLeftRight,
-  Check,
   Loader2,
   Undo2,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { useSession, signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
+import DashboardSwitcher, { type Account } from "./DashboardSwitcher";
 import CommandPalette, { pushRecent } from "./CommandPalette";
 import { pageMeta } from "./navConfig";
 import { useBrand } from "./BrandProvider";
@@ -51,9 +50,9 @@ export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Dashboard switching (tenants only): the tenant's own account and its sub-users
+  // Dashboard switching: your own account and everyone below it
   const { update: updateSession } = useSession();
-  const [switchable, setSwitchable] = useState<{ id: string; name: string; main: boolean; suspended: boolean; numbers: number }[]>([]);
+  const [switchable, setSwitchable] = useState<Account[]>([]);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const currentId = String((session?.user as any)?.id || "");
   const originalId = String((session?.user as any)?.originalId || currentId);
@@ -259,43 +258,12 @@ export default function Navbar() {
                     <span className="hidden md:block text-sm font-semibold text-slate-700 max-w-[120px] truncate">{userName}</span>
                   </button>
                   {menuOpen && (
-                    <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl ac-animate-scale-in origin-top-right">
+                    <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl ac-animate-scale-in origin-top-right">
                       <div className="px-3 py-2.5 border-b border-slate-100 mb-1">
                         <p className="text-sm font-semibold text-slate-900 truncate">{userName}</p>
                         <p className="text-xs text-slate-500 truncate">{session?.user?.email}</p>
                       </div>
-                      {switchable.length > 1 && (
-                        <div className="mb-1 border-b border-slate-100 pb-1">
-                          <p className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                            <ArrowLeftRight className="h-3 w-3" /> Switch dashboard
-                          </p>
-                          <div className="max-h-56 overflow-y-auto">
-                            {switchable.map((a) => {
-                              const active = a.id === currentId;
-                              return (
-                                <button
-                                  key={a.id}
-                                  onClick={() => switchTo(a.id)}
-                                  disabled={a.suspended || !!switchingTo}
-                                  title={a.suspended ? "This account is suspended" : undefined}
-                                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm disabled:opacity-50 ${active ? "bg-emerald-50 text-emerald-800" : "text-slate-700 hover:bg-slate-50"}`}
-                                >
-                                  <span className={`h-6 w-6 shrink-0 rounded-md text-[10px] font-bold flex items-center justify-center ${a.main ? "bg-slate-800 text-white" : "bg-sky-100 text-sky-700"}`}>
-                                    {a.name.slice(0, 2).toUpperCase()}
-                                  </span>
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block truncate font-medium">{a.name}</span>
-                                    <span className="block text-[10px] text-slate-400">
-                                      {a.main ? "Main account" : a.suspended ? "Suspended" : `Sub-user · ${a.numbers} number${a.numbers === 1 ? "" : "s"}`}
-                                    </span>
-                                  </span>
-                                  {switchingTo === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : active ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : null}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                      {switchable.length > 1 && <DashboardSwitcher accounts={switchable} currentId={currentId} switchingTo={switchingTo} onSwitch={switchTo} />}
                       <MenuLink href="/settings" icon={Settings} label="Settings" />
                       <MenuLink href="/billing/history" icon={ReceiptText} label="Transactions" />
                       <button
@@ -336,7 +304,7 @@ export default function Navbar() {
             disabled={!!switchingTo}
             className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100 disabled:opacity-50"
           >
-            {switchingTo === originalId ? <Loader2 className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Back to main account
+            {switchingTo === originalId ? <Loader2 className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Back to my account
           </button>
         </div>
       )}

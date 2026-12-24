@@ -9,6 +9,7 @@ import User from "@/models/User";
 import DeletedUser from "@/models/DeletedUser";
 import ActivityLog from "@/models/ActivityLog";
 import { logActivity } from "@/lib/activity";
+import { handOverTeam } from "@/lib/shared-numbers";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 
 export class DeletionError extends Error {
@@ -61,6 +62,7 @@ export async function removeAccount(userId: string, opts: { mode: "user" | "all"
     { upsert: true }
   );
   await stopSending(userId);
+  if (account.parentTenantId) await handOverTeam(account);
   // Logged before deleting, so the event is still linked to the right reseller
   await logActivity({ userId, type: "user_deleted", status: "info", actorName: opts.by, message: opts.message });
   await User.deleteOne({ _id: userId });
@@ -186,6 +188,10 @@ export async function restoreAccount(userId: string, body: { name?: unknown; pas
     const ids = (a.whatsappNumbers || []).map((n: any) => n.whatsappPhoneNumberId).filter(Boolean);
     if (ids.length && (await User.exists({ "whatsappNumbers.whatsappPhoneNumberId": { $in: ids } }))) notes.push("One of its WhatsApp numbers is now also in another account. Remove it from one of them.");
     // The old two-factor code is dropped: the admin gives a new password
+    // The user above may be gone, or have moved: take its place in the tree from there
+    const manager: any = a.managerId ? await User.findOne({ _id: a.managerId, parentTenantId: a.parentTenantId }).select("managerPath").lean() : null;
+    a.managerId = manager ? String(manager._id) : null;
+    a.managerPath = manager ? [...(manager.managerPath || []), String(manager._id)] : [];
     const { twoFactor: _old, ...rest } = a;
     void _old;
     await User.collection.insertOne({ ...rest, _id: new mongoose.Types.ObjectId(userId), name, password: hashed, updatedAt: new Date() });

@@ -67,9 +67,11 @@ export async function saveDeliveryUpdates(onWork?: (working: boolean) => void): 
     rows.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
     const ids = [...new Set(rows.map((r) => r.wamid))];
     const [messages, reports]: [any[], any[]] = await Promise.all([
-      Message.find({ whatsappMessageId: { $in: ids } }).select("whatsappMessageId").lean(),
+      Message.find({ whatsappMessageId: { $in: ids } }).select("whatsappMessageId userId").lean(),
       CampaignReport.find({ sentWamid: { $in: ids } }).select("sentWamid").lean(),
     ]);
+    // A number can be in several dashboards: the one that sent the message hears about it
+    const senderOf = new Map(messages.map((m) => [m.whatsappMessageId, m.userId]));
     const haveMessage = new Set(messages.map((m) => m.whatsappMessageId));
     const reportOf = new Map(reports.map((r) => [r.sentWamid, r._id]));
 
@@ -109,7 +111,7 @@ export async function saveDeliveryUpdates(onWork?: (working: boolean) => void): 
     // Connected apps hear about each update once
     for (const r of rows)
       if (!r.tries)
-        emitEvent(r.userId, "message.status", {
+        emitEvent(senderOf.get(r.wamid) || r.userId, "message.status", {
           messageId: r.wamid,
           phone: r.phone,
           status: r.status,

@@ -24,7 +24,7 @@ export async function GET() {
   await connectDB();
   const users: any[] = await User.find({ "whatsappNumbers.0": { $exists: true } }).select("name whatsappNumbers").lean();
   const numbers = users
-    .flatMap((u) => u.whatsappNumbers.map((n: any) => publicSetup(u, n)))
+    .flatMap((u) => u.whatsappNumbers.filter((n: any) => !n.sharedFrom).map((n: any) => publicSetup(u, n)))
     .sort((a, b) => new Date(b.addedAt || 0).getTime() - new Date(a.addedAt || 0).getTime());
   return NextResponse.json({ success: true, numbers });
 }
