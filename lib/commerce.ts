@@ -618,9 +618,10 @@ export async function uploadTemplateSampleHandle(
   token: string,
   buffer: Buffer,
   fileName: string,
-  mimeType: string
+  mimeType: string,
+  tokenAppId?: string
 ): Promise<string> {
-  const appId = process.env.META_APP_ID || "";
+  const appId = tokenAppId || process.env.META_APP_ID || "";
   if (!appId) throw new Error("META_APP_ID is missing in environment variables.");
 
   const params = new URLSearchParams({
