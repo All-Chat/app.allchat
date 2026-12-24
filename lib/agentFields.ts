@@ -38,5 +38,8 @@ export function pickAgentFields(body: any): Record<string, any> {
   if (body.language === 'english' || body.language === 'hindi') out.language = body.language;
   if (['professional', 'friendly', 'formal'].includes(body.tone)) out.tone = body.tone;
   if (typeof body.active === 'boolean') out.active = body.active;
+  if (typeof body.voiceNotes === 'boolean') out.voiceNotes = body.voiceNotes;
+  if (body.channels && typeof body.channels === 'object')
+    out.channels = { whatsapp: body.channels.whatsapp !== false, facebook: body.channels.facebook === true, instagram: body.channels.instagram === true };
   return out;
 }

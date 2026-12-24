@@ -10,7 +10,7 @@ import User from "@/models/User";
 import Message from "@/models/Message";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForRecipient } from "@/lib/billing";
+import { takeBalance, getPriceForRecipient } from "@/lib/billing";
 import mongoose from "mongoose";
 
 const TransactionSchema = new mongoose.Schema({
@@ -233,7 +233,8 @@ export async function POST(req: Request) {
     }
 
     if (totalDeducted > 0) {
-      await payer.save();
+      // Only the difference: a recharge made while this was running stays
+      payer.balance = await takeBalance(payer._id, totalDeducted);
       await Transaction.create({
         userId: payer._id,
         type: "campaign_usage",

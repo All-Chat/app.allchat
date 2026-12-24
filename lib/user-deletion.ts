@@ -41,6 +41,7 @@ async function stopSending(userId: string) {
     stop("sheetcampaigns", ["running", "scheduled"], "stopped"),
     stop("telegrambroadcasts", ["scheduled", "sending"], "stopped"),
     stop("socialposts", ["scheduled"], "draft"),
+    stop("scheduledmessages", ["pending"], "cancelled"),
   ]);
 }
 

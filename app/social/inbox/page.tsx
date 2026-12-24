@@ -6,7 +6,7 @@ import { mediaSrc } from "@/components/meta/mediaSrc";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MessageSquareMore, Search, Send, ImagePlus, CheckCheck, AlertCircle, Clock, Lock, Zap, Plus, X, CheckCircle2, RotateCcw, ArrowLeft,
-  ExternalLink, Inbox, Trash2, MailOpen,
+  ExternalLink, Inbox, Trash2, MailOpen, Bot,
 } from "lucide-react";
 import { MetaPage, useMetaStatus, useToast, api, card, btn, input, PlatformIcon, timeAgo, timeLeft, Spinner, EmptyState, NoAccounts } from "@/components/meta/MetaUI";
 import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
@@ -42,7 +42,7 @@ export default function SocialInboxPage() {
   const [tab, setTab] = useState<"all" | "unread" | "open" | "done">("all");
   const [q, setQ] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [thread, setThread] = useState<{ conversation: any; messages: any[] } | null>(null);
+  const [thread, setThread] = useState<{ conversation: any; messages: any[]; aiActive?: boolean } | null>(null);
   const [threadBusy, setThreadBusy] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -159,6 +159,17 @@ export default function SocialInboxPage() {
     await api(`/api/meta/inbox/${activeId}`, { method: "PATCH", json: { status: s } }).catch((e) => show(e.message, "error"));
     show(s === "done" ? "Marked as done." : "Reopened.");
     loadList();
+    loadThread(activeId, true);
+  };
+  const toggleAi = async () => {
+    if (!activeId || !conv) return;
+    const aiPaused = !conv.aiPaused;
+    try {
+      await api(`/api/meta/inbox/${activeId}`, { method: "PATCH", json: { aiPaused } });
+      show(aiPaused ? "AI stopped for this chat. You can take over." : "AI will reply in this chat again.");
+    } catch (e: any) {
+      show(e.message, "error");
+    }
     loadThread(activeId, true);
   };
   const markUnread = async () => {
@@ -295,6 +306,11 @@ export default function SocialInboxPage() {
                     <p className="truncate text-sm font-semibold text-slate-900">{conv.participantName}</p>
                     <p className="text-xs text-slate-500">{conv.platform === "instagram" ? `Instagram${conv.participantUsername ? ` · @${conv.participantUsername}` : ""}` : "Messenger"}</p>
                   </div>
+                  {(thread?.aiActive || conv.aiPaused) && (
+                    <button onClick={toggleAi} title={conv.aiPaused ? "The AI is paused in this chat" : "Stop the AI in this chat only"} className={btn.secondary}>
+                      <Bot className="h-4 w-4" /> {conv.aiPaused ? "Resume AI" : "Pause AI"}
+                    </button>
+                  )}
                   <button onClick={markUnread} className={btn.ghost} title="Mark unread">
                     <MailOpen className="h-4 w-4" />
                   </button>
@@ -334,6 +350,8 @@ export default function SocialInboxPage() {
                                 a.type === "image" && a.url ? (
                                   // eslint-disable-next-line @next/next/no-img-element
                                   <img key={i} src={mediaSrc(a.url)} alt="" className="mb-1 max-h-60 rounded-lg" />
+                                ) : a.type === "audio" && a.url ? (
+                                  <audio key={i} controls src={a.url} className="mb-1 w-56 max-w-full" />
                                 ) : a.url ? (
                                   <a key={i} href={a.url} target="_blank" rel="noreferrer" className="mb-1 flex items-center gap-1 underline">
                                     📎 {a.type} <ExternalLink className="h-3 w-3" />

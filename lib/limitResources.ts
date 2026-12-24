@@ -10,6 +10,11 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "testMessages", label: "Test Messages", group: "Messaging", description: "Test message sends" },
   { key: "whatsappNumbers", label: "WhatsApp Numbers", group: "Messaging", description: "Multiple WA numbers per user" },
   { key: "webWidgets", label: "Website Chat Widgets", group: "Messaging", description: "WhatsApp chat buttons for websites (Website Chat Widget)" },
+  // Live Chat
+  { key: "voiceNotes", label: "Voice Notes", group: "Live Chat", description: "Voice notes recorded and sent from Live Chat" },
+  { key: "scheduledMessages", label: "Send Later Messages", group: "Live Chat", description: "Live Chat messages planned for a later time" },
+  { key: "paymentLinks", label: "Payment Links", group: "Live Chat", description: "Razorpay payment links sent from Live Chat" },
+  { key: "whatsappAlerts", label: "WhatsApp Alerts", group: "Live Chat", description: "Low balance, number and template alerts sent to this account on WhatsApp" },
   // Telegram
   { key: "telegramBroadcasts", label: "Telegram Broadcasts", group: "Telegram", description: "Broadcasts sent to everyone who started the Telegram bot (drafts are free)" },
   { key: "telegramReplies", label: "Telegram Inbox Replies", group: "Telegram", description: "Replies sent from the Telegram Inbox to people who messaged the bot" },
@@ -25,6 +30,8 @@ export const LIMIT_RESOURCE_DEFS = [
   // Automation
   { key: "workflows", label: "Workflows", group: "Automation", description: "Automation workflow creation" },
   { key: "aiAgents", label: "AI Agents", group: "Automation", description: "AI Agent creation" },
+  { key: "aiSocialReplies", label: "AI Replies on Instagram & Facebook", group: "Automation", description: "Answers the AI Agent sends on Instagram and Messenger" },
+  { key: "aiVoiceNotes", label: "Voice Notes Read by AI", group: "Automation", description: "Customer voice notes the AI Agent listens to" },
   { key: "tags", label: "Tags", group: "Automation", description: "Contact & group tag creation" },
   // Segments
   { key: "segments", label: "Segments", group: "Segments", description: "Contact segment creation" },
@@ -40,11 +47,13 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "sheetCampaigns", label: "Sheet Campaigns", group: "Sheets", description: "Sheet sync campaign creation" },
   // Leads & Appointments
   { key: "leadTypes", label: "Lead Types", group: "Leads", description: "Lead type / pipeline stage creation" },
+  { key: "leadAlerts", label: "New Lead Alerts", group: "Leads", description: "Alerts when a new lead comes into a pipeline (leads that come together count as one)" },
   { key: "appointments", label: "Appointments", group: "Appointments", description: "Manually booked appointments" },
   // Social Media & Meta (counted on the account owner; team members share it)
   { key: "socialAccounts", label: "Connected Pages & Instagram", group: "Social & Meta Ads", description: "Facebook Pages + Instagram accounts that can be switched on at the same time (use Total)" },
   { key: "socialPosts", label: "Social Posts", group: "Social & Meta Ads", description: "Posts, reels and stories published or scheduled (drafts are free)" },
   { key: "socialReplies", label: "Inbox & Comment Replies", group: "Social & Meta Ads", description: "Messenger / Instagram DM replies and comment replies sent from AllChat" },
+  { key: "commentWorkflows", label: "Instagram & Facebook Workflow Messages", group: "Social & Meta Ads", description: "Messages and comment answers sent by workflows, e.g. comment to message" },
   { key: "metaAdCampaigns", label: "Meta Ad Campaigns", group: "Social & Meta Ads", description: "Facebook & Instagram ad campaigns created from AllChat" },
   { key: "leadWhatsApp", label: "Lead Ads WhatsApp Messages", group: "Social & Meta Ads", description: "Automatic or manual WhatsApp messages sent to Lead Ads leads (wallet is charged as well)" },
 ] as const;

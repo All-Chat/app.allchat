@@ -4,7 +4,9 @@ import Agent from "@/models/Agent";
 import AiProvider from "@/models/AiProvider";
 import ChatNote from "@/models/ChatNote";
 import ChatSetting from "@/models/ChatSetting";
+import ChatPayment from "@/models/ChatPayment";
 import Message from "@/models/Message";
+import ScheduledMessage from "@/models/ScheduledMessage";
 import { chatTarget, fail, getChatScope, phoneForms } from "@/lib/chat-scope";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -19,7 +21,7 @@ export async function GET(req: Request) {
     if ("error" in t) return fail(t.error!, t.status);
 
     const chat = { phoneNumberId: t.number.phoneNumberId, phone: t.phone };
-    const [last, setting, notes, ad, agent, provider]: any[] = await Promise.all([
+    const [last, setting, notes, ad, agent, provider, scheduled, payments]: any[] = await Promise.all([
       Message.findOne({ phone: { $in: phoneForms(t.phone) }, whatsappPhoneNumberId: t.number.phoneNumberId, direction: "in" })
         .sort({ createdAt: -1 })
         .select("createdAt")
@@ -27,8 +29,10 @@ export async function GET(req: Request) {
       ChatSetting.findOne(chat).lean(),
       ChatNote.find({ tenantId: scope.tenantId, phone: t.phone }).sort({ createdAt: 1 }).limit(300).lean(),
       AdReferral.findOne(chat).sort({ clickedAt: -1 }).select("headline body sourceId sourceUrl sourceType clickedAt").lean(),
-      Agent.exists({ userId: t.number.ownerId, active: true }),
+      Agent.exists({ userId: t.number.ownerId, active: true, "channels.whatsapp": { $ne: false } }),
       AiProvider.exists({ userId: t.number.ownerId, enabled: true }),
+      ScheduledMessage.find({ ...chat, status: { $in: ["pending", "sending", "failed"] } }).sort({ sendAt: 1 }).limit(25).select("text sendAt status error createdByName").lean(),
+      ChatPayment.find({ ...chat, $or: [{ status: "PENDING", linkId: { $ne: "" }, createdAt: { $gt: new Date(Date.now() - 30 * DAY) } }, { status: "PAID", paidAt: { $gt: new Date(Date.now() - DAY) } }] }).sort({ createdAt: -1 }).limit(5).select("amount note url status createdAt paidAt").lean(),
     ]);
 
     const ends = last ? new Date(last.createdAt).getTime() + DAY : 0;
@@ -41,6 +45,8 @@ export async function GET(req: Request) {
       aiPaused: !!setting?.aiPaused,
       pausedByName: setting?.pausedByName || "",
       ad: ad || null,
+      scheduled,
+      payments,
       notes: notes.map((n: any) => ({
         _id: String(n._id),
         text: n.text,

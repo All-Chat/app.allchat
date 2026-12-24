@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { dropOldModel } from "../lib/fresh-model";
 
 const WorkflowSchema = new mongoose.Schema({
   userId: {
@@ -49,6 +50,20 @@ const WorkflowSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
+  /** Instagram and Facebook only: started by a comment on a post, or by a message (lib/social-flow.ts) */
+  triggerType: { type: String, enum: ["message", "comment"], default: "message" },
+  comment: {
+    /** Empty = every post */
+    posts: { type: [{ _id: false, id: String, text: String, image: String }], default: [] },
+    /** One of these is written under the comment */
+    replies: { type: [String], default: [] },
+    oncePerPerson: { type: Boolean, default: true },
+  },
+  social: {
+    runs: { type: Number, default: 0 },
+    lastAt: { type: Date, default: null },
+    lastError: { type: String, default: "" },
+  },
   active: {
     type: Boolean,
     default: true,
@@ -58,6 +73,8 @@ const WorkflowSchema = new mongoose.Schema({
 // ✅ CRITICAL: Compound index for fast webhook lookup
 WorkflowSchema.index({ wabaPhoneNumberId: 1, active: 1 });
 WorkflowSchema.index({ userId: 1, wabaPhoneNumberId: 1, active: 1 });
+
+dropOldModel("Workflow", WorkflowSchema);
 
 export default mongoose.models.Workflow ||
   mongoose.model("Workflow", WorkflowSchema);

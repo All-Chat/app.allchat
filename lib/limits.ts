@@ -58,6 +58,14 @@ const LABELS: Record<string, string> = {
   socialReplies: "inbox and comment replies",
   metaAdCampaigns: "Meta ad campaigns",
   leadWhatsApp: "Lead Ads WhatsApp messages",
+  voiceNotes: "voice notes",
+  scheduledMessages: "send later messages",
+  paymentLinks: "payment links",
+  whatsappAlerts: "WhatsApp alerts",
+  leadAlerts: "new lead alerts",
+  aiSocialReplies: "AI replies on Instagram and Facebook",
+  aiVoiceNotes: "voice notes read by AI",
+  commentWorkflows: "Instagram and Facebook workflow messages",
 };
 
 export async function checkLimit(userId: string, resource: LimitResource): Promise<LimitCheckResult> {
@@ -92,7 +100,7 @@ export async function checkLimit(userId: string, resource: LimitResource): Promi
     limit: maxAllowed,
     period: limit.period,
     currentUsage: usage.count,
-    message: allowed ? undefined : `Limit reached: you can create ${maxAllowed} ${label} ${per} (used ${usage.count}). Contact your admin to increase it.`,
+    message: allowed ? undefined : `Limit reached: you can use ${maxAllowed} ${label} ${per} (used ${usage.count}). Contact your admin to increase it.`,
   };
 }
 

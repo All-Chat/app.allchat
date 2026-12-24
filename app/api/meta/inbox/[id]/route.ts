@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import mongoose from "mongoose";
+import Agent from "@/models/Agent";
 import SocialConversation from "@/models/SocialConversation";
 import SocialMessage from "@/models/SocialMessage";
 import { metaRoute, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
@@ -25,7 +26,9 @@ export const GET = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   if (before) q.timestamp = { $lt: new Date(before) };
   const msgs = await SocialMessage.find(q).sort({ timestamp: -1 }).limit(60).lean();
   if (c.unread) await SocialConversation.updateOne({ _id: c._id }, { $set: { unread: 0 } });
+  const agent = await Agent.exists({ userId: actor.ownerId, active: true, [`channels.${c.platform}`]: true });
   return Response.json({
+    aiActive: !!agent,
     conversation: { ...c.toObject(), id: String(c._id), unread: 0, window: replyWindow(c.lastInboundAt) },
     messages: msgs.reverse(),
     hasMore: msgs.length === 60,
@@ -53,13 +56,14 @@ export const POST = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   }
 });
 
-/** { status: "open" | "done" } or { unread: 0 } */
+/** { status: "open" | "done" }, { markUnread } or { aiPaused } */
 export const PATCH = metaRoute(async (actor, req: Request, { params }: Ctx) => {
   requirePage(actor, "/social/inbox");
   await requireCan(actor, "engage");
   const c = await conv(actor.ownerId, (await params).id);
   const b = await req.json().catch(() => ({}));
   if (b.status === "open" || b.status === "done") c.status = b.status;
+  if (typeof b.aiPaused === "boolean") c.aiPaused = b.aiPaused;
   if (b.markUnread) c.unread = Math.max(1, c.unread);
   await c.save();
   return Response.json({ success: true });

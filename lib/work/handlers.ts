@@ -29,6 +29,7 @@ const JOBS: Record<string, Record<string, (d: any) => Promise<unknown>>> = {
   },
   integrations: {
     event: async (d) => (await import("@/lib/integrations/server")).deliverEvent(d.connectionId, d.type, d.data),
+    "number-health": async (d) => (await import("@/lib/number-health")).checkNumberHealth(d.wabaId),
   },
 };
 
@@ -133,7 +134,8 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
       return n + (lead ? await nowAndThen("carts", 60_000, async () => (await import("@/lib/stores/service")).runDueCartReminders()) : 0);
     }
     case "followups":
-      return (await import("@/lib/chat-follow-ups")).sendOneFollowUp();
+      if (lead) await nowAndThen("leads", 15_000, async () => (await import("@/lib/lead-alerts")).checkNewLeads().catch((e: any) => (console.error("[lead alerts]", e?.message), 0)));
+      return (await (await import("@/lib/chat-follow-ups")).sendOneFollowUp()) + (await (await import("@/lib/scheduled-messages")).sendOneScheduled());
     case "social": {
       const n = await runJobs("social", 1, onWork);
       return n + (lead ? await nowAndThen("posts", 30_000, async () => (await import("@/lib/meta-publish")).publishDuePosts()) : 0);
@@ -144,6 +146,12 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
     }
     case "integrations": {
       const n = await runJobs("integrations", 5, onWork);
+      if (lead) {
+        const quiet = (e: any) => (console.error("[alerts]", e?.message || e), 0);
+        await nowAndThen("recharges", 60_000, async () => (await import("@/lib/recharge")).checkOpenRecharges().catch(quiet));
+        await nowAndThen("balances", 5 * 60_000, async () => (await import("@/lib/alerts")).checkBalances().catch(quiet));
+        await nowAndThen("health", 3 * 3600_000, async () => (await import("@/lib/number-health")).checkNumberHealth().catch(quiet));
+      }
       return n + (lead ? await nowAndThen("contacts", 10 * 60_000, async () => (await import("@/lib/google-workspace")).runDueGoogleContactsSyncs()) : 0);
     }
     default:

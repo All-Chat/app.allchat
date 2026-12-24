@@ -6,13 +6,15 @@
 import { useEffect, useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import {
-  AlertCircle, Building2, CheckCircle2, Clock, Cog, ExternalLink, FileSpreadsheet, FileText, Loader2,
+  AlertCircle, BellRing, Building2, CheckCircle2, Clock, Cog, ExternalLink, FileSpreadsheet, FileText, Loader2,
   Pencil, Phone, Plug, PlusCircle, Save, ShieldCheck, Trash2, Users, Wallet, X,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import Sidebar from "@/components/Sidebar";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import SecurityCard from "@/components/SecurityCard";
+import AddBalanceCard from "@/components/AddBalanceCard";
+import AlertSettingsCard from "@/components/AlertSettingsCard";
 import BusinessDetailsCard from "@/components/BusinessDetailsCard";
 import WhatsAppProfileEditor from "@/components/WhatsAppProfileEditor";
 import LegalStatusCard from "@/components/LegalStatusCard";
@@ -35,6 +37,7 @@ declare global {
 const TABS = [
   { id: "numbers", label: "WhatsApp numbers", icon: Phone },
   { id: "billing", label: "Billing", icon: Wallet },
+  { id: "alerts", label: "Alerts", icon: BellRing },
   { id: "business", label: "Business details", icon: Building2 },
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "security", label: "Security", icon: ShieldCheck },
@@ -815,7 +818,10 @@ const handleEmbeddedSignup = () => {
                         : "You can't send messages right now. Please recharge your account."}
                   </p>
                 </div>
+                <AddBalanceCard onAdded={fetchSettings} />
               </section>
+
+              <section hidden={tab !== "alerts"}><AlertSettingsCard /></section>
 
               <section hidden={tab !== "business"}><BusinessDetailsCard /></section>
 

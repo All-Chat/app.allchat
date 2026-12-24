@@ -10,6 +10,7 @@ import CampaignReport from "@/models/CampaignReport";
 import Message from "@/models/Message";
 import User from "@/models/User";
 import { Cache } from "@/lib/queue";
+import { readCampaignStats, type SavedStats } from "@/lib/campaign-stats";
 import { getPriceForRecipient } from "@/lib/billing";
 import {
   BUCKETS, Counts, emptyCounts, deriveMetrics, round2, ReportLite, ReportEvidence,
@@ -67,6 +68,34 @@ export async function statsForCampaigns(campaigns: { _id: any; totalMessages?: n
     out[id] = { counts: t.counts, docs: t.docs, totalMessages, cost: round2(t.cost), metrics: deriveMetrics(t.counts, missing) };
   }
   return out;
+}
+
+const BY_STATUS = ["sent", "delivered", "read", "replied", "failed", "invalid", "duplicate"] as const;
+
+/** The same numbers as statsForCampaigns, from what was counted and saved before. */
+export function statsFromSaved(s: SavedStats, totalMessages?: number): CampaignStats {
+  const counts = emptyCounts();
+  for (const k of BY_STATUS) counts[k] = Number(s[k]) || 0;
+  counts.pending = Math.max(0, s.docCount - BY_STATUS.reduce((n, k) => n + counts[k], 0));
+  const total = Number(totalMessages) || s.docCount;
+  return { counts, docs: s.docCount, totalMessages: total, cost: round2(s.charged), metrics: deriveMetrics(counts, Math.max(0, total - s.docCount)) };
+}
+
+/**
+ * Numbers for lists: the saved ones, at once. A campaign that was never counted shows the numbers kept on the campaign
+ * itself until the worker has counted it. `refreshing` = ask again in a moment.
+ */
+export async function savedStatsFor(campaigns: any[]): Promise<{ stats: Record<string, CampaignStats>; refreshing: boolean }> {
+  const { stats, refreshing } = await readCampaignStats(campaigns, { calm: true });
+  const out: Record<string, CampaignStats> = {};
+  for (const c of campaigns) {
+    const id = String(c._id);
+    const live = c.liveStats || {};
+    const known = BY_STATUS.reduce((n, k) => n + (Number(live[k]) || 0), 0);
+    const s = stats.get(id) || ({ ...Object.fromEntries(BY_STATUS.map((k) => [k, Number(live[k]) || 0])), docCount: known, charged: Number(c.totalDeducted) || 0 } as SavedStats);
+    out[id] = statsFromSaved(s, c.totalMessages);
+  }
+  return { stats: out, refreshing };
 }
 
 /** Combined stats: add buckets, then derive rates from the sums (never average percentages). */

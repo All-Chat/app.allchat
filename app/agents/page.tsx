@@ -40,6 +40,8 @@ interface AgentForm {
   website: string;
   address: string;
   businessHours: string;
+  channels: { whatsapp: boolean; facebook: boolean; instagram: boolean };
+  voiceNotes: boolean;
   details: string;
   greeting: string;
   fallbackMessage: string;
@@ -116,6 +118,8 @@ const EMPTY_FORM: AgentForm = {
   details: "",
   greeting: "",
   fallbackMessage: DEFAULT_FALLBACKS.english,
+  channels: { whatsapp: true, facebook: false, instagram: false },
+  voiceNotes: false,
 };
 
 const inputCls =
@@ -283,6 +287,10 @@ export default function AgentsPage() {
       toast.error("Replace the [example] lines in the knowledge base with your real information.");
       return;
     }
+    if (!Object.values(form.channels).some(Boolean)) {
+      toast.error("Choose at least one place where the agent answers.");
+      return;
+    }
     setSaving(true);
     try {
       const url = editingId ? `/api/agents/${editingId}` : "/api/agents";
@@ -300,7 +308,7 @@ export default function AgentsPage() {
       }
 
       if (data.success) {
-        toast.success(editingId ? "Agent updated" : "Agent created. Activate it to start replying on WhatsApp.");
+        toast.success(editingId ? "Agent updated" : "Agent created. Activate it to start replying.");
         handleReset();
         fetchAgents();
       } else {
@@ -330,6 +338,8 @@ export default function AgentsPage() {
       details: agent.details || "",
       greeting: agent.greeting || "",
       fallbackMessage: agent.fallbackMessage || "",
+      channels: { whatsapp: agent.channels?.whatsapp !== false, facebook: agent.channels?.facebook === true, instagram: agent.channels?.instagram === true },
+      voiceNotes: agent.voiceNotes === true,
     });
     setTestMessages([]);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -360,7 +370,7 @@ export default function AgentsPage() {
     const action = currentStatus ? "Deactivate" : "Activate";
     const note = currentStatus
       ? "It will stop replying to customers."
-      : "It will reply to WhatsApp messages that no workflow handles. Any other active agent will be turned off.";
+      : "It will reply to messages that no workflow handles, in the places you chose. Any other active agent will be turned off.";
     if (!confirm(`${action} this agent? ${note}`)) return;
 
     setActivatingId(id);
@@ -433,7 +443,7 @@ export default function AgentsPage() {
           <PageHeader
             icon={Bot}
             title="AI Agents"
-            description="A virtual assistant that answers your customers on WhatsApp, around the clock, using your business information."
+            description="A virtual assistant that answers your customers on WhatsApp, Instagram and Facebook, around the clock, using your business information."
             actions={
               <>
                 {agentLimit && (
@@ -463,7 +473,7 @@ export default function AgentsPage() {
                 <Zap size={18} />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Live on WhatsApp</p>
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Live now</p>
                 {loading ? (
                   <p className="text-sm text-slate-400 mt-1">Checking…</p>
                 ) : activeAgent ? (
@@ -486,7 +496,7 @@ export default function AgentsPage() {
                 {[
                   { icon: Building2, title: "1. Add your information", text: "Business profile for contact and hours, and a knowledge base for everything else." },
                   { icon: MessageSquareText, title: "2. Test the replies", text: "Ask questions the way customers do and check the answers before going live." },
-                  { icon: Workflow, title: "3. Activate", text: "The agent answers WhatsApp messages that no workflow handles. One agent is active at a time." },
+                  { icon: Workflow, title: "3. Activate", text: "The agent answers messages that no workflow handles. One agent is active at a time." },
                 ].map((s) => (
                   <div key={s.title} className="flex gap-3">
                     <s.icon size={18} className="text-emerald-600 shrink-0 mt-0.5" />
@@ -644,6 +654,28 @@ export default function AgentsPage() {
                       </div>
                     ))}
                   </div>
+                </Section>
+
+                {/* Where it answers */}
+                <Section icon={Globe} title="Where it answers" description="The agent answers messages there that no workflow handles.">
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {([["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["facebook", "Facebook Messenger"]] as const).map(([id, label]) => (
+                      <label key={id} className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-3 text-sm font-semibold ${form.channels[id] ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-600"}`}>
+                        <input type="checkbox" checked={form.channels[id]} onChange={(e) => set("channels", { ...form.channels, [id]: e.target.checked })} className="h-4 w-4 accent-emerald-600" />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  {(form.channels.instagram || form.channels.facebook) && (
+                    <p className="mt-2 text-[11px] text-slate-500">Connect the accounts first in <a href="/social/accounts" className="font-semibold text-emerald-700 underline">Social Media → Accounts</a>. The main account&apos;s active agent answers there.</p>
+                  )}
+                  <label className="mt-4 flex cursor-pointer items-start gap-2.5">
+                    <input type="checkbox" checked={form.voiceNotes} onChange={(e) => set("voiceNotes", e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-600" />
+                    <span className="text-sm">
+                      <b className="text-slate-800">Listen to voice notes</b>
+                      <span className="mt-0.5 block text-xs text-slate-500">The agent writes down what the customer said and answers it. This needs your own OpenAI or Gemini key, added on this page. The provider charges you a little for each voice note. Without a key, the fallback message is sent.</span>
+                    </span>
+                  </label>
                 </Section>
 
                 {/* Replies */}

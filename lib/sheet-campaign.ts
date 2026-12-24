@@ -59,7 +59,7 @@ async function processSheetCampaign(campaign: any) {
     const User = (await import("@/models/User")).default;
     const SheetMessage = (await import("@/models/SheetMessage")).default;
     const Message = (await import("@/models/Message")).default;
-    const { getPriceForRecipient } = await import("@/lib/billing");
+    const { takeBalance, getPriceForRecipient } = await import("@/lib/billing");
     const { syncSheetCampaignToGoogleSheet } = await import("@/lib/sheet-sync-oauth");
     const { getSheetCampaignReportData } = await import("@/lib/sheet-report-utils");
 
@@ -267,7 +267,8 @@ async function processSheetCampaign(campaign: any) {
       }
     }
 
-    if (totalDeducted > 0) await payer.save();
+    // Only the difference: a recharge made while this was running stays
+    if (totalDeducted > 0) await takeBalance(payer._id, totalDeducted);
     campaign.lastSynced = new Date();
     campaign.totalMessages = campaign.sentCount + campaign.failedCount;
     await campaign.save();

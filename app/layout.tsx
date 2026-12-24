@@ -10,6 +10,7 @@ import Providers from "@/components/Providers";
 import Toasts from "@/components/Toasts";
 import { BrandProvider } from "@/components/BrandProvider";
 import Chatbot from "@/components/Chatbot";
+import AccountAlerts from "@/components/AccountAlerts";
 import ReminderCenter from "@/components/ReminderCenter";
 import TermsGate from "@/components/TermsGate";
 import { RouteProgress, BackToTop, NetworkStatus } from "@/components/AppChrome";
@@ -62,6 +63,8 @@ export default async function RootLayout({
             <Toasts />
 
             <Navbar />
+
+            <AccountAlerts />
 
             {children}
 

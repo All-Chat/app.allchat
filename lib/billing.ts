@@ -142,13 +142,22 @@ export async function deductBalance(
   const payer = await getPayer(userId);
   if (!payer) return { success: false, newBalance: 0 };
 
-  const currentBalance = payer.balance || 0;
-  const newBalance = Math.round((currentBalance - amount) * 100) / 100;
+  return { success: true, newBalance: await takeBalance(payer._id, amount) };
+}
 
-  payer.balance = Math.max(newBalance, 0);
-  await payer.save();
-
-  return { success: true, newBalance: payer.balance };
+/**
+ * Takes money from a wallet inside the database (never below 0) and returns what is left. A balance read earlier must
+ * never be written back: a recharge made in between would be lost.
+ */
+export async function takeBalance(payerId: unknown, amount: number): Promise<number> {
+  const after: any = await User.findOneAndUpdate(
+    { _id: payerId },
+    [{ $set: { balance: { $round: [{ $max: [0, { $subtract: [{ $ifNull: ["$balance", 0] }, amount] }] }, 2] } } }],
+    { returnDocument: "after", updatePipeline: true },
+  )
+    .select("balance")
+    .lean();
+  return after?.balance || 0;
 }
 
 /**
