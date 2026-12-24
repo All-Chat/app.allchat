@@ -22,6 +22,7 @@ import { maskToken } from "@/lib/mask";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 import { CONTROLLED_APP_IDS } from "@/lib/integration-apps";
+import { DeletionError, removeAccount } from "@/lib/user-deletion";
 import { clearBlockedAppsCache } from "@/lib/integration-access";
 
 const actorOf = (scope: Scope) => (scope.kind === "reseller" ? scope.reseller.name : "AllChat admin");
@@ -713,13 +714,19 @@ export async function updateUser(scope: Scope, body: any) {
 // ---------------------------------------------------------------------------
 // Delete
 // ---------------------------------------------------------------------------
-export async function deleteUser(scope: Scope, userId: string) {
+/** Deletes only the account (the AllChat admin can restore it), or with `allData` everything the user has in AllChat. */
+export async function deleteUser(scope: Scope, userId: string, allData?: { confirm: string }) {
   await connectDB();
   const target: any = await loadInScope(scope, userId, "_id name");
   if (isPlatformAdmin(target.name)) fail("The AllChat account can't be deleted.");
-  // Logged before deleting, so the event is still linked to the right reseller
-  await logActivity({ userId, type: "user_deleted", status: "info", actorName: actorOf(scope), message: `Account ${target.name} deleted by ${actorOf(scope)}` });
-  await User.findByIdAndDelete(userId);
+  if (allData && scope.kind !== "admin") fail("Only the AllChat admin can delete a user's data.", 403);
+  if (allData && allData.confirm !== target.name) fail("Type the username exactly to delete all its data.");
+  try {
+    await removeAccount(userId, { mode: allData ? "all" : "user", by: actorOf(scope), message: `Account ${target.name} deleted by ${actorOf(scope)}${allData ? ", with all data" : ""}` });
+  } catch (e) {
+    if (e instanceof DeletionError) fail(e.message, e.status);
+    throw e;
+  }
 }
 
 /** True when the scope may see this user's logs. */

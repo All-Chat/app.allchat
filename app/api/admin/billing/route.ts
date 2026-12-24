@@ -54,12 +54,15 @@ export async function PUT(req: Request) {
   }
 }
 
-// DELETE — remove a user
+// DELETE ?userId= — remove a user; the data stays and the user can be restored.
+// With &data=all&confirm=<username> everything the user has in AllChat is removed too.
 export async function DELETE(req: Request) {
   try {
     if (!(await isAdminRequest())) return unauthorized();
-    await deleteUser(ADMIN, new URL(req.url).searchParams.get("userId") || "");
-    return NextResponse.json({ success: true, message: "User deleted successfully" });
+    const q = new URL(req.url).searchParams;
+    const all = q.get("data") === "all";
+    await deleteUser(ADMIN, q.get("userId") || "", all ? { confirm: q.get("confirm") || "" } : undefined);
+    return NextResponse.json({ success: true, message: all ? "User deleted. Its data is being removed now." : "User deleted. You can bring it back from Deleted Users." });
   } catch (error) {
     return errorResponse(error, "Error deleting user:");
   }

@@ -27,6 +27,7 @@ import {
 import { toast } from "react-toastify";
 import MetaAdminCard from "@/components/admin/MetaAdminCard";
 import IntegrationAppsEditor from "@/components/admin/IntegrationAppsEditor";
+import { DeletedUsersDialog, DeleteUserDialog } from "@/components/admin/DeletedUsers";
 import ConnectedAppsAdminCard from "@/components/admin/ConnectedAppsAdminCard";
 
 const PLAN_PRESETS = [
@@ -166,6 +167,9 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const [newUser, setNewUser] = useState({ name: "", password: "" });
   const [creatingUser, setCreatingUser] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** AllChat admin: the user being deleted, and the list of deleted users */
+  const [toDelete, setToDelete] = useState<{ _id: string; name: string } | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const { update: updateSession } = useSession();
 
@@ -584,6 +588,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                 </Link>
               </>
             )}
+            {!isReseller && (
+              <button onClick={() => setShowDeleted(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 shadow-sm transition-all">
+                <RotateCcw size={16} /> Deleted Users
+              </button>
+            )}
             <button onClick={() => setShowCreateModal(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:from-indigo-600 hover:to-blue-600 transition-all w-full sm:w-auto">
               <UserPlus size={16} /> {isReseller ? "Create Customer" : "Create User"}
             </button>
@@ -755,7 +764,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             <button onClick={() => saveUser(user._id, "reactivate")} disabled={saving === user._id + "reactivate"} className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Reactivate Account">{saving === user._id + "reactivate" ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}</button>
                           )}
 
-                          {!isPlatformAdmin(user.name) && <button onClick={() => handleDeleteUser(user._id, user.name)} disabled={deletingId === user._id} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
+                          {!isPlatformAdmin(user.name) && <button onClick={() => (isReseller ? handleDeleteUser(user._id, user.name) : setToDelete({ _id: user._id, name: user.name }))} disabled={deletingId === user._id} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
                             {deletingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                           </button>}
 
@@ -1496,6 +1505,9 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
           </div>
         )}
       </div>
+
+      {toDelete && <DeleteUserDialog user={toDelete} onClose={() => setToDelete(null)} onDeleted={fetchUsers} />}
+      {showDeleted && <DeletedUsersDialog onClose={() => setShowDeleted(false)} onRestored={fetchUsers} />}
 
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">

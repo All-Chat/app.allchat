@@ -10,6 +10,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { removeAccount } from "@/lib/user-deletion";
 import { LIMIT_RESOURCES, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
 import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
@@ -252,8 +253,7 @@ export async function DELETE(req: Request) {
     if (!subUser || String(subUser.parentTenantId || "") !== ctx.tenantKey) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-    await logActivity({ userId: String(subUser._id), type: "user_deleted", status: "info", actorName: ctx.tenant.name, message: `Sub-user ${subUser.name} deleted by ${ctx.tenant.name}` });
-    await User.findByIdAndDelete(userId);
+    await removeAccount(String(subUser._id), { mode: "user", by: ctx.tenant.name, message: `Sub-user ${subUser.name} deleted by ${ctx.tenant.name}` });
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

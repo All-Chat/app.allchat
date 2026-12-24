@@ -3,10 +3,8 @@
 // meeting / calendar apps, Google Contacts & Drive, form / automation hooks, REST API keys).
 // AllChat platform admin only. GET ?userId=
 import mongoose from "mongoose";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { isPlatformAdmin } from "@/lib/platform-admin";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import StoreConnection from "@/models/StoreConnection";
 import AiProvider from "@/models/AiProvider";
 import MeetingConnection from "@/models/MeetingConnection";
@@ -16,8 +14,8 @@ import ApiKey from "@/models/ApiKey";
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
-  const [, session] = await Promise.all([connectDB(), getServerSession(authOptions)]);
-  if (!isPlatformAdmin((session?.user as any)?.originalName || session?.user?.name)) return Response.json({ error: "Admin access required" }, { status: 403 });
+  await connectDB();
+  if (!(await isAdminRequest())) return Response.json({ error: "Admin access required" }, { status: 403 });
   const userId = new URL(req.url).searchParams.get("userId") || "";
   if (!mongoose.isValidObjectId(userId)) return Response.json({ error: "Bad userId" }, { status: 400 });
 
