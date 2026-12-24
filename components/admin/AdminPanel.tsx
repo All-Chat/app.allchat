@@ -9,6 +9,7 @@ import { signOut, useSession } from "next-auth/react";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
+import UserLoginsTab from "@/components/admin/UserLoginsTab";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
 import {
   Loader2, Shield, Wallet, IndianRupee, Save, RefreshCw,
@@ -78,7 +79,7 @@ const LIMIT_PRESETS = [
 
 
 type LimitValue = { max: number; period: string };
-type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel" | "reseller";
+type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel" | "reseller" | "logins";
 
 function getLimitColor(color: string) {
   const map: Record<string, any> = {
@@ -817,6 +818,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                           { id: "logs", label: "Logs", icon: History },
                           { id: "msgBilling", label: "Msg Billing", icon: MessageSquare },
                           ...(isReseller ? [] : [
+                            { id: "logins", label: "Logins", icon: LogIn },
                             { id: "whitelabel", label: "White Label", icon: Sparkles },
                             { id: "reseller", label: "Reseller", icon: Boxes },
                           ]),
@@ -1367,6 +1369,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {!isReseller && editTab === "whitelabel" && (
                           <WhiteLabelTab userId={user._id} onClose={cancelEdit} />
                         )}
+                        {!isReseller && editTab === "logins" && <UserLoginsTab userId={user._id} userName={user.name} />}
                         {/* ==================== LOGS TAB ==================== */}
                         {editTab === "logs" && (
                           <div className="space-y-5">

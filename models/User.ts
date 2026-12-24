@@ -274,6 +274,8 @@ const UserSchema = new mongoose.Schema(
     planDuration: { type: String, default: null },
     planActivatedAt: { type: Date, default: null },
     suspendedAt: { type: Date, default: null },
+    /** Logins from before this time are refused: the admin logged the user out (lib/session-end.ts) */
+    sessionsEndedAt: { type: Date, default: null },
     suspendedReason: { type: String, default: null },
 
     /* White Label Settings */
