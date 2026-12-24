@@ -133,6 +133,8 @@ export async function settleRecharge(orderId: string): Promise<"paid" | "waiting
     const name = await givePlan(doc);
     if (name === null) return closed();
     const paid = await RechargeOrder.updateOne({ orderId, status: { $ne: "paid" } }, { $set: { status: "paid", paymentId: payment.id, paidAt: new Date() } });
+    // Paid once by hand: an older auto-pay would take money again, or for another plan
+    await (await import("@/lib/autopay")).stopAutoPay(doc.userId).catch((e) => console.error("[recharge] auto-pay:", e?.message));
     if (paid.modifiedCount) logActivity({ userId: doc.userId, type: "plan", status: "success", actorName: name, message: `Paid ₹${doc.total} online for the ${doc.plan.name} plan, ${TERM_NAME[doc.plan.months || 12]}` });
   } else {
     // The order id is remembered on the account in the same step, so it can never be added twice

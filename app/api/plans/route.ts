@@ -77,16 +77,23 @@ export async function POST(req: Request) {
     const trial = offer.action === "trial";
     // Auto-pay belongs to every plan. Only above the free limit the customer may pay once instead (UPI can't do it then).
     if (trial || (await signupRules()).autopay) {
-      const big = !(await autoPayPrice(term.price)).free || !(await autoPayPrice(term.pay)).free;
+      const later = (await autoPayPrice(term.price)).total, today = (await autoPayPrice(term.pay)).total;
+      const big = (trial || term.startsNow ? later : later + today) > FREE_LIMIT;
       if (trial || !big || body.auto === true) {
         if ((await AutoPay.countDocuments({ userId: String(user._id), createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 15) return fail("Too many tries. Please wait an hour.", 429);
-        return Response.json({ success: true, name: buyer.name, ...(await startAutoPay(user, { ...choice, pay: term.pay, until: new Date(term.until) }, buyer, trial)) });
+        try {
+          return Response.json({ success: true, name: buyer.name, ...(await startAutoPay(user, { ...choice, pay: term.pay, until: new Date(term.until), startsNow: term.startsNow }, buyer, trial)) });
+        } catch (e: any) {
+          // A trial needs the agreement. A plan can still be paid once, so nobody is stuck.
+          if (trial) throw e;
+          console.error("[plans] auto-pay could not start, paid once instead:", e?.message);
+        }
       }
     }
     return Response.json({ success: true, name: buyer.name, ...(await startRecharge(user, term.pay, buyer, choice)) });
   } catch (e: any) {
     console.error("[plans] start:", e?.message);
-    return fail("The payment could not be started. Please try again.", 502);
+    return fail(`The payment window could not be opened. Please try again. (Razorpay: ${String(e?.message || "no answer").slice(0, 150)})`, 502);
   }
 }
 

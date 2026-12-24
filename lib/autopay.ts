@@ -22,9 +22,12 @@ const DAY = 24 * 3600_000;
 export const FREE_LIMIT = 15_000;
 /** Banks can take the money some days late: the account keeps working for so long after the due date */
 const GRACE = 3 * DAY;
+/** An agreement nobody finished is stopped after this time: its dates would not fit any more */
+const UNFINISHED = 3 * 3600_000;
 /** Agreements run for 10 years at most */
 const TIMES: Record<number, number> = { 3: 40, 6: 20, 12: 10 };
-const PERIOD: Record<number, { period: string; interval: number }> = { 3: { period: "quarterly", interval: 1 }, 6: { period: "monthly", interval: 6 }, 12: { period: "yearly", interval: 1 } };
+// Razorpay's guide also lists "quarterly", but its API refuses that word
+const PERIOD: Record<number, { period: string; interval: number }> = { 3: { period: "monthly", interval: 3 }, 6: { period: "monthly", interval: 6 }, 12: { period: "yearly", interval: 1 } };
 const GOOD = ["authenticated", "active", "pending", "halted", "completed"];
 
 /** Razorpay needs a "plan" for every price; each is made once and then used again. */
@@ -43,7 +46,7 @@ export async function autoPayPrice(price: number) {
   return { ...p, free: p.total <= FREE_LIMIT };
 }
 
-export async function startAutoPay(user: any, choice: PlanChoice & { pay: number; until: Date }, buyer: Buyer, trial: boolean) {
+export async function startAutoPay(user: any, choice: PlanChoice & { pay: number; until: Date; startsNow: boolean }, buyer: Buyer, trial: boolean) {
   const { price, gst, gstPercent, total } = await autoPayPrice(choice.price).then((p) => ({ ...p, price: p.amount }));
   const now = Date.now();
   const nextAt = trial ? new Date(now + (await signupRules()).days * DAY) : choice.until;
@@ -51,10 +54,10 @@ export async function startAutoPay(user: any, choice: PlanChoice & { pay: number
   const sub = await razorpay("/subscriptions", {
     plan_id: await razorpayPlan(choice.plan.name, choice.months, Math.round(total * 100)),
     total_count: TIMES[choice.months], quantity: 1, customer_notify: true,
-    start_at: Math.floor(nextAt.getTime() / 1000),
-    // The agreement has to be made now, or the dates would not fit any more
-    expire_by: Math.floor(now / 1000) + 3 * 3600,
-    ...(today ? { addons: [{ item: { name: `${choice.plan.name}, ${TERM_NAME[choice.months]}`, amount: Math.round(today.total * 100), currency: "INR" } }] } : {}),
+    // A plan that starts today at its full price: Razorpay takes the first payment at once, so UPI works up to the limit.
+    // Else the regular payments start later, and today's amount goes on top of the agreement.
+    ...(choice.startsNow && !trial ? {} : { start_at: Math.floor(nextAt.getTime() / 1000) }),
+    ...(today && !choice.startsNow ? { addons: [{ item: { name: `${choice.plan.name}, ${TERM_NAME[choice.months]}`, amount: Math.round(today.total * 100), currency: "INR" } }] } : {}),
     notes: { purpose: trial ? "allchat_trial" : "allchat_plan", userId: String(user._id), plan: choice.plan.id, months: String(choice.months) },
   });
   await AutoPay.create({
@@ -133,6 +136,11 @@ export async function syncAutoPay(subId: string, paymentId = ""): Promise<"creat
     const today = !!a.first && i === 0;
     if (today && p.paise !== Math.round(a.first.total * 100)) continue;
     await book(a, p, today);
+  }
+
+  if (a.status === "created" && !agreed && Date.now() - new Date(a.createdAt).getTime() > UNFINISHED) {
+    await stopOne(subId);
+    return "off";
   }
 
   const nextAt = sub.charge_at && ["authenticated", "active"].includes(sub.status) ? new Date(sub.charge_at * 1000) : new Date(a.nextAt);

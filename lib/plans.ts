@@ -68,7 +68,7 @@ export function unusedValue(orders: any[], now = Date.now()): number {
 }
 
 /** `creditFrom` = the paid orders the credit comes from; each can only be used once. */
-export type PlanTerm = { months: number; price: number; credit: number; pay: number; until: string; extraDays: number };
+export type PlanTerm = { months: number; price: number; credit: number; pay: number; until: string; extraDays: number; startsNow: boolean };
 export type PlanOffer = Plan & { action: "buy" | "renew" | "upgrade" | "trial" | "no"; why: string; terms: PlanTerm[]; creditFrom?: string[] };
 /** One plan for one length of time, ready to pay */
 export type PlanChoice = { plan: Plan; months: number; price: number; credit: number; extraDays: number; creditFrom: string[] };
@@ -88,14 +88,14 @@ export async function offersFor(user: any): Promise<PlanOffer[]> {
     .filter((p) => p.on || p.id === user.planId)
     .map((p) => {
       const same = p.id === user.planId;
-      const no = (why: string): PlanOffer => ({ ...p, action: "no", why, terms: months.map((m) => ({ months: m, price: termPrice(p, m), credit: 0, pay: termPrice(p, m), until: "", extraDays: 0 })) });
+      const no = (why: string): PlanOffer => ({ ...p, action: "no", why, terms: months.map((m) => ({ months: m, price: termPrice(p, m), credit: 0, pay: termPrice(p, m), until: "", extraDays: 0, startsNow: false })) });
       const terms = (from: Date, unusedNow = 0): PlanTerm[] =>
         months.map((m) => {
           const price = termPrice(p, m), credit = Math.min(unusedNow, price - 1);
           const end = addMonths(from, m);
           // Unused days worth more than the price: the rest becomes extra days
           const extraDays = Math.floor(((unusedNow - credit) / price) * ((end.getTime() - from.getTime()) / DAY));
-          return { months: m, price, credit, pay: price - credit, until: new Date(end.getTime() + extraDays * DAY).toISOString(), extraDays };
+          return { months: m, price, credit, pay: price - credit, until: new Date(end.getTime() + extraDays * DAY).toISOString(), extraDays, startsNow: from.getTime() === now && !credit };
         });
       // Signed up and not started: any plan can be chosen for after the free trial
       if (user.trialWaiting) return { ...p, action: "trial", why: "", terms: terms(new Date(now)) };
