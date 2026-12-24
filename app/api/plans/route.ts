@@ -3,10 +3,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { billingProfile, sellerReady } from "@/lib/bills";
 import { connectDB } from "@/lib/mongodb";
-import { agreementOk, autoPayOf, autoPayPrice, FREE_LIMIT, startAutoPay, stopAutoPay, syncAutoPay } from "@/lib/autopay";
+import { agreementOk, autoPayOf, autoPayPrice, FREE_LIMIT, resumeOf, startAutoPay, stopAutoPay, syncAutoPay } from "@/lib/autopay";
 import { planOver } from "@/lib/plan-over";
 import { allPlans, offersFor, planAccessOf, signupRules } from "@/lib/plans";
-import { TRIAL_ID } from "@/lib/plan-features";
+import { termPrice, TRIAL_ID } from "@/lib/plan-features";
 import { lastBuyer, payerOf, readBuyer, rechargeReady, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
 import { readRenewToken } from "@/lib/renew-token";
 import AutoPay from "@/models/AutoPay";
@@ -22,7 +22,7 @@ async function me(req: Request): Promise<any | null> {
   const id = pass ? readRenewToken(pass) : session?.user?.id;
   if (!id) return null;
   await connectDB();
-  const user: any = await User.findById(id).select("name isTenant tenantId parentTenantId resellerId isReseller accountStatus planId planExpiry planAccess minPlanMonths trialWaiting graceUntil whatsappNumbers billTo kyc loginEmail twoFactor.enabled").lean();
+  const user: any = await User.findById(id).select("name isTenant tenantId parentTenantId resellerId isReseller accountStatus planId planExpiry planDuration planAccess minPlanMonths trialWaiting graceUntil whatsappNumbers billTo kyc loginEmail twoFactor.enabled").lean();
   if (!user) return null;
   // Without the second step of the login the saved business details are not shown
   if (pass && user.twoFactor?.enabled) return { ...user, billTo: null, kyc: null, loginEmail: "" };
@@ -33,7 +33,7 @@ async function me(req: Request): Promise<any | null> {
 export async function GET(req: Request) {
   let user = await me(req);
   if (!user) return fail("Please log in again", 401);
-  if (user.trialWaiting) {
+  if (!user.parentTenantId) {
     // Perhaps they agreed, but the window was closed before it could tell us
     const open: any = await AutoPay.findOne({ userId: String(user._id), status: "created", createdAt: { $gt: new Date(Date.now() - 3 * 3600_000) } }).sort({ createdAt: -1 }).select("subId").lean();
     if (open && (await syncAutoPay(open.subId).catch(() => "created")) === "on") user = await me(req);
@@ -48,6 +48,8 @@ export async function GET(req: Request) {
     access,
     // autoPay: is it used for new payments; auto: the one of this account
     autoPay: rules.autopay, freeLimit: FREE_LIMIT, trialDays: rules.days, trialWaiting: !!user.trialWaiting,
+    // Auto-pay is off and can be turned on for the running plan
+    resume: auto || access !== "show" ? null : await resumeOf(user),
     auto: auto && { plan: auto.def.name, months: auto.months, total: auto.total, nextAt: auto.nextAt, problem: auto.status === "problem", asks: auto.total > FREE_LIMIT },
     current: user.parentTenantId ? null : { id: user.planId || "", name, expiry: user.planExpiry || null, active: !planOver(user) },
     plans: access === "hide" ? [] : (await offersFor(user)).map((p) => ({ ...p, creditFrom: undefined })),
@@ -56,13 +58,31 @@ export async function GET(req: Request) {
   });
 }
 
-/** Start a payment: { planId, months, buyer, pay, auto } (pay = the price the person saw, so it never changes silently) */
+/** { resume: true, months, buyer } turns auto-pay on for the running plan. Start a payment: { planId, months, buyer, pay, auto } (pay = the price the person saw, so it never changes silently) */
 export async function POST(req: Request) {
   const user = await me(req);
   if (!user) return fail("Please log in again", 401);
   if (planAccessOf(user) !== "show" || user.accountStatus === "suspended") return fail("You can't buy a plan here. Please ask your admin.", 403);
   if (!rechargeReady() || !sellerReady(await billingProfile())) return fail("Paying for a plan is not ready yet. Please ask your admin.", 503);
   const body = await req.json().catch(() => ({}));
+  if (body.resume === true) {
+    const [r, on] = await Promise.all([resumeOf(user), autoPayOf(String(user._id))]);
+    if (on) return fail("Auto-pay is on already. Please reload the page.", 409);
+    const plan = r && (await allPlans()).find((p) => p.id === r.planId);
+    const months = Number(body.months);
+    if (!r || !plan || !r.terms.some((x) => x.months === months)) return fail("Auto-pay can't be turned on for this plan. Please renew it instead.");
+    const buyer = readBuyer(body.buyer);
+    if (typeof buyer === "string") return fail(buyer);
+    if ((await AutoPay.countDocuments({ userId: String(user._id), createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 15) return fail("Too many tries. Please wait an hour.", 429);
+    await User.updateOne({ _id: user._id }, { $set: { billTo: buyer } });
+    try {
+      const price = termPrice(plan, months);
+      return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startAutoPay(user, { plan, months, price, credit: 0, extraDays: 0, creditFrom: [], pay: price, until: new Date(r.from), startsNow: false }, buyer, false, true)) });
+    } catch (e: any) {
+      console.error("[plans] auto-pay on:", e?.message);
+      return fail(`The payment window could not be opened. Please try again. (Razorpay: ${String(e?.message || "no answer").slice(0, 150)})`, 502);
+    }
+  }
   const offer = (await offersFor(user)).find((p) => p.id === body.planId);
   if (!offer) return fail("Choose a plan");
   if (offer.action === "no") return fail(offer.why);
