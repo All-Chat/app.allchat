@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/platform-admin-server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { refreshShared } from "@/lib/shared-numbers";
 import SettingsRequest from "@/models/SettingsRequest";
 import { incrementUsage } from "@/lib/limits";
 
@@ -82,6 +83,8 @@ export async function PUT(req: Request) {
       }
 
       await user.save();
+      // Team users with a shared copy get the new token too
+      await refreshShared(user._id).catch((e) => console.error("[shared numbers]", e));
 
       settingsReq.status = "approved";
       settingsReq.adminNote = "Approved by admin";

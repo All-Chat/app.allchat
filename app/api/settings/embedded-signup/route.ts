@@ -7,6 +7,7 @@ import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { withActivity } from "@/lib/activity-route";
+import { CANT_CONNECT, ruleFor } from "@/lib/number-rule";
 
 const META_API_VERSION = "v24.0";
 const PINBOT_URL =
@@ -151,6 +152,9 @@ async function handlePOST(req: Request) {
         { status: 404 }
       );
     }
+
+    // Users who must share the number of the account above can't connect their own
+    if ((await ruleFor(user)).mode === "shared") return NextResponse.json({ success: false, message: CANT_CONNECT }, { status: 403 });
 
     // STEP 1: Exchange Embedded Signup authorization code.
     const tokenParams = new URLSearchParams({

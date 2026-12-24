@@ -9,6 +9,8 @@ import { signOut, useSession } from "next-auth/react";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
+import PanelPasswordButton from "@/components/PanelPasswordButton";
+import { namesAbove } from "@/lib/tree";
 import UserLoginsTab from "@/components/admin/UserLoginsTab";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
 import {
@@ -30,6 +32,12 @@ import MetaAdminCard from "@/components/admin/MetaAdminCard";
 import IntegrationAppsEditor from "@/components/admin/IntegrationAppsEditor";
 import { DeletedUsersDialog, DeleteUserDialog } from "@/components/admin/DeletedUsers";
 import ConnectedAppsAdminCard from "@/components/admin/ConnectedAppsAdminCard";
+import PasswordInput from "@/components/ui/PasswordInput";
+
+function makePassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  return Array.from(crypto.getRandomValues(new Uint32Array(12)), (n) => chars[n % chars.length]).join("");
+}
 
 const PLAN_PRESETS = [
   { label: "1 Hour", value: "1h" }, { label: "6 Hours", value: "6h" }, { label: "1 Day", value: "1d" }, { label: "3 Days", value: "3d" },
@@ -156,6 +164,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
 
   const [editIsTenant, setEditIsTenant] = useState(false);
   const [editMaxSubUsers, setEditMaxSubUsers] = useState("0");
+  // The tree of users below a main account; empty = no limit
+  const [editMaxLevels, setEditMaxLevels] = useState("");
+  const [editMaxDeep, setEditMaxDeep] = useState("");
+  const [editNumberMode, setEditNumberMode] = useState("any");
+  const [editPanelPassword, setEditPanelPassword] = useState("");
 
   const [editHideIntegrations, setEditHideIntegrations] = useState(false);
   const [editDisabledApps, setEditDisabledApps] = useState<string[]>([]);
@@ -354,6 +367,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setEditWabaId(user.wabaId || ""); setEditAccessToken("");
     setShowPassword(false); setShowAccessToken(false);
     setEditIsTenant(user.isTenant || false); setEditMaxSubUsers(user.maxSubUsers?.toString() || "0");
+    setEditNumberMode(user.numberMode || "any"); setEditPanelPassword("");
+    setEditMaxLevels(user.maxUserLevels > 0 ? String(user.maxUserLevels) : ""); setEditMaxDeep(user.maxDeepUsers >= 0 ? String(user.maxDeepUsers) : "");
     setEditHideIntegrations(user.hideIntegrations || false);
     setEditDisabledApps(user.disabledIntegrations || []);
     setEditHiddenLinks(user.hiddenSidebarLinks || []);
@@ -418,7 +433,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         if (editName.trim() !== "") body.name = editName; if (editPassword.trim() !== "") body.password = editPassword;
       }
       if (action === "limits") body.limits = editLimits;
-      if (action === "tenancy") { body.isTenant = editIsTenant; body.maxSubUsers = Number(editMaxSubUsers); }
+      if (action === "panelPassword" && !extraData) body.panelPassword = editPanelPassword;
+      if (action === "tenancy") { body.numberMode = editNumberMode; body.isTenant = editIsTenant; body.maxSubUsers = Number(editMaxSubUsers); body.maxUserLevels = editMaxLevels.trim() ? Number(editMaxLevels) : 0; body.maxDeepUsers = editMaxDeep.trim() ? Number(editMaxDeep) : -1; }
       if (action === "kyc") { body.kyc = editKyc; }
       if (action === "reseller") { body.isReseller = editIsReseller; body.maxResellerCustomers = Number(editMaxCustomers) || 0; }
 
@@ -442,7 +458,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       const data = await res.json();
       if (data.success) {
         if (isReseller && data.resellerBalance !== undefined) setResellerInfo((r: any) => (r ? { ...r, balance: data.resellerBalance } : r));
-        toast.success(`Updated ${data.user.name}`); fetchUsers();
+        toast.success(`Updated ${data.user.name}`); fetchUsers(); if (action === "panelPassword") setEditPanelPassword("");
         if (action === "disconnectGoogle") {
           toast.success("Google account disconnected for this user.");
         } else if (action !== "integrations" && action !== "integrationApps" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage" && action !== "kyc" && action !== "reset2fa") {
@@ -589,6 +605,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                 </Link>
               </>
             )}
+            {isReseller && <PanelPasswordButton />}
             {!isReseller && (
               <button onClick={() => setShowDeleted(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 shadow-sm transition-all">
                 <RotateCcw size={16} /> Deleted Users
@@ -783,7 +800,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         <p className="text-[10px] font-bold text-slate-400 uppercase mb-2 flex items-center gap-1"><Users size={10} /> Sub-Users ({user.subUsersList.length})</p>
                         <div className="flex flex-wrap gap-2">
                           {user.subUsersList.map((sub: any) => (
-                            <span key={sub.id} className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-medium border border-slate-200">{sub.name}</span>
+                            <span key={sub.id} className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-medium border border-slate-200">{namesAbove<any>(user.subUsersList, sub, x => x.id, x => x.under, x => x.name).map(n => `${n} → `).join("")}{sub.name}</span>
                           ))}
                         </div>
                       </div>
@@ -1008,6 +1025,13 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                   </button>
                                 </div>
+                                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                                  <button type="button" onClick={() => { setEditPassword(makePassword()); setShowPassword(true); }} className="font-semibold text-emerald-700 hover:underline">Make a new password</button>
+                                  {editPassword && <button type="button" onClick={() => navigator.clipboard?.writeText(editPassword).then(() => toast.success("Password copied"))} className="font-semibold text-slate-600 hover:underline">Copy</button>}
+                                </div>
+                                <p className="mt-1.5 text-xs text-slate-500">
+                                  {user.passwordChange ? `Last changed ${formatDate(user.passwordChange.at)}${user.passwordChange.by ? ` by ${user.passwordChange.by}` : ""}.` : "No password change recorded yet."}
+                                </p>
                               </div>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
@@ -1041,6 +1065,20 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 </button>
                               )}
                             </div>
+                            {!isReseller && (user.isReseller || user.isTenant) && (
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="text-sm font-bold text-gray-900">Panel password (optional)</p>
+                                  <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${user.hasPanelPassword ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{user.hasPanelPassword ? "On" : "Off"}</span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-slate-500">{user.isReseller ? "Asked when they open their Admin Panel or Users page." : "Asked when they open their Users page."} It is not their login password. They can change it there, but not remove it.</p>
+                                <div className="mt-3 flex flex-wrap items-start gap-2">
+                                  <div className="min-w-0 flex-1 basis-52"><PasswordInput value={editPanelPassword} onChange={e => setEditPanelPassword(e.target.value)} autoComplete="off" aria-label="Panel password" placeholder={user.hasPanelPassword ? "Type a new one to replace it" : "At least 8 characters"} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20" /></div>
+                                  <button type="button" onClick={() => saveUser(user._id, "panelPassword")} disabled={editPanelPassword.length < 8 || saving === user._id + "panelPassword"} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700 disabled:opacity-50">{user.hasPanelPassword ? "Replace" : "Turn on"}</button>
+                                  {user.hasPanelPassword && <button type="button" onClick={() => { if (window.confirm(`Remove the panel password of ${user.name}? Their panel will open without it.`)) saveUser(user._id, "panelPassword", { panelPassword: "" }); }} disabled={saving === user._id + "panelPassword"} className="rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">Turn off</button>}
+                                </div>
+                              </div>
+                            )}
                             <div className="flex justify-end gap-3 pt-3">
                               <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
                               <button onClick={() => saveUser(user._id, "credentials")} disabled={saving === user._id + "credentials"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "credentials" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Credentials</button>
@@ -1107,8 +1145,47 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 <div><p className="text-sm font-bold text-gray-900">Enable Tenant System</p><p className="text-xs text-slate-400 mt-0.5">Allows this user to create and manage sub-users.</p></div>
                                 <button onClick={() => setEditIsTenant(!editIsTenant)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editIsTenant ? "bg-indigo-600" : "bg-gray-200"}`}><span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editIsTenant ? "translate-x-6" : "translate-x-1"}`} /></button>
                               </div>
-                              {editIsTenant && <div className="mt-4 pt-4 border-t border-slate-100"><label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Max Sub-Users Allowed</label><input type="number" min="0" value={editMaxSubUsers} onChange={e => setEditMaxSubUsers(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm" /></div>}
+                              {editIsTenant && <div className="mt-4 pt-4 border-t border-slate-100"><label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Total users allowed</label><input type="number" min="0" value={editMaxSubUsers} onChange={e => setEditMaxSubUsers(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm" /></div>}
+                              {editIsTenant && (
+                                <div className="mt-4 border-t border-slate-100 pt-4">
+                                  <p className="text-sm font-bold text-gray-900">Can sub-users add users too?</p>
+                                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                                    <div>
+                                      <label htmlFor="max-levels" className="text-sm font-semibold text-slate-800 mb-1.5 block">Who can add users?</label>
+                                      <select id="max-levels" value={editMaxLevels} onChange={e => setEditMaxLevels(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm">
+                                        <option value="1">Only the main account</option>
+                                        <option value="2">Main account and its sub-users</option>
+                                        {[3, 4, 5].map(n => <option key={n} value={String(n)}>{`Up to ${n} steps of users`}</option>)}
+                                        {Number(editMaxLevels) > 5 && <option value={editMaxLevels}>{`Up to ${editMaxLevels} steps of users`}</option>}
+                                        <option value="">Everyone, no limit</option>
+                                      </select>
+                                      <p className="mt-1 text-xs text-slate-500">Example of 3 steps: Main → Rahul → Amit → Neha. Neha can&apos;t add anyone.</p>
+                                    </div>
+                                    {editMaxLevels !== "1" && (
+                                      <div>
+                                        <label htmlFor="max-deep" className="text-sm font-semibold text-slate-800 mb-1.5 block">How many users can sub-users add?</label>
+                                        <input id="max-deep" type="number" min="0" value={editMaxDeep} onChange={e => setEditMaxDeep(e.target.value)} placeholder="No limit" className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm" />
+                                        <p className="mt-1 text-xs text-slate-500">For all sub-users together. Leave empty for no limit.</p>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </div>
+                            {(editIsTenant || user.parentTenantId) && (
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <label htmlFor="number-mode" className="mb-1.5 block text-sm font-bold text-gray-900">{user.parentTenantId ? "Which WhatsApp number can this user use?" : "Which WhatsApp number can their users use?"}</label>
+                                <select id="number-mode" disabled={isReseller && user.numberModeBy === "admin"} value={editNumberMode} onChange={e => setEditNumberMode(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm">
+                                  <option value="any">Both: same number or their own</option>
+                                  <option value="shared">Only the same number</option>
+                                  <option value="own">Only their own number</option>
+                                </select>
+                                <p className="mt-1.5 text-xs text-slate-500">
+                                  {isReseller && user.numberModeBy === "admin" ? "AllChat set this, so you can't change it. " : ""}{editNumberMode === "shared" ? "They use the number of the account above them. They can't connect their own." : editNumberMode === "own" ? "Each user connects their own number. Shared numbers are taken away when you save." : "Each account decides for the users under it."}{" "}
+                                  {user.parentTenantId ? "This also counts for everyone this user added. A rule on the main account comes first." : "This counts for the whole team."}
+                                </p>
+                              </div>
+                            )}
                             <div className="flex justify-end gap-3 pt-3"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "tenancy")} disabled={saving === user._id + "tenancy"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "tenancy" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Tenancy</button></div>
                           </div>
                         )}
@@ -1519,7 +1596,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
             <div className="flex items-center gap-3 mb-6"><div className="p-2 bg-indigo-100 rounded-xl"><UserPlus className="w-5 h-5 text-indigo-600" /></div><h2 className="text-xl font-bold">Create New User</h2></div>
             <form onSubmit={handleCreateUser} className="space-y-4">
               <div><label className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 block">Username</label><input type="text" value={newUser.name} onChange={e => setNewUser({ ...newUser, name: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" /></div>
-              <div><label className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 block">Password</label><input type="password" value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" /></div>
+              <div><label className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 block">Password</label><PasswordInput value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" /></div>
               <button type="submit" disabled={creatingUser} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">{creatingUser ? <Loader2 size={18} className="animate-spin" /> : <UserPlus size={18} />} Create User</button>
             </form>
           </div>

@@ -3,6 +3,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import PasswordInput from '@/components/ui/PasswordInput'
 import Link from 'next/link'
 import Sidebar from '@/components/Sidebar'
 import { AlertCircle, ArrowLeft, CheckCircle2, Copy, Loader2, Save, X } from 'lucide-react'
@@ -154,9 +155,8 @@ export default function OrderSettingsPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-gray-600">Key secret</label>
-                    <input
+                    <PasswordInput
                       className={input}
-                      type="password"
                       autoComplete="new-password"
                       value={keySecret}
                       placeholder={s.hasRazorpaySecret ? '•••••••• saved — leave blank to keep' : 'Paste key secret'}
@@ -178,9 +178,8 @@ export default function OrderSettingsPage() {
                   </div>
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-xs font-semibold text-gray-600">Webhook secret (the one you set in Razorpay)</label>
-                    <input
+                    <PasswordInput
                       className={input}
-                      type="password"
                       autoComplete="new-password"
                       value={webhookSecret}
                       placeholder={s.hasWebhookSecret ? '•••••••• saved — leave blank to keep' : 'Paste webhook secret'}

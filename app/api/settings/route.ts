@@ -5,6 +5,9 @@ import { termsNeeded } from "@/lib/terms-status";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { isManager } from "@/lib/team-levels";
+import { CANT_CONNECT, ruleFor } from "@/lib/number-rule";
+import { refreshShared } from "@/lib/shared-numbers";
 import SettingsRequest from "@/models/SettingsRequest";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -43,6 +46,10 @@ export async function GET() {
         hideIntegrations: user.hideIntegrations || false,
         enabledCountries: user.enabledCountries || [], 
         isReseller: !!(user as any).isReseller,
+        // A sub-user, at any level, who may have users of its own
+        canAddUsers: isManager(user),
+        // "shared" = uses the number of the account above and can't connect an own one
+        numberRule: (await ruleFor(user)).mode,
         termsPending: await (async () => {
           const originalId = (session.user as any).originalId;
           const me: any = originalId && String(originalId) !== String(session.user.id)
@@ -71,6 +78,8 @@ export async function POST(req: Request) {
 
     const user = await User.findById(session.user.id);
     if (!user) return NextResponse.json({ message: "User not found" }, { status: 404 });
+
+    if ((await ruleFor(user)).mode === "shared") return NextResponse.json({ message: CANT_CONNECT }, { status: 403 });
 
     const limitCheck = await checkLimit(session.user.id, "whatsappNumbers");
     if (!limitCheck.allowed) {
@@ -118,6 +127,7 @@ export async function PUT(req: Request) {
 
     const numberToEdit = user.whatsappNumbers.find((n: any) => n._id.toString() === numberId);
     if (!numberToEdit) return NextResponse.json({ message: "Number not found" }, { status: 404 });
+    if ((numberToEdit as any).sharedFrom) return NextResponse.json({ message: "This number is shared by your main account. Ask them to change it." }, { status: 403 });
 
     await SettingsRequest.create({
       userId: session.user.id,
@@ -181,6 +191,7 @@ export async function DELETE(req: Request) {
 
     const numberToDelete = user.whatsappNumbers.find((n: any) => n._id.toString() === numberId);
     if (!numberToDelete) return NextResponse.json({ message: "Number not found" }, { status: 404 });
+    if ((numberToDelete as any).sharedFrom) return NextResponse.json({ message: "This number is shared by your main account. Ask them to remove it." }, { status: 403 });
 
     const wasActive = numberToDelete.isActive;
     user.whatsappNumbers = user.whatsappNumbers.filter((n: any) => n._id.toString() !== numberId) as any;
@@ -199,6 +210,8 @@ export async function DELETE(req: Request) {
     }
 
     await user.save();
+    // Team users who had it from this account lose it too
+    await refreshShared(user._id).catch((e) => console.error("[shared numbers]", e));
     return NextResponse.json({ success: true, message: "Number deleted successfully" });
   } catch (error) {
     console.error("Error deleting number:", error);

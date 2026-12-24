@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Asks for the admin panel password every time the panel is opened or reloaded, whoever is logged in.
+ * Asks for the panel password (AllChat's, or with `endpoint` a reseller's own) every time the panel is opened or reloaded, whoever is logged in.
  * Moving between admin pages does not ask again. The server checks it on every request too.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2, Lock } from "lucide-react";
 
-export default function AdminGate({ children }: { children: React.ReactNode }) {
+export default function AdminGate({ children, endpoint = "/api/admin/unlock" }: { children: React.ReactNode; endpoint?: string }) {
   const [open, setOpen] = useState(false);
   const [left, setLeft] = useState(0);
   const [password, setPassword] = useState("");
@@ -28,7 +28,7 @@ export default function AdminGate({ children }: { children: React.ReactNode }) {
     setBusy(true);
     setError("");
     try {
-      const r = await fetch("/api/admin/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
       const d = await r.json().catch(() => ({}));
       if (!d.success) throw new Error(d.message || "Something went wrong. Try again.");
       setPassword("");
@@ -46,8 +46,8 @@ export default function AdminGate({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
       <form onSubmit={submit} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600"><Lock size={22} /></span>
-        <h1 className="mt-4 text-xl font-bold text-slate-900">Admin Panel</h1>
-        <p className="mt-1 text-sm text-slate-500">Enter the admin password to continue.</p>
+        <h1 className="mt-4 text-xl font-bold text-slate-900">{endpoint !== "/api/admin/unlock" ? "This page is locked" : "Admin Panel"}</h1>
+        <p className="mt-1 text-sm text-slate-500">{endpoint !== "/api/admin/unlock" ? "Enter your panel password to continue. This is not your login password." : "Enter the admin password to continue."}</p>
         <label className="mt-5 block text-xs font-semibold text-slate-600" htmlFor="admin-password">Password</label>
         <div className="relative mt-1.5">
           <input
@@ -65,7 +65,7 @@ export default function AdminGate({ children }: { children: React.ReactNode }) {
         </div>
         {error && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{error}</p>}
         <button type="submit" disabled={busy || !password} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
-          {busy && <Loader2 size={16} className="animate-spin" />} Open Admin Panel
+          {busy && <Loader2 size={16} className="animate-spin" />} {endpoint !== "/api/admin/unlock" ? "Open" : "Open Admin Panel"}
         </button>
         <Link href="/dashboard" className="mt-3 block text-center text-sm text-slate-500 hover:text-slate-800">Back to dashboard</Link>
       </form>

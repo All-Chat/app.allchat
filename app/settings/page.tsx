@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "react-toastify";
 import Sidebar from "@/components/Sidebar";
+import ChangePasswordCard from "@/components/ChangePasswordCard";
 import SecurityCard from "@/components/SecurityCard";
 import BusinessDetailsCard from "@/components/BusinessDetailsCard";
 import WhatsAppProfileEditor from "@/components/WhatsAppProfileEditor";
@@ -19,6 +20,7 @@ import { isPlatformAdmin } from "@/lib/platform-admin";
 import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import MessageLimit, { useMessageLimits } from "@/components/MessageLimit";
+import PasswordInput from "@/components/ui/PasswordInput";
 
 declare global {
   interface Window {
@@ -44,6 +46,8 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState("numbers");
+  /** The main account decided that this user shares its number */
+  const [sharedOnly, setSharedOnly] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [signingUp, setSigningUp] = useState(false);
@@ -99,6 +103,7 @@ export default function SettingsPage() {
         setBalance(settingsData.settings.balance || 0);
         setTotalRecharged(settingsData.settings.totalRecharged || 0);
         setWhatsappNumbers(settingsData.settings.whatsappNumbers || []);
+        setSharedOnly(settingsData.settings.numberRule === "shared");
         setPendingRequest(settingsData.settings.pendingRequest || null);
         setHideIntegrations(settingsData.settings.hideIntegrations || false);
 
@@ -627,7 +632,7 @@ const handleEmbeddedSignup = () => {
         </label>
         <label className="block sm:col-span-2">
           <span className={fieldLabel}>Access token</span>
-          <input type="password" autoComplete="off" value={newAccessToken} onChange={(e) => setNewAccessToken(e.target.value)} placeholder={editingId ? "Leave blank to keep the current token" : "Paste your EAAxxxxxx token"} required={!editingId} className={`${field} font-mono`} />
+          <PasswordInput autoComplete="off" value={newAccessToken} onChange={(e) => setNewAccessToken(e.target.value)} placeholder={editingId ? "Leave blank to keep the current token" : "Paste your EAAxxxxxx token"} required={!editingId} className={`${field} font-mono`} />
         </label>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -714,10 +719,14 @@ const handleEmbeddedSignup = () => {
                             {switchingId === num._id && <Loader2 size={13} className="animate-spin" />} Use this number
                           </button>
                         )}
+                        {num.sharedFrom ? (
+                          <span className="rounded-full bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700">Shared by main account</span>
+                        ) : (<>
                         <button onClick={() => handleEditClick(num)} disabled={isPending} className={`${iconBtn} hover:bg-slate-100 hover:text-slate-700`} title="Edit connection details" aria-label="Edit connection details"><Pencil size={16} /></button>
                         <button onClick={() => handleDeleteNumber(num._id, num.name)} disabled={deletingId === num._id || isPending} className={`${iconBtn} hover:bg-red-50 hover:text-red-600`} title="Delete number" aria-label="Delete number">
                           {deletingId === num._id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                         </button>
+                        </>)}
                       </div>
                     </div>
 
@@ -742,12 +751,14 @@ const handleEmbeddedSignup = () => {
                       </div>
                     )}
 
-                    <WhatsAppProfileEditor numberId={num._id} label={num.name || ""} onRenamed={fetchSettings} />
+                    {!num.sharedFrom && <WhatsAppProfileEditor numberId={num._id} label={num.name || ""} onRenamed={fetchSettings} />}
                   </div>
                 ))}
 
                 {showForm && !editingId ? (
                   <div className="ac-card p-5 sm:p-6">{numberForm}</div>
+                ) : sharedOnly ? (
+                  <p className="ac-card p-5 text-sm text-slate-600 sm:p-6">You use the number your main account gave you, so you can&apos;t connect your own. Ask them if you need one.</p>
                 ) : !showForm && (
                   <div className="ac-card p-5 sm:p-6">
                     <h3 className="font-bold text-slate-900">{whatsappNumbers.length ? "Connect another number" : "Connect your first number"}</h3>
@@ -839,7 +850,8 @@ const handleEmbeddedSignup = () => {
                 </div>
               </section>
 
-              <section hidden={tab !== "security"}>
+              <section hidden={tab !== "security"} className="space-y-4">
+                <ChangePasswordCard />
                 <SecurityCard required={isPlatformAdmin(String((session?.user as any)?.originalName || session?.user?.name || ""))} />
               </section>
 

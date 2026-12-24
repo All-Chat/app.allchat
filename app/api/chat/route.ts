@@ -7,6 +7,7 @@
 import { sentVariables } from "@/lib/sent-variables";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { chatMatch } from "@/lib/number-owners";
 import Message from "@/models/Message";
 import User from "@/models/User";
 import ChatTransfer from "@/models/ChatTransfer";
@@ -75,14 +76,8 @@ export async function GET(req: Request) {
         if (adminOwnsIt) {
           targetUserIds = [currentUser._id];
         } else {
-          const globalOwner = await User.findOne({
-            "whatsappNumbers.whatsappPhoneNumberId": wabaId,
-          }).select("_id").lean();
-          if (globalOwner) {
-            targetUserIds = [globalOwner._id];
-          } else {
-            return NextResponse.json({ success: false, messages: [] }, { status: 403 });
-          }
+          // Never another account's number
+          return NextResponse.json({ success: false, messages: [] }, { status: 403 });
         }
       }
 
@@ -98,25 +93,15 @@ export async function GET(req: Request) {
     const isTransferredToMe =
       transferRecord && transferRecord.transferredTo.toString() === session.user.id;
 
-    // ✅ STEP 4: WABA Isolation Filter
-    const wabaIsolationFilter = wabaId && wabaId !== "all"
-      ? {
-          $or: [
-            { whatsappPhoneNumberId: { $exists: false } },
-            { whatsappPhoneNumberId: null },
-            { whatsappPhoneNumberId: "" },
-            { whatsappPhoneNumberId: wabaId },
-          ],
-        }
-      : {};
+    // ✅ STEP 4: this number's messages, also those another dashboard with the same number saved
+    const allowed = await chatMatch(targetUserIds, userIdsArray, wabaId);
 
     // ✅ FIX: Check if the contact has replied (has at least one incoming message)
     // If not, return empty — they shouldn't be in chat view
     const hasReplied = await Message.exists({
       phone: phone,
       direction: "in",
-      userId: { $in: targetUserIds },
-      ...wabaIsolationFilter,
+      ...allowed,
     });
 
     // Live Chat can open any contact (e.g. from a report), even one who never replied.
@@ -131,29 +116,22 @@ export async function GET(req: Request) {
     }
 
     // ✅ STEP 5: Build the Database Filter
-    let filter: Record<string, unknown> = { phone: phone };
-
-    if (wabaId && wabaId !== "all") {
-      filter = {
-        phone: phone,
-        $or: [
-          { whatsappPhoneNumberId: wabaId },
-          {
-            userId: { $in: targetUserIds },
-            whatsappPhoneNumberId: { $in: [null, undefined, ""] },
-          },
-          ...(isTransferredToMe ? [{ userId: { $in: targetUserIds } }] : []),
-        ],
-      };
-    } else {
-      filter = {
-        phone: phone,
-        userId: { $in: targetUserIds },
-      };
-    }
+    const filter: Record<string, unknown> = {
+      phone: phone,
+      $or: [...allowed.$or, ...(isTransferredToMe ? [{ userId: { $in: targetUserIds } }] : [])],
+    };
 
     // ✅ STEP 6: Fetch messages
-    const messages = await Message.find(filter).sort({ createdAt: 1 }).lean();
+    const found = await Message.find(filter).sort({ createdAt: 1 }).lean();
+    // Each dashboard with the number has its own copy of an incoming message: show it once
+    const seen = new Set<string>();
+    const messages = found.filter((m) => {
+      const id = m.direction === "in" ? m.whatsappMessageId : null;
+      if (!id) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
 
     const values = await sentVariables(messages);
 

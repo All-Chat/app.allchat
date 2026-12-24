@@ -76,9 +76,11 @@ export async function POST(req: Request) {
         ACCESS_TOKEN = ownNumber.whatsappAccessToken || user.whatsappAccessToken || "";
         messageOwnerId = session.user.id;
       } else {
-        // 2. User doesn't own it. Search the ENTIRE database for the exact owner of this number.
-        const owner = await User.findOne({ 
-          "whatsappNumbers.whatsappPhoneNumberId": whatsappPhoneNumberId 
+        // 2. Someone else in the same team has it. Never a number of another account.
+        const team = user.isTenant ? String(user.tenantId || user._id) : user.parentTenantId ? String(user.parentTenantId) : null;
+        const owner = !team ? null : await User.findOne({
+          "whatsappNumbers.whatsappPhoneNumberId": whatsappPhoneNumberId,
+          $or: [{ tenantId: team, isTenant: true }, { parentTenantId: team }],
         }).select("_id whatsappNumbers whatsappAccessToken");
 
         if (owner) {

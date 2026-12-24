@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { chatMatch } from "@/lib/number-owners";
 import Message from "@/models/Message";
 import User from "@/models/User";
 import Contact from "@/models/Contact"; 
@@ -86,14 +87,8 @@ export async function GET(req: Request) {
         if (adminOwnsIt) {
           targetUserIds = [currentUser._id];
         } else {
-          const globalOwner = await User.findOne({
-            "whatsappNumbers.whatsappPhoneNumberId": wabaId,
-          }).select("_id").lean();
-          if (globalOwner) {
-            targetUserIds = [globalOwner._id];
-          } else {
-            return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 403 });
-          }
+          // Never another account's number
+          return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 403 });
         }
       }
 
@@ -104,23 +99,8 @@ export async function GET(req: Request) {
       targetUserIds = userIdsArray;
     }
 
-    // ✅ STEP 3: WABA Isolation Filter
-    const wabaIsolationFilter = wabaId && wabaId !== "all"
-      ? {
-          $or: [
-            { whatsappPhoneNumberId: { $exists: false } },
-            { whatsappPhoneNumberId: null },
-            { whatsappPhoneNumberId: "" },
-            { whatsappPhoneNumberId: wabaId },
-          ],
-        }
-      : {};
-
-    // ✅ STEP 4: Fetch distinct phones
-    const baseMatch = {
-      userId: { $in: targetUserIds },
-      ...wabaIsolationFilter,
-    };
+    // ✅ STEP 3 + 4: this number's messages, also those another dashboard with the same number saved
+    const baseMatch = await chatMatch(targetUserIds, userIdsArray, wabaId);
 
     // ✅ NEW: Build Search Filter (Optimized for Numbers & Names)
     let searchMatch = {};
@@ -154,8 +134,7 @@ export async function GET(req: Request) {
 
     // ✅ FIX: If repliedOnly, ONLY fetch phones with incoming messages
     const matchingPhones = await Message.distinct("phone", {
-      ...baseMatch,
-      ...searchMatch,
+      $and: [baseMatch, searchMatch],
       direction: "in",
     }).lean();
 
@@ -165,8 +144,7 @@ export async function GET(req: Request) {
       allPhones = matchingPhones;
     } else {
       const outPhones = await Message.distinct("phone", {
-        ...baseMatch,
-        ...searchMatch,
+        $and: [baseMatch, searchMatch],
         direction: "out",
       }).lean();
       allPhones = [...new Set([...matchingPhones, ...outPhones])];

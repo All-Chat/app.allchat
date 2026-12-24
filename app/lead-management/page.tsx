@@ -1073,7 +1073,7 @@ const toggleAutoAssignment = async () => {
     setLoadingTransferUsers(true);
 
     try {
-      const response = await fetch("/api/tenant/users", {
+      const response = await fetch("/api/tenant/users?names=1", {
         method: "GET",
         cache: "no-store",
       });

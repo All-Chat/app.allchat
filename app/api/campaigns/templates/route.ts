@@ -14,8 +14,12 @@ export async function GET(req: Request) {
     if (!session?.user?.id) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
 
     const user = await User.findById(session.user.id);
-    const token = user?.whatsappAccessToken || process.env.META_ACCESS_TOKEN;
-    const wabaId = user?.wabaId || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+    // ?number=<Phone Number ID>: the templates of that number's WhatsApp account. Without it: the active number's.
+    const wanted = new URL(req.url).searchParams.get("number");
+    const picked: any = wanted ? user?.whatsappNumbers?.find((n: any) => n.whatsappPhoneNumberId === wanted) : null;
+    if (wanted && !picked && user?.whatsappPhoneNumberId !== wanted) return NextResponse.json({ success: false, message: "This number is not in your account." }, { status: 404 });
+    const token = picked?.whatsappAccessToken || user?.whatsappAccessToken || process.env.META_ACCESS_TOKEN;
+    const wabaId = picked?.wabaId || user?.wabaId || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
 
     if (!token || !wabaId) {
       return NextResponse.json({ success: false, message: "WhatsApp credentials not configured." }, { status: 400 });

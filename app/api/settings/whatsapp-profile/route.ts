@@ -45,6 +45,7 @@ async function ownNumber(numberId: unknown, needMeta = true) {
   const user: any = await User.findById(userId).select("whatsappNumbers").lean();
   const number = (user?.whatsappNumbers || []).find((n: any) => String(n._id) === numberId);
   if (!number) throw new Problem("Number not found", 404);
+  if (number.sharedFrom) throw new Problem("This number is shared by your main account. Ask them to change it.", 403);
   if (needMeta && (!number.whatsappPhoneNumberId || !number.whatsappAccessToken)) {
     throw new Problem("This number is not fully connected yet. Add its Phone Number ID and access token first.");
   }

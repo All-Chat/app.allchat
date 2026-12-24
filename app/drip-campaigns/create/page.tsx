@@ -199,6 +199,16 @@ function CreateDripCampaignInner() {
   const [previewStep, setPreviewStep] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Templates belong to the WhatsApp account of the number that sends
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    let stop = false;
+    fetch(`/api/campaigns/templates${senderPhoneId ? `?number=${encodeURIComponent(senderPhoneId)}` : ""}`).then((r) => r.json())
+      .then((d) => !stop && setTemplates(d.success ? d.templates || [] : []))
+      .catch(() => {}).finally(() => !stop && setTemplatesLoading(false));
+    return () => { stop = true; };
+  }, [status, senderPhoneId]);
+
   // ---------- Load data ----------
   useEffect(() => {
     if (status === "unauthenticated") { window.location.href = "/"; return; }
@@ -209,9 +219,6 @@ function CreateDripCampaignInner() {
         setSenderPhoneId((cur) => cur || (d.numbers.find((n: any) => n.isActive) || d.numbers[0]).phoneNumberId);
       }
     }).catch(() => {});
-    fetch("/api/campaigns/templates").then((r) => r.json())
-      .then((d) => d.success && setTemplates(d.templates || []))
-      .catch(() => {}).finally(() => setTemplatesLoading(false));
     fetch("/api/tags").then((r) => r.json()).then((d) => setTags([...new Set<string>((d.tags || []).map((t: any) => t.name))])).catch(() => {});
     fetch("/api/segments").then((r) => r.json()).then((d) => d.success && setSegments(d.segments || [])).catch(() => {});
     fetch("/api/opt-numbers").then((r) => r.json()).then((d) => {
@@ -634,7 +641,7 @@ function CreateDripCampaignInner() {
               </div>
               <div>
                 <label className={label}>Send from</label>
-                <select value={senderPhoneId} onChange={(e) => setSenderPhoneId(e.target.value)} className={input}>
+                <select value={senderPhoneId} onChange={(e) => { setTemplatesLoading(true); setSenderPhoneId(e.target.value); }} className={input}>
                   {numbers.length === 0 && <option value="">No WhatsApp number connected</option>}
                   {numbers.map((n) => <option key={n.phoneNumberId} value={n.phoneNumberId}>{n.name} ({n.phoneNumberId})</option>)}
                 </select>

@@ -127,9 +127,13 @@ export async function POST(req: Request) {
     let finalMediaUrl = mediaUrl;
     if (mediaFile) {
       const user = await User.findById(userId);
+      // The number this campaign sends from, when one was chosen
+      const saved: any = await Campaign.findOne({ _id: id, userId }).select("senderPhoneId").lean();
+      const sender: any = saved?.senderPhoneId ? user?.whatsappNumbers?.find((n: any) => n.whatsappPhoneNumberId === saved.senderPhoneId) : null;
       const token =
-        user?.whatsappAccessToken || process.env.META_ACCESS_TOKEN;
+        sender?.whatsappAccessToken || user?.whatsappAccessToken || process.env.META_ACCESS_TOKEN;
       const phoneNumberId =
+        sender?.whatsappPhoneNumberId ||
         user?.whatsappPhoneNumberId ||
         process.env.WHATSAPP_PHONE_NUMBER_ID;
       if (!token || !phoneNumberId)

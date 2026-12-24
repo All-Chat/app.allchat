@@ -160,9 +160,15 @@ function EditCampaignContent() {
     return () => { if (mediaPreview) URL.revokeObjectURL(mediaPreview); };
   }, [mediaPreview]);
 
-  const fetchTemplates = async () => {
+  // The campaign may send from another number than the active one: use that number's templates
+  const campaignSender = initialCampaignData?.senderPhoneId || "";
+  useEffect(() => {
+    if (campaignSender) fetchTemplates(campaignSender);
+  }, [campaignSender]);
+
+  const fetchTemplates = async (number = "") => {
     try {
-      const res = await fetch("/api/campaigns/templates");
+      const res = await fetch(`/api/campaigns/templates${number ? `?number=${encodeURIComponent(number)}` : ""}`);
       const data = await res.json();
       if (res.status === 401) { window.location.href = "/"; return; }
       if (data.success) setTemplates(data.templates);

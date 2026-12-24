@@ -5,13 +5,15 @@
  *   - a tenant (main account) -> its own sub-users
  *   - the AllChat admin (with two-factor authentication on) -> any account
  *   - a reseller -> its own customers and their sub-users
- * Sub-users never get this. The check always uses the account that really
+ *   - a sub-user who may have users of its own -> everyone in its branch
+ * Other sub-users never get this. The check always uses the account that really
  * logged in (token.originalId), which only the server can set.
  */
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { canAccessUser } from "@/lib/admin-users";
+import { isManager, managedBy } from "@/lib/team-levels";
 
 /** The tenant key sub-users point at with parentTenantId. */
 const tenantKey = (u: any) => String(u.tenantId || u._id);
@@ -19,18 +21,20 @@ const tenantKey = (u: any) => String(u.tenantId || u._id);
 /** Accounts the logged-in user may switch to: itself first, then its sub-users. Empty for sub-users. */
 export async function switchableAccounts(originId: string) {
   await connectDB();
-  const origin: any = await User.findById(originId).select("name isTenant tenantId").lean();
-  if (!origin?.isTenant) return { origin, accounts: [] as any[] };
-  const subs: any[] = await User.find({ parentTenantId: tenantKey(origin) })
-    .select("name accountStatus whatsappNumbers whatsappPhoneNumberId")
+  const origin: any = await User.findById(originId).select("name isTenant tenantId parentTenantId managerId managerPath userSlots").lean();
+  if (!origin?.isTenant && !isManager(origin)) return { origin, accounts: [] as any[] };
+  const subs: any[] = await User.find(managedBy(origin, origin.isTenant ? tenantKey(origin) : String(origin.parentTenantId)))
+    .select("name accountStatus whatsappNumbers whatsappPhoneNumberId managerId")
     .sort({ name: 1 })
     .lean();
   const accounts = [
-    { id: String(origin._id), name: origin.name, main: true, suspended: false, numbers: 0 },
+    { id: String(origin._id), name: origin.name, main: true, suspended: false, numbers: 0, under: null as string | null },
     ...subs.map((s) => ({
       id: String(s._id),
       name: s.name,
       main: false,
+      // The account it hangs under in this list
+      under: s.managerId ? String(s.managerId) : String(origin._id),
       suspended: s.accountStatus === "suspended",
       numbers: (s.whatsappNumbers || []).length || (s.whatsappPhoneNumberId ? 1 : 0),
     })),
@@ -57,9 +61,10 @@ export async function resolveSwitchTarget(originId: string, targetId: string) {
     return (await User.findById(targetId).lean().catch(() => null)) || null;
   }
 
-  if (!origin.isTenant) return null;
+  if (!origin.isTenant && (!isManager(origin) || origin.accountStatus === "suspended")) return null;
   const target: any = await User.findById(targetId).lean();
-  if (!target || String(target.parentTenantId || "") !== tenantKey(origin)) return null;
+  if (!target || String(target.parentTenantId || "") !== (origin.isTenant ? tenantKey(origin) : String(origin.parentTenantId))) return null;
+  if (!origin.isTenant && !(target.managerPath || []).includes(String(origin._id))) return null;
   if (target.accountStatus === "suspended") return null;
   return target;
 }

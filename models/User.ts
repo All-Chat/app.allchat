@@ -53,6 +53,8 @@ const whatsappNumberSchema = new mongoose.Schema(
     phoneStatus: { type: String, default: "UNKNOWN" },
     isActive: { type: Boolean, default: false },
     source: { type: String, default: "manual" },
+    /** Set on a copy given by the main account: its user id (lib/shared-numbers.ts) */
+    sharedFrom: { type: String, default: null },
     addedAt: { type: Date, default: Date.now },
     businessId: { type: String, default: null },
 
@@ -147,6 +149,18 @@ const UserSchema = new mongoose.Schema(
     isTenant: { type: Boolean, default: false },
     tenantId: { type: String, default: null, index: true },
     parentTenantId: { type: String, default: null, index: true },
+    /** The user who added this one (lib/team-levels.ts); null = directly under the main account */
+    managerId: { type: String, default: null, index: true },
+    /** Everyone above this user in the tree, the highest first and managerId last; without the main account */
+    managerPath: { type: [String], default: [], index: true },
+    /** Main account, set in the admin panel: levels of users below it (0 = no limit), and users below its sub-users (-1 = no limit) */
+    maxUserLevels: { type: Number, default: 0 },
+    maxDeepUsers: { type: Number, default: -1 },
+    /** Same WhatsApp number as the account above, or only an own one (lib/number-rule.ts); numberModeBy = "admin" (AllChat) or "reseller" when it was set in their panel, which the team can't change */
+    numberMode: { type: String, enum: ["any", "shared", "own"], default: "any" },
+    numberModeBy: { type: String, default: "" },
+    /** How many users a sub-user may have in its whole branch; set by whoever is above it */
+    userSlots: { type: Number, default: 0 },
     maxSubUsers: { type: Number, default: 0 },
 
     /* Reseller (white label partner) — has its own Admin Panel for its customers */
@@ -274,6 +288,10 @@ const UserSchema = new mongoose.Schema(
     planDuration: { type: String, default: null },
     planActivatedAt: { type: Date, default: null },
     suspendedAt: { type: Date, default: null },
+    /** When the password was last changed and by whom. The password itself is only kept as a hash. */
+    passwordChange: { at: { type: Date, default: null }, by: { type: String, default: "" } },
+    /** Hash of the optional password for the reseller panel / Users page (lib/panel-password.ts); never read by default */
+    panelPassword: { type: String, default: null, select: false },
     /** Logins from before this time are refused: the admin logged the user out (lib/session-end.ts) */
     sessionsEndedAt: { type: Date, default: null },
     suspendedReason: { type: String, default: null },

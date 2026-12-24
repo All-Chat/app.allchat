@@ -8,6 +8,7 @@ import mongoose from "mongoose";
 import Message from "@/models/Message";
 import User from "@/models/User";
 import { Cache } from "@/lib/queue";
+import { coOwned } from "@/lib/number-owners";
 import { handOver } from "@/lib/work/hand-over";
 
 const FRESH_MS = 25_000;
@@ -32,9 +33,10 @@ export async function refreshDashboardNumbers(userId: string): Promise<Dashboard
     const team: any[] = await User.find({ $or: [{ tenantId: tenant, isTenant: true }, { parentTenantId: tenant }] }).select("_id").lean();
     for (const t of team) userIds.set(String(t._id), t._id);
   }
+  const shared = await coOwned([...userIds.keys()]);
   const [chats, phoneDetails] = await Promise.all([
     Message.aggregate([
-      { $match: { userId: { $in: [...userIds.values()] }, direction: "in" } },
+      { $match: { $or: [{ userId: { $in: [...userIds.values()] } }, ...shared], direction: "in" } },
       { $group: { _id: "$phone" } },
       { $count: "n" },
     ]).allowDiskUse(true),

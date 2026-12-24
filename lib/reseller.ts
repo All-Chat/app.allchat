@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { panelLocked } from "@/lib/panel-password";
 
 /**
  * The signed-in reseller, or null. Uses the account that really logged in, so a reseller
@@ -15,5 +16,7 @@ export async function currentReseller(): Promise<any | null> {
   await connectDB();
   const user: any = await User.findById(id);
   if (!user || !user.isReseller || user.accountStatus === "suspended") return null;
+  // Its panel password, if one is set, must be typed first
+  if (await panelLocked(String(id))) return null;
   return user;
 }

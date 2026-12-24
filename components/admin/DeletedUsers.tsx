@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Database, Loader2, RotateCcw, Trash2, UserX, X } from "lucide-react";
 import { toast } from "react-toastify";
 import type { DeletedRow } from "@/lib/user-deletion";
+import PasswordInput from "@/components/ui/PasswordInput";
 
 const field = "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20";
 
@@ -174,7 +175,7 @@ export function DeletedUsersDialog({ onClose, onRestored }: { onClose: () => voi
                 <form onSubmit={(e) => { e.preventDefault(); void send({ action: "restore", userId: r.userId, name, password }, true); }} className="mt-4 rounded-xl bg-slate-50 p-4">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-semibold text-slate-600">Username<input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="off" className={field} /></label>
-                    <label className="text-xs font-semibold text-slate-600">New password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" className={field} /></label>
+                    <label className="text-xs font-semibold text-slate-600">New password<PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" className={field} /></label>
                   </div>
                   <div className="mt-3 flex justify-end gap-2">
                     <button type="button" onClick={() => setOpen(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200">Cancel</button>
