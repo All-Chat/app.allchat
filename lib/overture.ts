@@ -160,6 +160,7 @@ async function downloadArea(ix: Index, w: number, s: number, e: number, n: numbe
 const NAME = 3; // a word from the name or brand
 const KIND = 2; // from the category ("hospital")
 const ADDRESS = 1;
+const INITIALS = "initials:";
 
 function indexArea(rows: string[]): Area {
   const places: OverturePlace[] = [];
@@ -184,6 +185,8 @@ function indexArea(rows: string[]): Area {
     // "D Mart" must also be found as "dmart"
     add(nw.slice(1).map((x, j) => nw[j] + x), NAME);
     add(words(brand || ""), NAME);
+    // "TRL" = The Real Leads. Marked, so it is only found when typed exactly
+    if (nw.length >= 3 && nw.length <= 5) add([INITIALS + nw.map((x) => x[0]).join("")], NAME);
     add(words(kind || ""), KIND);
     add(words(address), ADDRESS);
   });
@@ -255,7 +258,7 @@ export async function searchArea(query: string[], lat: number, lng: number, reac
   const find = (text: string, least: number, into: Float32Array, named: Uint8Array) => {
     const s = sound(text);
     for (const v of area.vocab) {
-      const hit = similar(text, s, v.word, v.sound);
+      const hit = v.word.startsWith(INITIALS) ? (v.word === INITIALS + text ? 0.9 : 0) : similar(text, s, v.word, v.sound);
       if (hit < least || !hit) continue;
       for (const r of v.refs) {
         const i = r >> 2;

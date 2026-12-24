@@ -88,6 +88,12 @@ export async function splitCity(tokens: string[], country: string): Promise<Spli
   return found.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
+/** The biggest city with exactly this name. */
+export async function exactCity(text: string): Promise<City | null> {
+  const list = (await load()).exact.get(words(text).join(" ")) || [];
+  return [...list].sort((a, b) => b.population - a.population)[0] || null;
+}
+
 /** Correct spelling of a city typed on its own ("chandigar" → "Chandigarh"). */
 export async function correctCity(text: string, country: string): Promise<City | null> {
   return (await match(words(text).join(" "), country))[0]?.city || null;

@@ -125,11 +125,22 @@ approved template, the sending number and the country code for 10-digit numbers.
 field such as `{city}`. Only leads that arrive through the webhook are messaged automatically — leads
 downloaded from old forms never are. Messages appear in Live Chat and are charged like other templates.
 
-## Business search in Create Ad
+## Location search in Create Ad
 
-Works without any key. "tata motr ambla" finds Tata Motors in Ambala: the city is corrected with a GeoNames list
+**Google (optional, paid above a free amount).** Finds cities, areas, shops and landmarks, on a Google map:
+1. Open console.cloud.google.com, pick or make a project and turn on billing (a card is needed).
+2. APIs & Services → Library: turn on **Places API (New)** and **Map Tiles API**.
+3. APIs & Services → Credentials → Create credentials → API key. Restrict it to those two APIs, and to the server's IP address.
+4. Put it in `.env.local` as `GOOGLE_MAPS_API_KEY=...` and restart AllChat. The key is never sent to the browser.
+5. Set a budget alert and daily quotas in Google Cloud, because Google charges for use above its free amount.
+
+A Google city, state or PIN is matched to Meta's own location. Anything else becomes a circle on the map. If the key
+stops working, the search below is used and the admin sees why on the page.
+
+**Without a key.** "tata motr ambla" finds Tata Motors in Ambala: the city is corrected with a GeoNames list
 (`lib/data/cities.tsv`), and businesses come from Overture Maps, a free worldwide list. The first search in a city
 downloads that area (a few seconds) and keeps it in `storage/places-cache`, which is safe to delete.
 
-Optional: `GOOGLE_MAPS_API_KEY=` in `.env.local` (Places API (New), billing on) puts Google's results first. Google's
-terms restrict showing them on a non-Google map, and the Create Ad map is OpenStreetMap, so check that first.
+A business that is not in that list is searched by name in the whole country on OpenStreetMap (Photon, also free).
+Still missing? The list has a link that opens the search in Google Maps. Paste the company's link into the search box:
+its name is remembered for the account, so typing the name or its initials finds it next time.

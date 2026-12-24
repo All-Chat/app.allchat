@@ -135,6 +135,11 @@ export default function CreateAdPage() {
   const [addMode, setAddMode] = useState<"include" | "exclude">("include");
   const [pinMode, setPinMode] = useState(false);
   const [coordCache, setCoordCache] = useState<Record<string, { lat: number; lng: number }>>({});
+  /** Google search + map; undefined while asking */
+  const [gmap, setGmap] = useState<{ google: boolean; problem?: string } | undefined>();
+  useEffect(() => {
+    api("/api/meta/ads/map?type=config").then(setGmap).catch(() => setGmap({ google: false }));
+  }, []);
   const [advantage, setAdvantage] = useState(false);
   const [urlTags, setUrlTags] = useState("");
   const [suggestions, setSuggestions] = useState<{ id: string; name: string; size: number }[]>([]);
@@ -316,6 +321,21 @@ export default function CreateAdPage() {
   // A business typed without a city is searched around the last place added
   const lastPlace = mapLocs.filter((l: any) => ["custom", "city", "zip", "subcity", "neighborhood"].includes(l.type) && Number.isFinite(l.lat) && Number.isFinite(l.lng)).pop() as any;
   const nearPlace = lastPlace ? `${lastPlace.lat.toFixed(2)},${lastPlace.lng.toFixed(2)}` : undefined;
+  /** Adds a found place to the ad (search box and pasted link) */
+  const addPlace = (r: any) => {
+    if (r.placeId && r.type === "custom" && r.radius && r.radius !== 5) show(`Meta has no exact match for ${r.name}, so a ${r.radius} km circle around it is used. You can change the size.`);
+    if (r.type === "country" && addMode === "include") return setCountries((s) => (s.includes(r.key) ? s : [...s, r.key]));
+    const cc = String(r.countryCode || (r.type === "zip" ? String(r.key).split(":")[0] : "")).toUpperCase();
+    if (addMode === "include" && r.type !== "country" && cc && countries.includes(cc)) {
+      setCountries((s) => s.filter((c) => c !== cc));
+      show(`${QUICK_COUNTRIES.find(([q]) => q === cc)?.[1] || cc} was removed, so the ad runs only in the places you pick (not the whole country).`);
+    }
+    setLocations((s) =>
+      s.some((x) => x.key === r.key && x.type === r.type)
+        ? s
+        : [...s, { key: r.key, type: r.type, name: r.name, label: r.label, countryCode: r.countryCode, radius: r.type === "city" ? 25 : r.type === "custom" ? r.radius || 5 : undefined, lat: r.lat, lng: r.lng, exclude: addMode === "exclude" }]
+    );
+  };
   const dropPin = (lat: number, lng: number) => {
     setLocations((s) => [
       ...s,
@@ -716,7 +736,7 @@ export default function CreateAdPage() {
             {step === 2 && (
               <div className="space-y-6">
                 <H t="Who should see your ad?" />
-                <Field label="Locations" hint="Type a city, area, PIN code, or a business with its city, like “Tata Motors Ambala”. Small spelling mistakes are fine. You can also paste a Google Maps link. Any place can be excluded.">
+                <Field label="Locations" hint="Type a city, area, PIN code, or a business with its city, like “Tata Motors Ambala”. Small spelling mistakes are fine. If a company is not found, paste its Google Maps link. Any place can be excluded.">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     {QUICK_COUNTRIES.map(([c, l]) => (
                       <Chip key={c} on={countries.includes(c)} onClick={() => setCountries((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))}>
@@ -731,20 +751,9 @@ export default function CreateAdPage() {
                         type="location"
                         cc={countries[0] || locations.find((l) => l.countryCode)?.countryCode || "IN"}
                         near={nearPlace}
+                        google={!!gmap?.google}
                         placeholder="Search city, PIN code, business or place…"
-                        onPick={(r) => {
-                          if (r.type === "country" && addMode === "include") return setCountries((s) => (s.includes(r.key) ? s : [...s, r.key]));
-                          const cc = String(r.countryCode || (r.type === "zip" ? String(r.key).split(":")[0] : "")).toUpperCase();
-                          if (addMode === "include" && r.type !== "country" && cc && countries.includes(cc)) {
-                            setCountries((s) => s.filter((c) => c !== cc));
-                            show(`${QUICK_COUNTRIES.find(([q]) => q === cc)?.[1] || cc} was removed, so the ad runs only in the places you pick (not the whole country).`);
-                          }
-                          setLocations((s) =>
-                            s.some((x) => x.key === r.key && x.type === r.type)
-                              ? s
-                              : [...s, { key: r.key, type: r.type, name: r.name, label: r.label, countryCode: r.countryCode, radius: r.type === "city" ? 25 : r.type === "custom" ? 5 : undefined, lat: r.lat, lng: r.lng, exclude: addMode === "exclude" }]
-                          );
-                        }}
+                        onPick={addPlace}
                       />
                     </div>
                     <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
@@ -756,6 +765,9 @@ export default function CreateAdPage() {
                       </button>
                     </div>
                   </div>
+
+                  <MapLinkAdd act={act} onPick={addPlace} />
+                  {gmap?.problem && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">{gmap.problem} (Only you, the admin, see this.)</p>}
 
                   <div className="mt-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -771,7 +783,7 @@ export default function CreateAdPage() {
                         <Crosshair className="h-3.5 w-3.5" /> {pinMode ? "Cancel pin" : `Drop a pin${addMode === "exclude" ? " (exclude)" : ""}`}
                       </button>
                     </div>
-                    <TargetMap locations={mapLocs} pinMode={pinMode} onPin={dropPin} onMove={movePin} />
+                    <TargetMap locations={mapLocs} pinMode={pinMode} onPin={dropPin} onMove={movePin} google={gmap?.google} />
                     {mapLocs.some((l: any) => l.type !== "custom" && l.type !== "geo_market" && !coordCache[`${l.type}:${l.key}`]) && (
                       <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
                         <Spinner className="h-3 w-3" /> Finding places on the map…
@@ -1691,9 +1703,70 @@ function LocRow({
 const CODE_RE = /^[A-Za-z]?\d[\dA-Za-z -]{2,9}$/;
 /** A pasted link, or "30.37, 76.78" */
 const MAPLINK_RE = /^\s*(https?:\/\/|-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$)/i;
+/** What a Google result is */
+const KIND: Record<string, string> = { country: "Country", region: "State", city: "City", zip: "PIN code", area: "Area" };
 const newSession = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
 
-function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: string | null; type: "interest" | "location" | "locale"; placeholder: string; onPick: (r: any) => void; cc?: string; near?: string }) {
+/** Remember a company, so its name finds it next time (Google's search results may not be stored) */
+function remember(p: any, fromLink: boolean) {
+  if (p.type !== "custom" || p.placeId || p.approximate || p.source === "saved" || /^Pin -?\d/.test(p.name)) return;
+  // For a link without an address the detail is only the position
+  const detail = fromLink && /^-?\d/.test(p.detail || "") ? "" : p.detail;
+  api("/api/meta/ads/places", { method: "POST", json: { name: p.name, detail, lat: p.lat, lng: p.lng } }).catch(() => {});
+}
+
+/** Add a company from its Google Maps link */
+function MapLinkAdd({ act, onPick }: { act: string | null; onPick: (r: any) => void }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const add = async () => {
+    if (!url.trim() || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api(`/api/meta/ads/targeting?type=maplink&act=${act || ""}&url=${encodeURIComponent(url.trim())}`);
+      const p = r.results[0];
+      remember(p, true);
+      onPick(p);
+      setUrl("");
+      setMsg({ ok: true, text: p.approximate ? `${p.name} was added, but this link only has its address. Check the pin on the map and drag it if needed.` : `${p.name} was added.` });
+    } catch (e: any) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+      <label className="block text-xs font-semibold text-slate-700" htmlFor="map-link">
+        Add a company from its Google Maps link
+      </label>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        <input
+          id="map-link"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            void add();
+          }}
+          placeholder="https://maps.app.goo.gl/…"
+          className={`${input} min-w-[200px] !w-auto flex-1`}
+        />
+        <button type="button" onClick={add} disabled={!url.trim() || busy} className={btn.primary}>
+          {busy ? <Spinner className="h-4 w-4" /> : <MapPin className="h-4 w-4" />} Add location
+        </button>
+      </div>
+      <p className={`mt-1.5 text-xs ${msg ? (msg.ok ? "text-emerald-700" : "text-rose-600") : "text-slate-500"}`} role={msg ? "status" : undefined}>
+        {msg ? msg.text : "In Google Maps, open the company, tap Share, copy the link and paste it here."}
+      </p>
+    </div>
+  );
+}
+
+function TargetSearch({ act, type, placeholder, onPick, cc, near, google }: { act: string | null; type: "interest" | "location" | "locale"; placeholder: string; onPick: (r: any) => void; cc?: string; near?: string; google?: boolean }) {
   const [q, setQ] = useState("");
   const [areas, setAreas] = useState<any[]>([]);
   const [places, setPlaces] = useState<any[]>([]);
@@ -1703,6 +1776,7 @@ function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: strin
   const [hi, setHi] = useState(0);
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
+  const [guide, setGuide] = useState(false);
   const session = useRef(newSession());
   const request = useRef(0);
 
@@ -1741,21 +1815,37 @@ function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: strin
           setSearched(true);
           setOpen(true);
         }
+        return !!r.results?.length;
       };
       setHi(0);
       setPlaces([]);
+      const placeUrl = `${base}place&q=${encodeURIComponent(term)}&session=${session.current}${near ? `&near=${near}` : ""}${tail}`;
+      if (google && type === "location" && !isLink && !looksLikeCode) {
+        const r = await get(placeUrl);
+        if (!current()) return;
+        if (r.google) {
+          setAreas([]);
+          show(r, setPlaces);
+          setBusy(false);
+          return;
+        }
+        // Google found nothing: look in the other lists
+        setError("");
+      }
       const jobs = isLink ? [get(`${base}maplink&url=${encodeURIComponent(term)}${tail}`).then((r) => show(r, setPlaces))] : [get(`${base}${type}&q=${encodeURIComponent(term)}${tail}`).then((r) => show(r, setAreas))];
       if (isLink) setAreas([]);
-      else if (type === "location" && !looksLikeCode && term.length > 2)
-        jobs.push(get(`${base}place&q=${encodeURIComponent(term)}&session=${session.current}${near ? `&near=${near}` : ""}${tail}`).then((r) => show(r, setPlaces)));
-      await Promise.all(jobs);
+      else if (type === "location" && !looksLikeCode && term.length > 1)
+        jobs.push(get(placeUrl).then((r) => show(r, setPlaces)));
+      const [first] = await Promise.all(jobs);
+      // A PIN code Meta doesn't know: Google still finds where it is
+      if (google && looksLikeCode && current() && !first) await get(placeUrl).then((r) => show(r, setPlaces));
       if (!current()) return;
       setSearched(true);
       setOpen(true);
       setBusy(false);
     }, 350);
     return () => clearTimeout(t);
-  }, [term, type, isLink, looksLikeCode, tail, near]);
+  }, [term, type, isLink, looksLikeCode, tail, near, google]);
 
   const pick = async (r: any) => {
     let chosen = r;
@@ -1775,7 +1865,9 @@ function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: strin
       if (request.current !== id) return;
       session.current = newSession();
     }
+    remember(chosen, isLink);
     onPick(chosen);
+    setGuide(false);
     setQ("");
     setAreas([]);
     setPlaces([]);
@@ -1829,7 +1921,7 @@ function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: strin
                     <Hash className="h-3.5 w-3.5 shrink-0 text-violet-500" />
                   ) : r.type === "country" ? (
                     <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" />
-                  ) : r.type === "custom" ? (
+                  ) : r.type === "custom" && (!r.kind || r.kind === "place") ? (
                     <Store className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                   ) : (
                     <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
@@ -1840,7 +1932,7 @@ function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: strin
                 </span>
               </span>
               <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                {r.type === "custom" ? "Place" : type === "location" ? LOC_TYPE[r.type] || r.type : type === "locale" ? "Language" : r.size ? `${fmtNum(r.size)} people` : "Interest"}
+                {r.type === "custom" ? KIND[r.kind] || "Place" : type === "location" ? LOC_TYPE[r.type] || r.type : type === "locale" ? "Language" : r.size ? `${fmtNum(r.size)} people` : "Interest"}
               </span>
             </button>
           ))}
@@ -1859,12 +1951,28 @@ function TargetSearch({ act, type, placeholder, onPick, cc, near }: { act: strin
               <Spinner className="h-3 w-3" /> Looking for businesses…
             </p>
           )}
-          {places.length > 0 && !isLink && (
+          {!isLink && places.some((p) => p.source !== "saved") && (
             <p translate="no" className="px-3 pb-1 pt-1.5 text-right text-[11px] text-slate-500">
-              {places[0].placeId ? "Google Maps" : "© Overture Maps Foundation"}
+              {places.some((p) => p.placeId) ? "Google Maps" : places.some((p) => p.source === "osm") ? "© OpenStreetMap contributors" : "© Overture Maps Foundation"}
             </p>
           )}
+          {type === "location" && !isLink && !looksLikeCode && !google && term.length > 2 && (
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(term)}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setGuide(true)}
+              className="flex items-center gap-2 border-t border-slate-100 px-3 py-2.5 text-sm font-semibold text-sky-700 hover:bg-sky-50"
+            >
+              <MapPin className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Not here? Find “{term}” on Google Maps (free)</span>
+            </a>
+          )}
         </div>
+      )}
+      {guide && !showList && (
+        <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800">
+          In Google Maps, open the company, click Share, copy the link and paste it in the box below. AllChat remembers it, so next time you can just type its name.
+        </p>
       )}
     </div>
   );

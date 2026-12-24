@@ -2,19 +2,21 @@
 /**
  * Finds businesses, shops and landmarks for ad locations ("Tata Motors Ambala").
  * - Normally: Overture Maps, a free worldwide list of businesses (lib/overture.ts). Spelling mistakes are fine.
- * - With GOOGLE_MAPS_API_KEY: Google Places API (New) first. Suggestions while typing, then one details call for the
- *   chosen place. Both share a session token, so Google bills them as one search.
+ * - With GOOGLE_MAPS_API_KEY: Google finds everything (cities, areas, businesses) with Places API (New), on a Google
+ *   map (lib/google-map.ts). Suggestions while typing, then one details call for the chosen place. Both share a session token, so Google bills them as one search.
+ * - Nothing found there, or no city typed: OpenStreetMap by name in the whole country (Photon), also free.
  * - A pasted Google Maps link or "lat, lng" works without any key.
  */
 import { MetaError } from "@/lib/meta-social";
-import { splitCity } from "@/lib/city-finder";
-import { words } from "@/lib/fuzzy";
+import { exactCity, splitCity } from "@/lib/city-finder";
+import { similar, sound, words } from "@/lib/fuzzy";
+import { geocodePlace } from "@/lib/geo-lookup";
 import { searchArea } from "@/lib/overture";
+import { mapSession } from "@/lib/google-map";
 
-export type PlaceHit = { key: string; type: "custom"; name: string; label: string; detail?: string; countryCode?: string; lat?: number; lng?: number; placeId?: string };
+export type PlaceHit = { key: string; type: "custom"; name: string; label: string; detail?: string; countryCode?: string; lat?: number; lng?: number; placeId?: string; source?: "saved" | "osm" | "overture"; /** Only the area is known, not the building */ approximate?: boolean };
 
 const KEY = () => (process.env.GOOGLE_MAPS_API_KEY || "").trim();
-export const hasGooglePlaces = () => !!KEY();
 
 async function google(path: string, init: RequestInit = {}) {
   let r: Response;
@@ -36,12 +38,58 @@ async function google(path: string, init: RequestInit = {}) {
   return d;
 }
 
-/** Google suggestions while typing: the ad's country first, then anywhere. */
-export async function googleSuggest(q: string, country: string, session: string): Promise<PlaceHit[]> {
+/** Is Google search on? The key must work for both places and the map. Checked again now and then. */
+let status: { key: string; until: number; value: Promise<{ on: boolean; problem: string }> } | null = null;
+export function googleStatus(): Promise<{ on: boolean; problem: string }> {
+  const key = KEY();
+  if (!key) return Promise.resolve({ on: false, problem: "" });
+  if (status && status.key === key && status.until > Date.now()) return status.value;
+  const now = { key, until: Date.now() + 6 * 3600_000, value: check() };
+  status = now;
+  now.value.then((v) => {
+    if (!v.on) now.until = Date.now() + 60_000;
+  });
+  return now.value;
+}
+async function check() {
+  try {
+    await mapSession();
+  } catch (e) {
+    console.warn("[Places] Google map error:", (e as Error)?.message);
+    return { on: false, problem: "The Google map is not working. Check that the key is valid, and that Map Tiles API and billing are on." };
+  }
+  try {
+    await googleSuggest("Delhi", "IN", "");
+  } catch (e) {
+    return { on: false, problem: (e as Error).message };
+  }
+  return { on: true, problem: "" };
+}
+
+/** What a Google result is, in the words of the ad's location list. */
+export type PlaceKind = "country" | "region" | "city" | "zip" | "area" | "place";
+export function placeKind(types: string[] = []): PlaceKind {
+  const has = (...t: string[]) => t.some((x) => types.includes(x));
+  if (has("country")) return "country";
+  if (has("postal_code")) return "zip";
+  if (has("locality", "postal_town", "administrative_area_level_3")) return "city";
+  if (has("administrative_area_level_1")) return "region";
+  if (has("administrative_area_level_2", "sublocality", "sublocality_level_1", "sublocality_level_2", "neighborhood", "administrative_area_level_4")) return "area";
+  return "place";
+}
+
+/** Google suggestions while typing: the ad's country first, then anywhere. Places close to `near` come first. */
+export async function googleSuggest(q: string, country: string, session: string, near?: { lat: number; lng: number }): Promise<(PlaceHit & { kind: PlaceKind })[]> {
   const ask = (regions?: string[]) =>
     google("places:autocomplete", {
       method: "POST",
-      body: JSON.stringify({ input: q, languageCode: "en", ...(session ? { sessionToken: session } : {}), ...(regions ? { includedRegionCodes: regions } : {}) }),
+      body: JSON.stringify({
+        input: q,
+        languageCode: "en",
+        ...(session ? { sessionToken: session } : {}),
+        ...(regions ? { includedRegionCodes: regions } : {}),
+        ...(near ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50000 } } } : {}),
+      }),
     });
   let d = await ask([country.toLowerCase()]);
   if (!d.suggestions?.length) d = await ask();
@@ -50,21 +98,54 @@ export async function googleSuggest(q: string, country: string, session: string)
     .filter((p: any) => p?.placeId)
     .map((p: any) => {
       const name = p.structuredFormat?.mainText?.text || p.text?.text || "";
-      return { key: `custom:place:${p.placeId}`, type: "custom", placeId: p.placeId, name, label: p.text?.text || name, detail: p.structuredFormat?.secondaryText?.text || "" };
+      return { key: `custom:place:${p.placeId}`, type: "custom", kind: placeKind(p.types), placeId: p.placeId, name, label: p.text?.text || name, detail: p.structuredFormat?.secondaryText?.text || "" };
     });
 }
 
-/** Position and country of a chosen Google suggestion. */
-export async function googlePosition(placeId: string, session: string) {
+export type GooglePlace = { lat: number; lng: number; countryCode: string; country: string; region: string; kind: PlaceKind; names: string[]; district: boolean };
+
+/** Position and address of a chosen Google suggestion. */
+export async function googlePosition(placeId: string, session: string): Promise<GooglePlace> {
   if (!/^[\w-]{5,300}$/.test(placeId)) throw new MetaError("Unknown place.", 400);
-  const d = await google(`places/${placeId}${session ? `?sessionToken=${encodeURIComponent(session)}` : ""}`, {
-    headers: { "X-Goog-FieldMask": "location,addressComponents" },
+  const d = await google(`places/${placeId}?languageCode=en${session ? `&sessionToken=${encodeURIComponent(session)}` : ""}`, {
+    headers: { "X-Goog-FieldMask": "location,addressComponents,types" },
   });
   const lat = Number(d.location?.latitude ?? NaN);
   const lng = Number(d.location?.longitude ?? NaN);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new MetaError("Google has no map position for this place.", 404);
-  const country = (d.addressComponents || []).find((c: any) => c.types?.includes("country"));
-  return { lat, lng, countryCode: String(country?.shortText || "") };
+  const parts: any[] = d.addressComponents || [];
+  const part = (type: string) => parts.find((c) => c.types?.includes(type));
+  const types: string[] = d.types || [];
+  // The part of the address that is the place itself, e.g. "Ambala" for the city Ambala
+  const self = parts.find((c) => c.types?.some((t: string) => t !== "political" && types.includes(t)));
+  return {
+    lat,
+    lng,
+    countryCode: String(part("country")?.shortText || "").toUpperCase(),
+    country: String(part("country")?.longText || ""),
+    region: String(part("administrative_area_level_1")?.longText || ""),
+    kind: placeKind(types),
+    names: [...new Set([self?.longText, self?.shortText].filter(Boolean).map(String))],
+    district: types.includes("administrative_area_level_2"),
+  };
+}
+
+const same = (a: unknown, b: unknown) => words(String(a || "")).join(" ") === words(String(b || "")).join(" ");
+
+/**
+ * Meta's own location for a Google place: `search` looks in Meta's list of one type.
+ * null = Meta has none, so the ad uses a circle at Google's position.
+ */
+export async function matchMeta(p: GooglePlace, search: (type: "region" | "city" | "zip", q: string) => Promise<any[]>): Promise<any | null> {
+  if (p.kind !== "region" && p.kind !== "city" && p.kind !== "zip") return null;
+  for (const name of p.names) {
+    const found = (await search(p.kind, p.kind === "zip" ? name.replace(/\s+/g, "") : name)).filter((x) => x.type === p.kind && String(x.country_code || "").toUpperCase() === p.countryCode);
+    const hit = found.find((x) => (p.kind === "zip" ? String(x.name).replace(/\s+/g, "") === name.replace(/\s+/g, "") : same(x.name, name)) && (p.kind !== "city" || same(x.region, p.region)));
+    if (hit) return hit;
+    // States can have an older name at Meta (Odisha / Orissa)
+    if (p.kind === "region" && found.length === 1) return found[0];
+  }
+  return null;
 }
 
 /** How far around a city to look, in degrees (0.1 = about 11 km) */
@@ -76,17 +157,26 @@ const reachOf = (population: number) => (population > 1_000_000 ? 0.25 : 0.2);
  */
 export async function findBusinesses(text: string, country: string, near?: { lat: number; lng: number }): Promise<{ results: PlaceHit[]; hint?: string }> {
   const tokens = words(text).slice(0, 10);
-  const tries: { query: string[]; lat: number; lng: number; reach: number }[] = [];
+  type Try = { query: string[]; lat: number; lng: number; reach: number };
+  const tries: Try[] = [];
+  const abroad: Try[] = [];
   const around = near && { query: tokens, lat: near.lat, lng: near.lng, reach: 0.2 };
   if (tokens.length > 1) {
-    const guesses = (await splitCity(tokens, country.toUpperCase())).map((s) => ({ sure: s.sure, query: s.rest, lat: s.city.lat, lng: s.city.lng, reach: reachOf(s.city.population) }));
+    const guesses = (await splitCity(tokens, country.toUpperCase())).map((s) => ({ home: s.city.country === country.toUpperCase(), sure: s.sure, query: s.rest, lat: s.city.lat, lng: s.city.lng, reach: reachOf(s.city.population) }));
     // A city typed exactly comes first, then the area already chosen, then cities that only look similar
-    tries.push(...guesses.filter((g) => g.sure), ...(around ? [around] : []), ...guesses.filter((g) => !g.sure));
+    const home = guesses.filter((g) => g.home);
+    tries.push(...home.filter((g) => g.sure), ...(around ? [around] : []), ...home.filter((g) => !g.sure));
+    // "Tata" is also a town in Hungary: look abroad only when the ad's country has nothing
+    abroad.push(...guesses.filter((g) => !g.home));
   } else if (around) tries.push(around);
-  const cityHint = "Add the city name to find a business, for example “Tata Motors Ambala”.";
-  if (!tries.length) return { results: [], hint: cityHint };
+  const hint = tries.length ? "Not in the free list. Find it on Google Maps below." : "Not in the free list. Add the city name, or find it on Google Maps below.";
   try {
-    for (const t of tries) {
+    for (const t of [...tries, null, ...abroad]) {
+      if (!t) {
+        const named = await searchByName(text, country, near);
+        if (named.length) return { results: named };
+        continue;
+      }
       const found = await searchArea(t.query, t.lat, t.lng, t.reach);
       if (!found.length) continue;
       return {
@@ -99,6 +189,7 @@ export async function findBusinesses(text: string, country: string, near?: { lat
           countryCode: p.country,
           lat: p.lat,
           lng: p.lng,
+          source: "overture",
         })),
       };
     }
@@ -106,7 +197,35 @@ export async function findBusinesses(text: string, country: string, near?: { lat
     console.warn("[Places] business search failed:", (e as Error)?.message);
     throw new MetaError("Business search did not answer. Try again in a moment.", 502);
   }
-  return { results: [], hint: "No business found. Check the city name, or paste its Google Maps link here." };
+  return { results: [], hint };
+}
+
+/** Free search by name in a whole country, without a city (Photon, OpenStreetMap data). */
+async function searchByName(text: string, country: string, near?: { lat: number; lng: number }): Promise<PlaceHit[]> {
+  const cc = country.toUpperCase();
+  const at = near || (cc === "IN" ? { lat: 22.5, lng: 79 } : undefined);
+  const params = new URLSearchParams({ q: text, limit: "30", lang: "en", ...(at ? { lat: String(at.lat), lon: String(at.lng) } : {}) });
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?${params}`, { headers: { "User-Agent": "AllChat-AdTargetingMap/1.0" }, cache: "no-store", signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return [];
+    const wanted = words(text);
+    const out: PlaceHit[] = [];
+    for (const f of (await r.json())?.features || []) {
+      const p = f.properties || {};
+      const [lng, lat] = (f.geometry?.coordinates || []).map(Number);
+      // Cities and streets come from Meta's own list
+      if (!p.name || String(p.countrycode).toUpperCase() !== cc || ["place", "highway", "boundary"].includes(p.osm_key) || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const have = words([p.name, p.city, p.district, p.state].filter(Boolean).join(" "));
+      if (!wanted.every((q) => have.some((w) => similar(q, sound(q), w, sound(w)) >= 0.7))) continue;
+      const detail = [p.street, p.city || p.county, p.state].filter(Boolean).join(", ");
+      if (out.some((o) => o.name === p.name && o.detail === detail)) continue;
+      out.push({ key: `custom:osm:${p.osm_type}${p.osm_id}`, type: "custom", name: p.name, label: [p.name, detail].filter(Boolean).join(", "), detail, countryCode: cc, lat, lng, source: "osm" });
+      if (out.length >= 8) break;
+    }
+    return out;
+  } catch {
+    return []; // the other ways still work
+  }
 }
 
 // ------------------------------ Pasted links ------------------------------
@@ -122,6 +241,29 @@ function point(m: RegExpMatchArray | null) {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
+/** Links shared from a phone hold only "The Real Leads, First Floor, 767, Panchkula, Haryana 134109". */
+async function placeFromAddress(text: string): Promise<PlaceHit | null> {
+  const [name, ...rest] = text.slice(0, 300).split(",").map((s) => s.trim()).filter(Boolean);
+  if (!name || !rest.length) return null;
+  const same = (a: string) => words(a).join(" ") === words(name).join(" ");
+  // 1) The same company in the free list: exact position. The town is one of the last parts of the address.
+  const towns = rest.slice(-4).map((s) => s.replace(/\d+/g, "").trim()).filter((s) => s.length > 2).reverse();
+  for (const town of towns) {
+    const city = await exactCity(town);
+    if (!city) continue;
+    const near = await searchArea(words(name), city.lat, city.lng, reachOf(city.population)).catch(() => []);
+    const p = near.find((x) => same(x.name));
+    if (p) return { key: `custom:${p.lat.toFixed(5)},${p.lng.toFixed(5)}`, type: "custom", name: p.name, label: [p.name, p.address].filter(Boolean).join(", "), detail: p.address, countryCode: p.country, lat: p.lat, lng: p.lng };
+    break;
+  }
+  // 2) The address itself, leaving out the smallest parts until the map knows it
+  for (let i = Math.max(0, rest.length - 4); i < rest.length; i++) {
+    const at = await geocodePlace(rest.slice(i).join(", "), "address");
+    if (at) return { key: `custom:${at.lat.toFixed(5)},${at.lng.toFixed(5)}`, type: "custom", name, label: [name, ...rest].join(", "), detail: rest.join(", "), approximate: true, ...at };
+  }
+  return null;
+}
+
 /** "30.37, 76.78" or a Google Maps link. Only Google's own addresses are ever opened. */
 export async function placeFromText(text: string): Promise<PlaceHit> {
   const hit = (p: { lat: number; lng: number }, name?: string): PlaceHit => {
@@ -135,7 +277,8 @@ export async function placeFromText(text: string): Promise<PlaceHit> {
   const bad = new MetaError("Paste a link copied from Google Maps.", 400);
   let url: URL;
   try {
-    url = new URL(text.trim());
+    // The phone app shares "Company name https://maps.app.goo.gl/…"
+    url = new URL(text.match(/https?:\/\/\S+/)?.[0] || text.trim());
   } catch {
     throw bad;
   }
@@ -159,6 +302,10 @@ export async function placeFromText(text: string): Promise<PlaceHit> {
     point(path.match(new RegExp(`!3d${NUM}!4d${NUM}`))) ||
     ["q", "query", "ll", "destination"].map((k) => point((url.searchParams.get(k) || "").match(pair))).find(Boolean) ||
     point(path.match(new RegExp(`@${NUM},${NUM}`)));
+  if (!pos) {
+    const found = await placeFromAddress(url.searchParams.get("q") || url.searchParams.get("query") || "");
+    if (found) return found;
+  }
   if (!pos) throw new MetaError("This link has no exact position. Open it in a browser, then copy the link from the address bar.", 400);
   let name = "";
   try {
