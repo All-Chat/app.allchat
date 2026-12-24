@@ -23,6 +23,7 @@ import {
 import {
   loadReports, gatherEvidence, resolvePayer, pricer, refreshCampaignCaches, clearUserCaches,
 } from "@/lib/campaign-management/stats";
+import { refreshCampaignStats } from "@/lib/campaign-stats";
 
 export class CorrectionError extends Error {
   status: number;
@@ -275,6 +276,8 @@ export async function applyCorrection(
       { $set: { status: "applied", atomic, transactionId: result.transactionId, balanceBefore: result.balanceBefore, balanceAfter: result.balanceAfter } },
     );
     await clearUserCaches([payer._id, campaign.userId]);
+    // The lists show saved numbers: count this campaign again now
+    await refreshCampaignStats([String(campaign._id)]).catch((e) => console.error("[campaign-management] stats:", e?.message));
     return { adjustmentId: String(adj._id), transactionId: result.transactionId ? String(result.transactionId) : null, atomic, plan, balanceAfter: result.balanceAfter };
   } catch (e: any) {
     await CampaignAdjustment.updateOne({ _id: adj._id }, { $set: { status: "failed", error: String(e?.message || e) } }).catch(() => {});
@@ -339,6 +342,8 @@ export async function rollbackAdjustment(adjustmentId: string, reasonIn: string,
     );
     await CampaignAdjustment.updateOne({ _id: orig._id }, { $set: { status: "rolled_back", rolledBackBy: adj._id } });
     await clearUserCaches([payer._id, campaign.userId]);
+    // The lists show saved numbers: count this campaign again now
+    await refreshCampaignStats([String(campaign._id)]).catch((e) => console.error("[campaign-management] stats:", e?.message));
     return { adjustmentId: String(adj._id), transactionId: result.transactionId ? String(result.transactionId) : null, atomic, delta };
   } catch (e: any) {
     await CampaignAdjustment.updateOne({ _id: adj._id }, { $set: { status: "failed", error: String(e?.message || e) } }).catch(() => {});

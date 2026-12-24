@@ -20,6 +20,9 @@ import Agent from "@/models/Agent";
 import ChatSetting from "@/models/ChatSetting";
 import { captureAdReferral } from "@/lib/ad-referrals";
 import { getAgentResponse } from "@/lib/ai-agent";
+import { whatsAppVoiceText } from "@/lib/voice-notes";
+import { HEALTH_FIELDS } from "@/lib/number-health";
+import { handOver } from "@/lib/work/hand-over";
 import {
   startAppointmentBooking,
   handleAppointmentReply,
@@ -1329,6 +1332,7 @@ async function handleAIAgentMessage(
     const agent = await Agent.findOne({
       userId: num.userId,
       active: true,
+      "channels.whatsapp": { $ne: false },
     });
 
     if (!agent) {
@@ -1343,9 +1347,16 @@ async function handleAIAgentMessage(
       return;
     }
 
-    const { text } = parseMessage(msg);
+    let { text } = parseMessage(msg);
 
-    if (!text || !text.trim()) {
+    // A voice note: written down first, so the team can read it in the chat too
+    const voice = msg.type === "audio" && !!agent.voiceNotes && !!msg.audio?.id;
+    if (voice) {
+      text = await whatsAppVoiceText(String(num.userId), msg.audio.id, num.accessToken);
+      if (text) await Message.updateMany({ whatsappMessageId: msg.id, direction: "in" }, { $set: { text: `🎤 ${text}` } });
+    }
+
+    if (!voice && (!text || !text.trim())) {
       console.log("[AI Agent] Message has no text. Aborting.");
       return;
     }
@@ -1355,7 +1366,7 @@ async function handleAIAgentMessage(
     let aiResponse = null;
 
     try {
-      aiResponse = await getAgentResponse(text, agent.toObject ? agent.toObject() : agent);
+      if (text) aiResponse = await getAgentResponse(text, agent.toObject ? agent.toObject() : agent);
     } catch (aiErr) {
       console.error(
         "❌ [AI Agent] Error fetching AI response:",
@@ -1929,6 +1940,9 @@ export async function POST(req: NextRequest) {
 
     for (const entry of body.entry || []) {
       for (const change of entry.changes || []) {
+        // Meta changed something about a number or template: look at it and warn the owner (lib/number-health.ts)
+        if (HEALTH_FIELDS.includes(change.field) && /^\d{5,20}$/.test(String(entry.id)))
+          await handOver("integrations", "number-health", { wabaId: String(entry.id) }, `health:${entry.id}`).catch((e) => console.error("[WEBHOOK] health:", e?.message));
         if (change.field !== "messages") continue;
 
         const value = change.value;
@@ -2064,7 +2078,7 @@ export async function POST(req: NextRequest) {
             // so Meta doesn't time out and re-send the message.
             after(async () => {
               for (const o of inTurn)
-                if (await Agent.exists({ userId: o.userId, active: true })) return handleAIAgentMessage(msg, o, baseUrl);
+                if (await Agent.exists({ userId: o.userId, active: true, "channels.whatsapp": { $ne: false } })) return handleAIAgentMessage(msg, o, baseUrl);
             });
           }
 

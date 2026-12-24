@@ -1,4 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
+import { dropOldModel } from "../lib/fresh-model";
 
 /** A Messenger or Instagram DM thread between a connected account and one person. */
 export interface ISocialConversation {
@@ -16,6 +17,9 @@ export interface ISocialConversation {
   unread: number;
   status: "open" | "done";
   assignedTo?: string | null;
+  aiPaused?: boolean;
+  /** Where this person is in a workflow; `resume` = the step that waits until they write */
+  flow?: { workflowId: string; stepId: string; resume?: string | null; at: Date } | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -36,11 +40,15 @@ const SocialConversationSchema = new Schema<ISocialConversation>(
     unread: { type: Number, default: 0 },
     status: { type: String, enum: ["open", "done"], default: "open" },
     assignedTo: { type: String, default: null },
+    aiPaused: { type: Boolean, default: false },
+    flow: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true }
 );
 
 SocialConversationSchema.index({ userId: 1, accountId: 1, participantId: 1 }, { unique: true });
+
+dropOldModel("SocialConversation", SocialConversationSchema);
 
 const SocialConversation: Model<ISocialConversation> =
   (mongoose.models.SocialConversation as Model<ISocialConversation>) ||

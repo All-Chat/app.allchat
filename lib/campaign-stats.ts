@@ -68,7 +68,18 @@ export async function refreshCampaignStats(ids: string[]): Promise<Map<string, S
 /** After a campaign is edited or deleted. */
 export const forgetCampaignStats = (id: any) => CampaignStat.deleteOne({ _id: id });
 
-export async function readCampaignStats(campaigns: { _id: any; status?: string; completedAt?: any }[]): Promise<{ stats: Map<string, SavedStats>; refreshing: boolean }> {
+/** For admin lists with hundreds of campaigns: an old, finished campaign hardly changes, so it is counted again rarely. */
+const calmAge = (c: { status?: string; createdAt?: any }) => {
+  if (c.status === "running") return 10_000;
+  const days = (Date.now() - new Date(c.createdAt || 0).getTime()) / 86_400_000;
+  return days < 3 ? 2 * 60_000 : days < 14 ? 3600_000 : 24 * 3600_000;
+};
+
+/**
+ * With `calm`, nothing is counted while the page waits: a campaign without saved numbers is left out of `stats` and
+ * counted by the worker, and `refreshing` tells the page to ask again.
+ */
+export async function readCampaignStats(campaigns: { _id: any; status?: string; completedAt?: any; createdAt?: any }[], opts: { calm?: boolean } = {}): Promise<{ stats: Map<string, SavedStats>; refreshing: boolean }> {
   const saved: any[] = await CampaignStat.find({ _id: { $in: campaigns.map((c) => c._id) } }).lean();
   const byId = new Map(saved.map((s) => [String(s._id), s]));
   const stats = new Map<string, SavedStats>();
@@ -84,10 +95,11 @@ export async function readCampaignStats(campaigns: { _id: any; status?: string; 
     stats.set(id, { ...NO_STATS, ...s.counts, docCount: s.docCount, charged: s.charged });
     const at = new Date(s.at).getTime();
     const justFinished = c.completedAt && new Date(c.completedAt).getTime() > at;
-    if (justFinished || Date.now() - at > (c.status === "running" ? RUNNING_MS : OTHER_MS)) old.push(id);
+    if (justFinished || Date.now() - at > (opts.calm ? calmAge(c) : c.status === "running" ? RUNNING_MS : OTHER_MS)) old.push(id);
   }
+  if (opts.calm) old.push(...missing);
   // Never counted before: count now, so the page is right the first time
-  if (missing.length) for (const [id, s] of await refreshCampaignStats(missing)) stats.set(id, s);
+  else if (missing.length) for (const [id, s] of await refreshCampaignStats(missing)) stats.set(id, s);
   if (old.length) {
     // In small groups, so one big account doesn't keep a worker for long
     const groups: string[][] = [];

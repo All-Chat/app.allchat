@@ -23,6 +23,9 @@ import {
 import ProductMessageModal from "@/components/ProductMessageModal";
 import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate, needsPreview } from "@/components/chat/fill";
+import EmojiPicker from "@/components/chat/EmojiPicker";
+import VoiceRecorder from "@/components/chat/VoiceRecorder";
+import { PaymentModal, SendLaterModal, WaitingList } from "@/components/chat/LaterAndPay";
 import { AiSwitch, call, ChatBanners, ComposerTools, NoteBubble, TemplateModal, useChatContext, windowText, type ChatNote } from "@/components/chat/ChatTools";
 import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
@@ -157,6 +160,10 @@ export default function ChatPage() {
   const [showProductModal, setShowProductModal] = useState(false);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [noteMode, setNoteMode] = useState(false);
+  const [voiceFor, setVoiceFor] = useState<string | null>(null);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const messageBox = useRef<HTMLTextAreaElement>(null);
+  const [extra, setExtra] = useState<"later" | "payment" | null>(null);
   const [activeChatData, setActiveChatData] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -742,6 +749,7 @@ export default function ChatPage() {
     setMessages([]);
     setShowProfile(false);
     setNoteMode(false);
+    setShowEmoji(false);
     setText("");
     isInitialLoad.current = true;
     if (activeChat) {
@@ -833,7 +841,7 @@ export default function ChatPage() {
 
   const handleBackToChats = () => setShowChatList(true);
 
-  /* -------------------- PRIVATE NOTES -------------------- */
+  /* -------------------- PRIVATE NOTES, VOICE -------------------- */
 
   const saveNote = async () => {
     if (!activeChat || !text.trim() || sending) return;
@@ -858,6 +866,41 @@ export default function ChatPage() {
       reloadContext();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not delete the note");
+    }
+  };
+
+  /** Puts an emoji where the cursor is */
+  const addEmoji = (emoji: string) => {
+    const box = messageBox.current;
+    const from = box?.selectionStart ?? text.length;
+    const to = box?.selectionEnd ?? text.length;
+    setText(text.slice(0, from) + emoji + text.slice(to));
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(from + emoji.length, from + emoji.length);
+    });
+  };
+
+  /** Nothing typed or attached: the round button records a voice note */
+  const canRecord = !noteMode && !text && !selectedFile;
+
+  const sendVoice = async (file: File) => {
+    if (!activeChat || !selectedWabaId) return false;
+    try {
+      const form = new FormData();
+      form.append("phone", activeChat.replace(/\+/g, ""));
+      form.append("whatsappPhoneNumberId", selectedWabaId);
+      form.append("voice", "1");
+      form.append("file", file);
+      const res = await fetch("/api/whatsapp", { method: "POST", body: form });
+      if (handleUnauthorized(res)) return false;
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message || "Failed to send");
+      loadMessages();
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "The voice note could not be sent");
+      return false;
     }
   };
 
@@ -990,9 +1033,8 @@ export default function ChatPage() {
     if (type === "audio" && src)
       return (
         <div className="mb-1 w-56 sm:w-72">
-          <audio controls className="w-full outline-none" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))}>
-            <source src={src} type="audio/ogg" />
-          </audio>
+          <audio controls src={src} className="w-full outline-none" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
+          {msg.text && <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-800">{msg.text}</p>}
           {renderButtonRow(msg)}
         </div>
       );
@@ -1383,6 +1425,7 @@ export default function ChatPage() {
                     <button onClick={() => setSelectedFile(null)} className="ml-1 hover:bg-emerald-200 rounded-full p-0.5 transition-colors"><X size={12} /></button>
                   </div>
                 )}
+                <WaitingList context={chatContext} onChange={reloadContext} />
                 <ComposerTools
                   key={`${selectedWabaId}:${activeChat}`}
                   context={chatContext}
@@ -1394,6 +1437,8 @@ export default function ChatPage() {
                   noteMode={noteMode}
                   setNoteMode={setNoteMode}
                   onTemplate={() => setShowTemplateModal(true)}
+                  onLater={() => setExtra("later")}
+                  onPayment={() => setExtra("payment")}
                 />
                 {!noteMode && !text.startsWith("/") && needsPreview(text) && (
                   <div className="mb-2 rounded-xl rounded-br-sm bg-[#d9fdd3] px-3 py-2 shadow-sm">
@@ -1401,13 +1446,18 @@ export default function ChatPage() {
                     <p className="mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-800">{renderWhatsApp(fillName(text, activeName))}</p>
                   </div>
                 )}
+                {showEmoji && voiceFor !== activeChat && !isInputDisabled && <EmojiPicker onPick={addEmoji} onClose={() => setShowEmoji(false)} />}
+                {voiceFor === activeChat ? (
+                  <VoiceRecorder key={activeChat} onSend={sendVoice} onClose={() => setVoiceFor(null)} />
+                ) : (
                 <div className="flex items-center gap-1.5 sm:gap-2.5">
                   <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,video/*,audio/*,.pdf" disabled={isInputDisabled} />
-                  <button className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Smile className="w-5 h-5 sm:w-6 sm:h-6" /></button>
+                  <button type="button" onClick={() => setShowEmoji((v) => !v)} aria-expanded={showEmoji} aria-label="Emojis" title="Emojis" disabled={isInputDisabled} className={`p-2 transition-colors hover:text-emerald-600 ${showEmoji ? "text-emerald-600" : "text-gray-500"}`}><Smile className="w-5 h-5 sm:w-6 sm:h-6" /></button>
                   <button onClick={() => fileInputRef.current?.click()} className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Paperclip className="w-5 h-5 sm:w-6 sm:h-6 rotate-45" /></button>
                   <button onClick={() => setShowProductModal(true)} title="Send products" className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" /></button>
                   <div className={`flex-1 flex items-center rounded-2xl px-3 sm:px-5 shadow-sm border transition-all min-w-0 focus-within:ring-2 ${noteMode ? "bg-yellow-50 border-yellow-300 focus-within:ring-yellow-400/30" : "bg-white border-gray-100 focus-within:ring-emerald-500/40"}`}>
                     <textarea
+                      ref={messageBox}
                       rows={Math.min(5, Math.max(1, text.split("\n").length, Math.ceil(text.length / 70)))}
                       value={text}
                       onChange={(e) => setText(e.target.value)}
@@ -1424,14 +1474,16 @@ export default function ChatPage() {
                     />
                   </div>
                   <button
-                    onClick={submitComposer}
-                    aria-label={noteMode ? "Save note" : "Send message"}
-                    disabled={sending || (noteMode ? !text.trim() : !text && !selectedFile) || isInputDisabled}
+                    onClick={() => (canRecord ? setVoiceFor(activeChat) : submitComposer())}
+                    aria-label={noteMode ? "Save note" : canRecord ? "Record a voice note" : "Send message"}
+                    title={canRecord ? "Record a voice note" : undefined}
+                    disabled={sending || (noteMode && !text.trim()) || isInputDisabled}
                     className={`p-2 sm:p-2.5 rounded-full transition-all duration-300 flex-shrink-0 ${text || selectedFile ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg scale-105" : "bg-transparent hover:bg-gray-200 text-gray-500"}`}
                   >
                     {sending ? <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" /> : text || selectedFile ? <Send className="w-5 h-5 sm:w-6 sm:h-6" /> : <Mic className="w-5 h-5 sm:w-6 sm:h-6" />}
                   </button>
                 </div>
+                )}
               </div>
             )}
 
@@ -1498,6 +1550,33 @@ export default function ChatPage() {
             onClose={() => setShowTemplateModal(false)}
             onSent={() => {
               toast.success("Template sent");
+              loadMessages();
+            }}
+          />
+        )}
+        {extra === "later" && activeChat && (
+          <SendLaterModal
+            phone={activeChat.replace(/\D/g, "")}
+            number={selectedWabaId}
+            name={activeName}
+            text={noteMode ? "" : text}
+            windowEndsAt={chatContext?.windowEndsAt || null}
+            onClose={() => setExtra(null)}
+            onSaved={() => {
+              if (!noteMode) setText("");
+              reloadContext();
+            }}
+          />
+        )}
+        {extra === "payment" && activeChat && (
+          <PaymentModal
+            phone={activeChat.replace(/\D/g, "")}
+            number={selectedWabaId}
+            name={activeName}
+            windowEndsAt={chatContext?.windowEndsAt || null}
+            onClose={() => setExtra(null)}
+            onSent={() => {
+              reloadContext();
               loadMessages();
             }}
           />

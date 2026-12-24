@@ -6,26 +6,16 @@ import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
-import { isPlatformAdmin } from "@/lib/platform-admin";
 import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
 import PanelPasswordButton from "@/components/PanelPasswordButton";
-import { namesAbove } from "@/lib/tree";
+import AdminNav from "@/components/admin/AdminNav";
+import LimitsEditor from "@/components/admin/LimitsEditor";
+import UserList, { Avatar, kindOf, mainNames, statusOf } from "@/components/admin/UserList";
 import UserLoginsTab from "@/components/admin/UserLoginsTab";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
 import {
-  Loader2, Shield, Wallet, IndianRupee, Save, RefreshCw,
-  Users, AlertCircle, Eye, EyeOff, LogIn,
-  Search, Filter, Clock, Phone, Building2, KeyRound,
-  Ban, Play, ExternalLink, CalendarDays, X,
-  Zap, CreditCard, UserCog,
-  AlertTriangle, BadgeCheck,
-  User, Lock, Megaphone, 
-  Tag, GitBranch, FileText, Send, UserPlus, ClipboardList,
-  RotateCcw, Gauge, Package, Trash2, Check, Globe, LayoutGrid, BarChart3, Bot,
-  History, ArrowDownCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  CheckCircle2, XCircle, MessageSquare, Gift, Sparkles,
-  Droplets, FolderTree, Boxes, FileSpreadsheet, ListTree, Kanban, CalendarCheck, ListFilter, QrCode, SlidersHorizontal, MessageCircleCode, Cpu,
+  AlertCircle, ArrowDownCircle, ArrowLeft, BadgeCheck, Ban, BarChart3, Boxes, Building2, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ExternalLink, Eye, EyeOff, FileText, Gauge, Gift, History, IndianRupee, KeyRound, LayoutGrid, Loader2, Lock, LogIn, MessageSquare, Phone, Play, RefreshCw, RotateCcw, Save, Search, Shield, Sparkles, Trash2, User, UserCog, UserPlus, Users, Wallet, X, XCircle, Zap,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import MetaAdminCard from "@/components/admin/MetaAdminCard";
@@ -45,30 +35,7 @@ const PLAN_PRESETS = [
   { label: "6 Months", value: "6mo" }, { label: "1 Year", value: "1y" }, { label: "2 Years", value: "2y" }, { label: "Unlimited", value: "unlimited" },
 ];
 
-const PERIOD_OPTIONS = [
-  { value: "day", label: "Per Day" }, { value: "month", label: "Per Month" }, { value: "year", label: "Per Year" },
-  { value: "total", label: "Total (Lifetime)" }, { value: "unlimited", label: "Unlimited ♾️" },
-];
-
-// Icon + colour for each limit; the list itself comes from lib/limitResources.
-const LIMIT_STYLE: Record<string, { icon: any; color: string }> = {
-  templates: { icon: FileText, color: "blue" }, testMessages: { icon: Send, color: "violet" }, whatsappNumbers: { icon: Phone, color: "indigo" },
-  campaigns: { icon: Megaphone, color: "rose" }, dripCampaigns: { icon: Droplets, color: "cyan" },
-  products: { icon: Package, color: "amber" }, categories: { icon: FolderTree, color: "orange" }, catalogues: { icon: Boxes, color: "emerald" },
-  workflows: { icon: GitBranch, color: "emerald" }, aiAgents: { icon: Bot, color: "teal" }, tags: { icon: Tag, color: "orange" },
-  optNumbers: { icon: UserPlus, color: "cyan" }, forms: { icon: ClipboardList, color: "amber" },
-  sheetSyncs: { icon: FileSpreadsheet, color: "emerald" }, sheetCampaigns: { icon: ListTree, color: "teal" },
-  leadTypes: { icon: Kanban, color: "violet" }, appointments: { icon: CalendarCheck, color: "rose" },
-  segments: { icon: ListFilter, color: "indigo" }, smartQrs: { icon: QrCode, color: "blue" }, webWidgets: { icon: MessageCircleCode, color: "teal" }, telegramBroadcasts: { icon: Send, color: "sky" }, telegramReplies: { icon: MessageSquare, color: "sky" },
-  contacts: { icon: Users, color: "emerald" }, customFields: { icon: SlidersHorizontal, color: "violet" },
-  socialAccounts: { icon: Globe, color: "blue" }, socialPosts: { icon: LayoutGrid, color: "rose" },
-  socialReplies: { icon: MessageSquare, color: "indigo" }, metaAdCampaigns: { icon: Megaphone, color: "violet" },
-  leadWhatsApp: { icon: Send, color: "emerald" },
-  storeConnections: { icon: Boxes, color: "violet" }, storeMessages: { icon: Send, color: "amber" },
-};
-
-const LIMIT_RESOURCES_CONFIG = LIMIT_RESOURCE_DEFS.map(d => ({ ...d, icon: LIMIT_STYLE[d.key]?.icon || Gauge, color: LIMIT_STYLE[d.key]?.color || "blue" }));
-const LIMIT_GROUPS = Array.from(new Set(LIMIT_RESOURCE_DEFS.map(d => d.group)));
+const LIMIT_RESOURCES_CONFIG = LIMIT_RESOURCE_DEFS;
 
 const DEFAULT_LIMITS: Record<string, { max: number; period: string }> = defaultLimits();
 
@@ -87,23 +54,7 @@ const LIMIT_PRESETS = [
 
 
 type LimitValue = { max: number; period: string };
-type EditTab = "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel" | "reseller" | "logins";
-
-function getLimitColor(color: string) {
-  const map: Record<string, any> = {
-    orange: { bg: "bg-orange-50", border: "border-orange-200", iconBg: "bg-orange-100", iconText: "text-orange-600", inputBorder: "border-orange-200", inputFocus: "focus/30 focus" },
-    emerald: { bg: "bg-emerald-50", border: "border-emerald-200", iconBg: "bg-emerald-100", iconText: "text-emerald-600", inputBorder: "border-emerald-200", inputFocus: "focus/30 focus" },
-    blue: { bg: "bg-blue-50", border: "border-blue-200", iconBg: "bg-blue-100", iconText: "text-blue-600", inputBorder: "border-blue-200", inputFocus: "focus/30 focus" },
-    violet: { bg: "bg-violet-50", border: "border-violet-200", iconBg: "bg-violet-100", iconText: "text-violet-600", inputBorder: "border-violet-200", inputFocus: "focus/30 focus" },
-    rose: { bg: "bg-rose-50", border: "border-rose-200", iconBg: "bg-rose-100", iconText: "text-rose-600", inputBorder: "border-rose-200", inputFocus: "focus/30 focus" },
-    cyan: { bg: "bg-cyan-50", border: "border-cyan-200", iconBg: "bg-cyan-100", iconText: "text-cyan-600", inputBorder: "border-cyan-200", inputFocus: "focus/30 focus" },
-    amber: { bg: "bg-amber-50", border: "border-amber-200", iconBg: "bg-amber-100", iconText: "text-amber-600", inputBorder: "border-amber-200", inputFocus: "focus/30 focus" },
-    indigo: { bg: "bg-indigo-50", border: "border-indigo-200", iconBg: "bg-indigo-100", iconText: "text-indigo-600", inputBorder: "border-indigo-200", inputFocus: "focus/30 focus" },
-    teal: { bg: "bg-teal-50", border: "border-teal-200", iconBg: "bg-teal-100", iconText: "text-teal-600", inputBorder: "border-teal-200", inputFocus: "focus/30 focus" },
-    sky: { bg: "bg-sky-50", border: "border-sky-200", iconBg: "bg-sky-100", iconText: "text-sky-600", inputBorder: "border-sky-200", inputFocus: "focus/30 focus" },
-  };
-  return map[color] || map.orange;
-}
+type EditTab = "overview" | "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel" | "reseller" | "logins";
 
 /**
  * The admin panel, in two modes:
@@ -112,6 +63,65 @@ function getLimitColor(color: string) {
  *     No White Label / Reseller tabs, no configuration requests; prices can't go below
  *     the reseller's own and recharges come out of the reseller's wallet (checked on the server).
  */
+/** The least a user may add at once: the usual amount, any amount, or one the admin types. */
+function MinRecharge({ value, busy, onSave }: { value: number; busy: boolean; onSave: (n: number) => void }) {
+  const [own, setOwn] = useState(value > 1 ? String(value) : "");
+  const pill = (on: boolean) => `rounded-xl border px-4 py-2 text-xs font-bold transition-all ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`;
+  const n = Number(own);
+  return (
+    <div className="mt-4">
+      <p className="text-xs font-semibold text-slate-600 mb-2">Smallest amount they can add</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy} aria-pressed={value === 0} onClick={() => value !== 0 && onSave(0)} className={pill(value === 0)}>Usual (₹100)</button>
+        <button type="button" disabled={busy} aria-pressed={value === 1} onClick={() => value !== 1 && onSave(1)} className={pill(value === 1)}>Any amount</button>
+        {value > 1 && <button type="button" aria-pressed className={pill(true)}>₹{value.toLocaleString("en-IN")}</button>}
+        <label className="flex items-center gap-1.5 text-xs text-slate-600">or your own ₹
+          <input inputMode="numeric" value={own} onChange={(e) => setOwn(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="1000" aria-label="Smallest amount in rupees" className={`w-24 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-bold`} />
+        </label>
+        <button type="button" disabled={busy || !(n > 1 && n <= 200000) || n === value} onClick={() => onSave(n)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">{busy ? "Saving…" : "Save"}</button>
+      </div>
+    </div>
+  );
+}
+
+const GROUPS = ["Start", "Money", "Account", "What they can use", "Partner"] as const;
+type Section = { id: EditTab; group: (typeof GROUPS)[number]; label: string; hint: string; icon: any; adminOnly?: boolean };
+/** Everything that can be changed for one user, in plain words. */
+const SECTIONS: Section[] = [
+  { id: "overview", group: "Start", label: "Overview", hint: "", icon: LayoutGrid },
+  { id: "billing", group: "Money", label: "Balance and prices", hint: "Add balance and set the price of a message.", icon: Wallet },
+  { id: "msgBilling", group: "Money", label: "Normal messages", hint: "Charge for messages that are not templates, or give free ones.", icon: MessageSquare },
+  { id: "logs", group: "Money", label: "Recharge history", hint: "When balance was added, and how much.", icon: History },
+  { id: "plan", group: "Account", label: "Plan", hint: "How long they can use the account.", icon: CalendarDays },
+  { id: "credentials", group: "Account", label: "Login and WhatsApp", hint: "Name, password and their WhatsApp number.", icon: KeyRound },
+  { id: "account", group: "Account", label: "Business details", hint: "Who they are. You can also suspend the account here.", icon: Building2 },
+  { id: "logins", group: "Account", label: "Login history", hint: "Which devices they used. You can log them out.", icon: LogIn, adminOnly: true },
+  { id: "limits", group: "What they can use", label: "Limits", hint: "How much they can use of each feature.", icon: Gauge },
+  { id: "tenancy", group: "What they can use", label: "Team", hint: "Let them add their own users.", icon: Users },
+  { id: "sidebar", group: "What they can use", label: "Menu pages", hint: "Show, lock or hide pages in their menu.", icon: LayoutGrid },
+  { id: "integrations", group: "What they can use", label: "Apps", hint: "Apps they can connect, like Google Sheets or Shopify.", icon: Boxes },
+  { id: "reports", group: "What they can use", label: "Report buttons", hint: "Buttons on their Campaign Reports page.", icon: BarChart3 },
+  { id: "whitelabel", group: "Partner", label: "White label", hint: "Their own name, logo and web address.", icon: Sparkles, adminOnly: true },
+  { id: "reseller", group: "Partner", label: "Reseller", hint: "Let them sell to their own customers.", icon: UserCog, adminOnly: true },
+];
+
+const ErrorList = ({ items }: { items: string[] }) =>
+  items.length ? (
+    <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+      <p className="mb-1 font-bold flex items-center gap-1.5"><AlertCircle size={13} /> Fix these before saving:</p>
+      <ul className="list-disc space-y-0.5 pl-5">{items.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}</ul>
+      {items.length > 8 && <p className="mt-1">…and {items.length - 8} more.</p>}
+    </div>
+  ) : null;
+
+function SaveButton({ label, busy, disabled, onClick }: { label: string; busy: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} disabled={busy || disabled} className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400">
+      {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} {label}
+    </button>
+  );
+}
+
 export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "reseller" }) {
   const isReseller = mode === "reseller";
   const API = isReseller ? "/api/reseller/users" : "/api/admin/billing";
@@ -127,19 +137,14 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const [editMaxCustomers, setEditMaxCustomers] = useState("0");
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
 
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [editTab, setEditTab] = useState<EditTab>("billing");
+  const [editTab, setEditTab] = useState<EditTab>("overview");
   const [editRecharge, setEditRecharge] = useState("");
   const [editPlanDuration, setEditPlanDuration] = useState("1mo");
   const [editCustomDuration, setEditCustomDuration] = useState("");
   const [editSuspendReason, setEditSuspendReason] = useState("");
 
-  const [editPriceMarketing, setEditPriceMarketing] = useState("0.90");
-  const [editPriceUtility, setEditPriceUtility] = useState("0.50");
-  const [editPriceAuthentication, setEditPriceAuthentication] = useState("0.30");
 
   // ✅ Message Billing state
   const [editMsgBillingEnabled, setEditMsgBillingEnabled] = useState(false);
@@ -230,7 +235,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   };
 
   const getActiveLimitsCount = (limits: any) => !limits ? 0 : Object.values(limits).filter((l: any) => l.period !== "unlimited").length;
-  const getUsagePercent = (usage: any, limit: any) => (!usage || !limit || limit.period === "unlimited" || limit.max <= 0) ? 0 : Math.min(100, Math.round(((usage.count || 0) / limit.max) * 100));
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -345,12 +349,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     } catch { toast.error("Error processing request"); } finally { setProcessingReqId(null); }
   };
 
-  const startEdit = (user: any, tab: EditTab = "billing") => {
+  const startEdit = (user: any, tab: EditTab = "overview") => {
+    if (!editingUserId) window.history.pushState(null, "", `#user-${user._id}`);
+    window.scrollTo({ top: 0 });
     setEditingUserId(user._id);
     setEditTab(tab);
-    setEditPriceMarketing(user.priceMarketing?.toString() || "0.90");
-    setEditPriceUtility(user.priceUtility?.toString() || "0.50");
-    setEditPriceAuthentication(user.priceAuthentication?.toString() || "0.30");
 
     // ✅ Load Message Billing settings
     setEditMsgBillingEnabled(user.outgoingMessageBillingEnabled || false);
@@ -388,7 +391,17 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setLogsSearch("");
   };
 
-  const cancelEdit = () => { setEditingUserId(null); setEditTab("billing"); };
+  const cancelEdit = () => {
+    setEditingUserId(null);
+    setEditTab("overview");
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+  // The Back button of the browser goes back to the list
+  useEffect(() => {
+    const back = () => { if (!window.location.hash.startsWith("#user-")) setEditingUserId(null); };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
 
   const updateLimitField = (resource: string, field: "max" | "period", value: number | string) => {
     setEditLimits(prev => {
@@ -405,14 +418,37 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     if (preset) { setEditLimits({ ...preset.limits }); setSelectedPreset(presetLabel); toast.info(`Applied "${presetLabel}" limits preset`); }
   };
 
+  /** Switches that change at once on a click and are saved behind it. Put back when saving fails. */
+  const saveNow = async (user: any, field: "rechargeAccess" | "minRecharge" | "leadAlerts", value: string | number | boolean) => {
+    if (user[field] === value) return;
+    const show = (v: any) => setUsers((list: any[]) => list.map((u) => (u._id === user._id ? { ...u, [field]: v } : u)));
+    const before = user[field];
+    show(value);
+    setSaving(user._id + field);
+    try {
+      const res = await fetch(API, { method: "PUT", headers: { "Content-Type": "application/json", ...authHeaders }, body: JSON.stringify({ userId: user._id, action: field, [field]: value }) });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message || "Failed to update");
+      // The server says what it really saved
+      if (data.user?.[field] !== value) throw new Error("This was not saved. Please restart the site and try again.");
+      toast.success(`Saved for ${user.name}`);
+    } catch (e) {
+      show(before);
+      toast.error((e as Error).message || "Error updating user");
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const saveUser = async (userId: string, action: string, extraData?: any) => {
     setSaving(userId + action);
     try {
-      const body: any = { userId, action, ...extraData };
+      const { addBalance, ...extra } = extraData || {};
+      const body: any = { userId, action, ...extra };
 
-      if (action === "billing") {
-        // Category prices are hidden and left unchanged (charging uses country prices)
-        if (editRecharge !== "" && Number(editRecharge) > 0) body.rechargeAmount = Number(editRecharge);
+      // Adding balance and saving prices are two different buttons
+      if (addBalance) body.rechargeAmount = Number(editRecharge);
+      else if (action === "billing") {
 
         body.maxEnabledCountries = Number(editMaxCountries) || 0;
         body.enabledCountries = editEnabledCountries.map((c: any) => ({
@@ -425,7 +461,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       }
       if (action === "plan") { body.activatePlan = true; body.planDuration = editCustomDuration || editPlanDuration; }
       if (action === "clearPlan") body.clearPlan = true;
-      if (action === "suspend") { body.suspendAccount = true; body.suspendReason = editSuspendReason || "Suspended by admin"; }
+      if (action === "suspend") { body.suspendAccount = true; body.suspendReason = extra.suspendReason || editSuspendReason || "Suspended by admin"; }
       if (action === "reactivate") body.reactivateAccount = true;
       if (action === "credentials") {
         body.whatsappPhoneNumberId = editPhoneNumberId; body.wabaId = editWabaId;
@@ -458,12 +494,12 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       const data = await res.json();
       if (data.success) {
         if (isReseller && data.resellerBalance !== undefined) setResellerInfo((r: any) => (r ? { ...r, balance: data.resellerBalance } : r));
-        toast.success(`Updated ${data.user.name}`); fetchUsers(); if (action === "panelPassword") setEditPanelPassword("");
-        if (action === "disconnectGoogle") {
-          toast.success("Google account disconnected for this user.");
-        } else if (action !== "integrations" && action !== "integrationApps" && action !== "sidebar" && action !== "reports" && action !== "msgBilling" && action !== "resetUsage" && action !== "resetAllUsage" && action !== "kyc" && action !== "reset2fa") {
-          cancelEdit();
-        }
+        toast.success(addBalance ? `${formatINR(Number(editRecharge))} added to ${data.user.name}` : action === "disconnectGoogle" ? "Google account disconnected for this user." : `Saved for ${data.user.name}`);
+        if (addBalance) setEditRecharge("");
+        if (action === "panelPassword") setEditPanelPassword("");
+        if (action === "credentials") { setEditPassword(""); setEditAccessToken(""); }
+        if (action === "suspend") setEditSuspendReason("");
+        fetchUsers();
       } else { toast.error(data.message || "Failed to update"); }
     } catch { toast.error("Error updating user"); } finally { setSaving(null); }
   };
@@ -522,14 +558,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       else if (l.max > own.max) limitErrors.push(`${res.label}: can't be more than your ${own.max}.`);
     }
   }
-  const ErrorList = ({ items }: { items: string[] }) =>
-    items.length ? (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-        <p className="mb-1 font-bold flex items-center gap-1.5"><AlertCircle size={13} /> Fix these before saving:</p>
-        <ul className="list-disc space-y-0.5 pl-5">{items.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}</ul>
-        {items.length > 8 && <p className="mt-1">…and {items.length - 8} more.</p>}
-      </div>
-    ) : null;
 
   const toggleHideIntegrations = (userId: string) => {
     const newVal = !editHideIntegrations;
@@ -537,12 +565,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     saveUser(userId, "integrations", { hideIntegrations: newVal });
   };
 
-  const filteredUsers = users
-    .filter(u => statusFilter === "all" || u.accountStatus === statusFilter)
-    .filter(u => { if (!searchTerm) return true; const lt = searchTerm.toLowerCase(); return u.name?.toLowerCase().includes(lt) || u.whatsappPhoneNumberId?.toLowerCase().includes(lt) || u.wabaId?.toLowerCase().includes(lt); });
-
   const activeCount = users.filter(u => u.accountStatus === "active").length;
-  const expiredCount = users.filter(u => u.accountStatus === "expired").length;
 
   if (notAllowed) {
     return (
@@ -576,331 +599,181 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-gray-900">
-      <Sidebar />
-      <div className="md:ml-64 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 sm:mb-8 gap-4">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <div className="p-2.5 sm:p-3 bg-gradient-to-br from-amber-500 to-orange-500 rounded-xl sm:rounded-2xl shadow-lg shadow-amber-200"><Shield className="w-5 h-5 sm:w-6 sm:h-6 text-white" /></div>
-            <div>
-              <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">Admin Panel</h1>
-              <p className="text-gray-500 text-xs sm:text-sm">{isReseller ? "Your customers: billing, plans, limits & accounts" : "Manage users, billing, plans, limits & accounts"}</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {!isReseller && (
-              <>
-                <Link href="/admin/reseller-reports" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-indigo-50 transition-all w-full sm:w-auto">
-                  <BarChart3 size={16} /> Reseller Reports
-                </Link>
-                <Link href="/admin/campaign-management" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-emerald-200 text-[#0aa955] text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-emerald-50 transition-all w-full sm:w-auto">
-                  <ClipboardList size={16} /> Campaign Management
-                </Link>
-                <Link href="/admin/number-setup" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-sky-200 text-sky-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-sky-50 transition-all w-full sm:w-auto">
-                  <Phone size={16} /> Number Setup
-                </Link>
-                <Link href="/admin/workers" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-amber-200 text-amber-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-amber-50 transition-all w-full sm:w-auto">
-                  <Cpu size={16} /> Workers
-                </Link>
-              </>
-            )}
-            {isReseller && <PanelPasswordButton />}
-            {!isReseller && (
-              <button onClick={() => setShowDeleted(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 shadow-sm transition-all">
-                <RotateCcw size={16} /> Deleted Users
-              </button>
-            )}
-            <button onClick={() => setShowCreateModal(true)} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md hover:from-indigo-600 hover:to-blue-600 transition-all w-full sm:w-auto">
-              <UserPlus size={16} /> {isReseller ? "Create Customer" : "Create User"}
-            </button>
-            <button onClick={() => { fetchUsers(); fetchRequests(); }} disabled={loading} className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 shadow-sm transition-all w-full sm:w-auto justify-center">
-              <RefreshCw size={16} className={loading ? "animate-spin text-amber-500" : ""} /> Refresh
-            </button>
-          </div>
-        </div>
+  const user = editingUserId ? users.find((u) => u._id === editingUserId) : null;
+  const main = users.filter((u) => u.isTenant || !u.parentTenantId);
+  const section = SECTIONS.find((x) => x.id === editTab);
+  const menu = SECTIONS.filter((x) => !isReseller || !x.adminOnly);
 
-        {isReseller && resellerInfo && (
-          <div className="mb-6 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 sm:p-5 shadow-sm">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-600 flex items-center gap-1"><Wallet size={11} /> Your wallet</p>
-              <p className="mt-1 text-2xl font-extrabold text-emerald-700">{formatINR(resellerInfo.balance || 0)}</p>
-              <p className="text-[11px] text-slate-500">Recharging a customer takes the amount from here. Ask AllChat to top it up.</p>
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 flex items-center gap-1"><Users size={11} /> Customers</p>
-              <p className="mt-1 text-2xl font-extrabold text-slate-900">{resellerInfo.customers}/{resellerInfo.maxCustomers}</p>
-              <p className="text-[11px] text-slate-500">Main customer accounts you can create. Their sub-users don&apos;t count.</p>
-            </div>
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5 shadow-sm">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-amber-700 flex items-center gap-1"><IndianRupee size={11} /> Your prices (lowest you can set)</p>
-              {(resellerInfo.enabledCountries || []).length > 0 ? (
-                <div className="mt-1 space-y-0.5">
-                  {(resellerInfo.enabledCountries || []).slice(0, 3).map((c: any) => (
-                    <p key={c.code} className="text-xs font-extrabold text-slate-900">
-                      {c.name || `+${c.code}`}: M {formatINR(Number(c.priceMarketing) || 0)} · U {formatINR(Number(c.priceUtility) || 0)} · A {formatINR(Number(c.priceAuthentication) || 0)}
-                    </p>
-                  ))}
-                  {(resellerInfo.enabledCountries || []).length > 3 && <p className="text-[11px] text-slate-500">+{resellerInfo.enabledCountries.length - 3} more countries</p>}
-                </div>
-              ) : (
-                <p className="mt-1 text-xs font-semibold text-slate-600">No country prices set for you yet.</p>
-              )}
-              <p className="text-[11px] text-slate-500">
-                {resellerInfo.outgoingMessageBillingEnabled ? `Per message: ${formatINR(resellerInfo.pricePerOutgoingMessage)}. ` : ""}
-                You can charge customers more, never less.
-              </p>
-            </div>
-          </div>
-        )}
+  // ==================== ONE USER ====================
+  if (user) {
+    const sc = getStatusColor(user.accountStatus);
+    const isExpired = user.accountStatus === "expired" || (user.planExpiry && new Date(user.planExpiry) < new Date());
+    const planLabel = getPlanLabel(user.planDuration);
+    const status = statusOf(user);
+    /** What each box on the first page says right now */
+    const now: Partial<Record<EditTab, string>> = {
+      billing: formatINR(user.balance || 0),
+      msgBilling: user.outgoingMessageBillingEnabled ? `${formatINR(user.pricePerOutgoingMessage)} a message` : "Not charged",
+      plan: user.planExpiry ? `${isExpired ? "Ended" : "Until"} ${formatDate(user.planExpiry).split(",")[0]}` : user.planDuration ? planLabel : "No plan",
+      account: user.kyc?.verified ? "Verified" : "Not verified",
+      credentials: user.whatsappPhoneNumberId ? "WhatsApp connected" : "No WhatsApp number",
+      limits: getActiveLimitsCount(user.limits) ? `${getActiveLimitsCount(user.limits)} limits set` : "No limits",
+      tenancy: user.isTenant ? `${user.subUsersList?.length || 0} of ${user.maxSubUsers || 0} users` : "No team",
+      sidebar: user.hiddenSidebarLinks?.length || user.removedSidebarLinks?.length ? `${(user.hiddenSidebarLinks?.length || 0) + (user.removedSidebarLinks?.length || 0)} pages off` : "All pages on",
+      integrations: user.disabledIntegrations?.length ? `${user.disabledIntegrations.length} apps blocked` : "All apps on",
+      reports: user.hiddenReportActions?.length ? `${user.hiddenReportActions.length} buttons off` : "All buttons on",
+      whitelabel: user.whiteLabel?.enabled ? user.whiteLabel.appName || "On" : "Off",
+      reseller: user.isReseller ? `On · ${user.resellerCustomers || 0} customers` : "Off",
+    };
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900">
+        <Sidebar />
+        <main className="p-4 sm:p-6 md:ml-64 lg:p-8">
+          <div className="mx-auto max-w-7xl">
+            <button onClick={cancelEdit} className="mb-4 inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm font-semibold text-slate-600 hover:bg-white hover:text-slate-900"><ArrowLeft size={17} /> {isReseller ? "All customers" : "All users"}</button>
 
-        {!isReseller && requests.length > 0 && (
-          <div className="mb-6 bg-white rounded-2xl border border-amber-200 shadow-sm p-5">
-            <h2 className="text-lg font-bold text-amber-700 mb-4 flex items-center gap-2">
-              <AlertCircle size={18} /> Pending Configuration Requests ({requests.length})
-            </h2>
-            <div className="space-y-3">
-              {requests.map(req => (
-                <div key={req._id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-amber-50 rounded-xl border border-amber-100 gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2 bg-white rounded-lg border border-amber-200 mt-0.5">
-                      <Phone size={16} className="text-amber-600" />
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-900 text-sm">{req.userName}</p>
-                      <p className="text-xs text-indigo-600 font-bold mt-0.5">
-                        {req.requestType === "edit" ? "Editing Existing Number" : "Adding New Number"}: {req.name || "WhatsApp Number"}
-                      </p>
-                      <div className="text-xs text-gray-600 mt-1 space-y-0.5 font-mono">
-                        {req.wabaId && <p>WABA ID: <span className="font-semibold">{req.wabaId}</span></p>}
-                        {req.whatsappPhoneNumberId && <p>Phone ID: <span className="font-semibold">{req.whatsappPhoneNumberId}</span></p>}
-                        <p className="text-emerald-600 font-bold flex items-center gap-1"><KeyRound size={10} /> {req.whatsappAccessToken ? "New Token Provided" : "No Token Change"}</p>
-                      </div>
-                    </div>
+            <header className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <Avatar user={user} big />
+              <div className="min-w-0 flex-1 basis-52">
+                <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-bold"><span className="break-all">{user.name}</span> <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.chip}`}>{status.label}</span></h1>
+                <p className="mt-0.5 text-sm text-slate-500">{kindOf(user, mainNames(users))}</p>
+              </div>
+              <div className="text-left sm:text-right">
+                <p className="text-sm text-slate-500">{user.parentTenantId ? "Shared balance" : "Balance"}</p>
+                <p className={`text-2xl font-bold tabular-nums ${(user.balance || 0) <= 0 ? "text-red-600" : "text-slate-900"}`}>{formatINR(user.balance || 0)}</p>
+              </div>
+              <button onClick={() => openDashboard(user)} disabled={!!openingId} title="No password needed" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{openingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <ExternalLink size={16} />} Open their dashboard</button>
+            </header>
+
+            <div className="gap-6 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:items-start">
+              {/* Phone and tablet: one box to choose from. Computer: the menu on the left. */}
+              <label className="mb-5 block lg:hidden">
+                <span className="text-sm font-semibold text-slate-700">What do you want to change?</span>
+                <select value={editTab} onChange={(e) => setEditTab(e.target.value as EditTab)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold">
+                  {GROUPS.map((g) => <optgroup key={g} label={g}>{menu.filter((x) => x.group === g).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</optgroup>)}
+                </select>
+              </label>
+              <nav aria-label="Settings of this user" className="sticky top-24 hidden max-h-[calc(100vh-7rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:block">
+                {GROUPS.map((g) => (
+                  <div key={g} className="py-1">
+                    {g !== "Start" && <p className="px-3 pb-1 pt-2 text-xs font-semibold text-slate-400">{g}</p>}
+                    {menu.filter((x) => x.group === g).map((x) => (
+                      <button key={x.id} onClick={() => setEditTab(x.id)} aria-current={editTab === x.id ? "page" : undefined} className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold ${editTab === x.id ? "bg-emerald-50 text-emerald-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
+                        <x.icon size={17} className={editTab === x.id ? "text-emerald-600" : "text-slate-400"} /> {x.label}
+                      </button>
+                    ))}
                   </div>
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button onClick={() => handleProcessRequest(req._id, "approve")} disabled={processingReqId === req._id} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-500 text-white rounded-lg text-xs font-bold hover:bg-emerald-600 transition-all disabled:opacity-50">
-                      {processingReqId === req._id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve
-                    </button>
-                    <button onClick={() => handleProcessRequest(req._id, "reject")} disabled={processingReqId === req._id} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-red-500 text-white rounded-lg text-xs font-bold hover:bg-red-600 transition-all disabled:opacity-50">
-                      <X size={14} /> Reject
-                    </button>
+                ))}
+              </nav>
+
+              <section className="min-w-0">
+                {section && section.id !== "overview" && (
+                  <div className="mb-4">
+                    <h2 className="text-xl font-bold">{section.label}</h2>
+                    <p className="mt-0.5 text-sm text-slate-500">{section.hint}</p>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 sm:mb-8">
-          <div className="bg-white p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm"><p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Total Users</p><p className="text-xl sm:text-2xl font-extrabold">{users.length}</p></div>
-          <div className="bg-white p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm"><p className="text-[9px] sm:text-[10px] font-bold text-emerald-500 uppercase tracking-widest mb-1 flex items-center gap-1"><BadgeCheck size={10} /> Active</p><p className="text-xl sm:text-2xl font-extrabold text-emerald-600">{activeCount}</p></div>
-          <div className="bg-white p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm"><p className="text-[9px] sm:text-[10px] font-bold text-amber-500 uppercase tracking-widest mb-1 flex items-center gap-1"><AlertTriangle size={10} /> Expired</p><p className="text-xl sm:text-2xl font-extrabold text-amber-600">{expiredCount}</p></div>
-          <div className="bg-white p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm"><p className="text-[9px] sm:text-[10px] font-bold text-blue-500 uppercase tracking-widest mb-1 flex items-center gap-1"><Wallet size={10} /> Balance Held</p><p className="text-xl sm:text-2xl font-extrabold text-blue-600">{formatINR(users.reduce((s, u) => s + (u.isTenant || !u.parentTenantId ? (u.balance || 0) : 0), 0))}</p></div>
-          <div className="bg-white p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm col-span-2 sm:col-span-1"><p className="text-[9px] sm:text-[10px] font-bold text-violet-500 uppercase tracking-widest mb-1 flex items-center gap-1"><CreditCard size={10} /> Total In</p><p className="text-xl sm:text-2xl font-extrabold text-violet-600">{formatINR(users.reduce((s, u) => s + (u.isTenant || !u.parentTenantId ? (u.totalRecharged || 0) : 0), 0))}</p></div>
-        </div>
-
-        <div className="bg-white p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 sm:gap-4 mb-6">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-            <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Search by name, phone ID, or WABA ID..." className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 outline-none transition-all" />
-          </div>
-          <div className="flex items-center gap-2">
-            <Filter size={14} className="text-slate-400 hidden sm:block" />
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-full sm:w-auto px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500/20 outline-none appearance-none cursor-pointer">
-              <option value="all">All Status</option><option value="active">Active</option><option value="expired">Expired</option><option value="suspended">Suspended</option>
-            </select>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-amber-500" /></div>
-        ) : filteredUsers.length === 0 ? (
-          <div className="text-center py-20 bg-white rounded-2xl border border-dashed border-slate-200 text-slate-400"><Users className="w-12 h-12 mx-auto mb-3 text-slate-200" /><p className="font-medium text-slate-500">No users found</p></div>
-        ) : (
-          <div className="space-y-4">
-            {filteredUsers.map(user => {
-              const sc = getStatusColor(user.accountStatus);
-              const isEditing = editingUserId === user._id;
-              const isExpired = user.accountStatus === "expired" || (user.planExpiry && new Date(user.planExpiry) < new Date());
-              const planLabel = getPlanLabel(user.planDuration);
-              const activeLimits = getActiveLimitsCount(user.limits);
-
-              return (
-                <div key={user._id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
-                  <div className="p-4 sm:p-5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-                        <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0 ${user.accountStatus === "active" ? "bg-gradient-to-br from-emerald-400 to-teal-500" : user.accountStatus === "suspended" ? "bg-gradient-to-br from-red-400 to-red-500" : "bg-gradient-to-br from-amber-400 to-orange-500"}`}>{user.name?.charAt(0).toUpperCase()}</div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 mb-0.5">
-                            <h3 className="text-sm sm:text-base font-bold text-gray-900 truncate">{user.name}</h3>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${sc.bg} ${sc.text} ${sc.border} flex items-center gap-1 shrink-0`}><span className={`w-1.5 h-1.5 rounded-full ${sc.dot}`} />{user.accountStatus?.toUpperCase()}</span>
-                            {user.planDuration && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0"><Clock size={9} /> {planLabel}</span>}
-                            {user.isTenant && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shrink-0"><Building2 size={9} /> Tenant</span>}
-                            {user.kyc?.verified ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shrink-0" title={user.kyc.businessName}><BadgeCheck size={9} /> Verified</span> : <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-50 text-slate-400 border border-slate-200 shrink-0">Not verified</span>}
-                            {!isReseller && user.isReseller && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shrink-0"><Boxes size={9} /> Reseller · {user.resellerCustomers}/{user.maxResellerCustomers}</span>}
-                            {!isReseller && user.resellerName && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 shrink-0"><Boxes size={9} /> Customer of {user.resellerName}</span>}
-                            {user.whiteLabel?.enabled && <span title={user.whiteLabel?.brandUrl || ""} className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0"><Sparkles size={9} /> {user.whiteLabel?.appName || "White Label"}</span>}
-                            {activeLimits > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1 shrink-0"><Gauge size={9} /> {activeLimits} limit{activeLimits > 1 ? "s" : ""}</span>}
-                            {user.hideIntegrations && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><EyeOff size={9} /> Integrations Hidden</span>}
-                            {user.hiddenSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><Lock size={9} /> {user.hiddenSidebarLinks.length} Disabled</span>}
-                            {user.removedSidebarLinks?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><EyeOff size={9} /> {user.removedSidebarLinks.length} Hidden</span>}
-                            {user.hiddenReportActions?.length > 0 && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1 shrink-0"><BarChart3 size={9} /> {user.hiddenReportActions.length} Reports Hidden</span>}
-                            {user.outgoingMessageBillingEnabled && user.freeOutgoingMessages > 0 && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-1 shrink-0" title="Free message quota">
-                                <Gift size={9} /> {Math.max(0, user.freeOutgoingMessages - user.outgoingMessagesSent)} free left
+                )}
+                {editTab === "overview" && (
+                  <div className="space-y-6">
+                    {GROUPS.filter((g) => g !== "Start").map((g) => (
+                      <div key={g}>
+                        <h2 className="mb-2.5 text-base font-bold">{g}</h2>
+                        <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+                          {menu.filter((x) => x.group === g).map((x) => (
+                            <button key={x.id} onClick={() => setEditTab(x.id)} className="group flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md">
+                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><x.icon size={19} /></span>
+                              <span className="min-w-0 flex-1">
+                                <b className="block text-sm">{x.label}</b>
+                                {now[x.id] && <span className="block truncate text-sm font-semibold text-emerald-700">{now[x.id]}</span>}
+                                <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{x.hint}</span>
                               </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] sm:text-xs text-gray-400">
-                            {user.whatsappPhoneNumberId && <span className="font-mono truncate">{user.whatsappPhoneNumberId}</span>}
-                            {user.wabaId && <span className="truncate">WABA: {user.wabaId}</span>}
-                            <span>Joined {new Date(user.createdAt).toLocaleDateString()}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-3 sm:ml-4 pl-13 sm:pl-0">
-                        <div className="flex items-center gap-2 flex-1 sm:flex-none">
-                          <div className="flex-1 sm:flex-none text-right px-3 py-1.5 sm:px-4 sm:py-2 bg-slate-50 rounded-lg sm:rounded-xl border border-slate-100">
-                            <p className="text-[9px] text-slate-400 font-bold uppercase flex items-center gap-1 justify-end">
-                              {user.parentTenantId ? <><Users size={10} /> Shared Bal</> : "Balance"}
-                            </p>
-                            <p className={`text-xs sm:text-sm font-extrabold ${(user.balance || 0) <= 0 ? "text-red-600" : "text-emerald-600"}`}>{formatINR(user.balance || 0)}</p>
-                          </div>
-                          <div className="flex-1 sm:flex-none text-right px-3 py-1.5 sm:px-4 sm:py-2 bg-slate-50 rounded-lg sm:rounded-xl border border-slate-100" title={(user.enabledCountries || []).map((c: any) => `${c.name || "+" + c.code}: M ${c.priceMarketing} / U ${c.priceUtility} / A ${c.priceAuthentication}`).join("\n") || "No country prices"}><p className="text-[9px] text-slate-400 font-bold uppercase">Country prices</p><p className="text-[10px] sm:text-xs font-extrabold text-slate-700">{(user.enabledCountries || []).length ? `${user.enabledCountries.length} countr${user.enabledCountries.length === 1 ? "y" : "ies"}` : "Not set"}</p></div>
-                        </div>
-                        <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
-                          <button onClick={() => openDashboard(user)} disabled={!!openingId} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-50" title={`Open ${user.name}'s dashboard (no password needed)`}>{openingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <ExternalLink size={16} />}</button>
-
-                          {isPlatformAdmin(user.name) ? (
-                            <span className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="The AllChat account can't be suspended, deleted, renamed or given a plan end date">Owner · protected</span>
-                          ) : user.accountStatus === "active" ? (
-                            <button onClick={() => saveUser(user._id, "suspend")} disabled={saving === user._id + "suspend"} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Suspend Account">{saving === user._id + "suspend" ? <Loader2 size={16} className="animate-spin" /> : <Ban size={16} />}</button>
-                          ) : (
-                            <button onClick={() => saveUser(user._id, "reactivate")} disabled={saving === user._id + "reactivate"} className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Reactivate Account">{saving === user._id + "reactivate" ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}</button>
-                          )}
-
-                          {!isPlatformAdmin(user.name) && <button onClick={() => (isReseller ? handleDeleteUser(user._id, user.name) : setToDelete({ _id: user._id, name: user.name }))} disabled={deletingId === user._id} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
-                            {deletingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                          </button>}
-
-                          {!isEditing ? (
-                            <button onClick={() => startEdit(user)} className="px-3 sm:px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-200 text-amber-700 rounded-lg text-xs font-bold transition-all"><UserCog size={14} className="inline mr-1" /> Manage</button>
-                          ) : (
-                            <button onClick={cancelEdit} className="px-3 sm:px-4 py-2 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-200 transition-all"><X size={14} className="inline mr-1" /> Close</button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {user.isTenant && user.subUsersList?.length > 0 && (
-                      <div className="mt-4 pt-4 border-t border-slate-100">
-                        <p className="text-[10px] font-bold text-slate-400 uppercase mb-2 flex items-center gap-1"><Users size={10} /> Sub-Users ({user.subUsersList.length})</p>
-                        <div className="flex flex-wrap gap-2">
-                          {user.subUsersList.map((sub: any) => (
-                            <span key={sub.id} className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-medium border border-slate-200">{namesAbove<any>(user.subUsersList, sub, x => x.id, x => x.under, x => x.name).map(n => `${n} → `).join("")}{sub.name}</span>
+                              <ChevronRight size={17} className="mt-0.5 shrink-0 text-slate-300 group-hover:text-emerald-500" />
+                            </button>
                           ))}
                         </div>
                       </div>
-                    )}
-
-                    {user.limits && activeLimits > 0 && (
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase mr-1">Limits:</span>
-                        {LIMIT_RESOURCES_CONFIG.map(res => {
-                          const limit = user.limits[res.key]; const usage = user.usage?.[res.key];
-                          if (!limit || limit.period === "unlimited") return null;
-                          const pct = getUsagePercent(usage, limit);
-                          return <span key={res.key} className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${pct >= 90 ? "bg-red-50 text-red-600 border border-red-200" : pct >= 70 ? "bg-amber-50 text-amber-600 border border-amber-200" : "bg-slate-50 text-slate-500 border border-slate-200"}`}>{res.label}: {usage?.count || 0}/{limit.max === -1 ? "∞" : limit.max}{limit.period !== "total" && <span className="text-[8px] ml-0.5 opacity-70">/{limit.period}</span>}</span>;
-                        })}
-                      </div>
-                    )}
+                    ))}
                   </div>
-
-                  {isEditing && (
-                    <div className="border-t border-slate-100 bg-slate-50/50">
-                      <div className="flex flex-nowrap items-center overflow-x-auto border-b border-slate-200 px-4 sm:px-6">
-                        {[
-                          { id: "billing", label: "Billing", icon: Wallet },
-                          { id: "plan", label: "Plan", icon: CalendarDays },
-                          { id: "account", label: "Account", icon: UserCog },
-                          { id: "credentials", label: "Credentials", icon: KeyRound },
-                          { id: "limits", label: "Limits", icon: Gauge },
-                          { id: "tenancy", label: "Tenancy", icon: Building2 },
-                          { id: "integrations", label: "Integrations", icon: FileText },
-                          { id: "sidebar", label: "Sidebar", icon: LayoutGrid },
-                          { id: "reports", label: "Reports", icon: BarChart3 },
-                          { id: "logs", label: "Logs", icon: History },
-                          { id: "msgBilling", label: "Msg Billing", icon: MessageSquare },
-                          ...(isReseller ? [] : [
-                            { id: "logins", label: "Logins", icon: LogIn },
-                            { id: "whitelabel", label: "White Label", icon: Sparkles },
-                            { id: "reseller", label: "Reseller", icon: Boxes },
-                          ]),
-                        ].map(tab => (
-                          <button
-                            key={tab.id}
-                            onClick={() => setEditTab(tab.id as EditTab)}
-                            className={`flex items-center gap-1.5 px-3 sm:px-4 py-3 text-[11px] sm:text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
-                              editTab === tab.id
-                                ? "border-amber-500 text-amber-700"
-                                : "border-transparent text-slate-400 hover:text-slate-600"
-                            }`}
-                          >
-                            <tab.icon size={14} />
-                            {tab.label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="p-4 sm:p-6">
-                        {/* ==================== BILLING TAB ==================== */}
+                )}
+                        {/* ==================== BALANCE AND PRICES ==================== */}
                         {editTab === "billing" && (
-                          <div className="space-y-5 sm:space-y-6 max-w-2xl">
-                            {/* Global category prices are hidden: messages are charged by the recipient's country price (below). */}
-
-                            <div>
-                              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1.5"><Globe size={12} /> Message Prices by Country</p>
-                              <p className="text-[11px] text-slate-400 mb-3">Each template message is charged at the price of the recipient&apos;s country.</p>
+                          <div className="max-w-3xl space-y-5">
+                            <div className="rounded-xl border border-slate-200 bg-white p-5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-base font-bold text-slate-900">Add balance</p>
+                                <p className="text-sm text-slate-500">Now: <b className={`text-lg ${(user.balance || 0) <= 0 ? "text-red-600" : "text-slate-900"}`}>{formatINR(user.balance || 0)}</b></p>
+                              </div>
+                              {user.parentTenantId ? (
+                                <p className="mt-2 text-sm text-slate-500">This is a sub-user and shares the balance of its main account. Add the balance there.</p>
+                              ) : (
+                                <>
+                                  <div className="mt-3 flex flex-wrap gap-2">
+                                    {[500, 1000, 5000, 10000].map(a => <button key={a} type="button" onClick={() => setEditRecharge(String(a))} aria-pressed={Number(editRecharge) === a} className={`rounded-xl border px-4 py-2.5 text-sm font-semibold ${Number(editRecharge) === a ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"}`}>₹{a.toLocaleString("en-IN")}</button>)}
+                                  </div>
+                                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                                    <input type="number" min="0" value={editRecharge} onChange={e => setEditRecharge(e.target.value)} placeholder="Other amount" aria-label="Amount to add in rupees" className="w-44 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-bold outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20" />
+                                    <SaveButton label={Number(editRecharge) > 0 ? `Add ${formatINR(Number(editRecharge))}` : "Add balance"} busy={saving === user._id + "billing"} disabled={!(Number(editRecharge) > 0)} onClick={() => { if (window.confirm(`Add ${formatINR(Number(editRecharge))} to ${user.name}?`)) saveUser(user._id, "billing", { addBalance: true }); }} />
+                                  </div>
+                                  {Number(editRecharge) > 0 && <p className="mt-2 text-sm text-slate-500">New balance: <b className="text-emerald-700">{formatINR((user.balance || 0) + Number(editRecharge))}</b></p>}
+                                  {isReseller && resellerInfo && <p className="mt-2 text-sm text-amber-700">This is taken from your wallet. You have {formatINR(resellerInfo.balance || 0)}.</p>}
+                                </>
+                              )}
+                            </div>
+                            {!isReseller && !user.parentTenantId && (
+                              <div className="rounded-xl border border-slate-200 bg-white p-5">
+                                <p className="text-base font-bold text-slate-900">Can they add balance themselves?</p>
+                                <p className="mt-0.5 mb-3 text-sm text-slate-500">This is the &quot;Add balance&quot; button in their Settings. It works after you fill in your company in <Link href="/admin/bills" className="font-semibold text-emerald-700 underline">Bills</Link>. They pay online with Razorpay and the money comes to AllChat.{user.resellerName ? ` This customer belongs to ${user.resellerName}, so it is hidden unless you show it.` : ""}</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {([["show", "Show", "They can pay"], ["disable", "Disable", "Greyed out, with a lock"], ["hide", "Hide", "They don't see it"]] as const).map(([id, label, sub]) => (
+                                    <button key={id} type="button" aria-pressed={user.rechargeAccess === id} disabled={saving === user._id + "rechargeAccess"} onClick={() => saveNow(user, "rechargeAccess", id)} className={`rounded-xl border px-4 py-2 text-left text-xs transition-all ${user.rechargeAccess === id ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>
+                                      <b className="block">{label}</b><span className="text-xs opacity-70">{sub}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                                <MinRecharge key={user.minRecharge || 0} value={user.minRecharge || 0} busy={saving === user._id + "minRecharge"} onSave={(n) => saveNow(user, "minRecharge", n)} />
+                              </div>
+                            )}
+                            <div className="rounded-xl border border-slate-200 bg-white p-5">
+                              <p className="text-base font-bold text-slate-900">Price of a message</p>
+                              <p className="mt-0.5 mb-4 text-sm text-slate-500">What they pay for each template message, by the country of the person who gets it.</p>
                               <div className="mb-4">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Allowed Countries</label>
-                                <input type="number" min={isReseller && resellerInfo?.maxEnabledCountries ? 1 : 0} max={isReseller && resellerInfo?.maxEnabledCountries ? resellerInfo.maxEnabledCountries : undefined} value={editMaxCountries} onChange={e => setEditMaxCountries(e.target.value)} className="w-36 px-3 py-2 bg-white border border-slate-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-bold" />
-                                <p className="text-[9px] text-slate-400 mt-1">{isReseller && resellerInfo?.maxEnabledCountries ? `1 to ${resellerInfo.maxEnabledCountries} (your own limit).` : "Set 0 for unlimited countries (Global pricing applies)."}</p>
+                                <label className="text-xs font-semibold text-slate-600 block mb-1">How many countries can they use?</label>
+                                <input type="number" min={isReseller && resellerInfo?.maxEnabledCountries ? 1 : 0} max={isReseller && resellerInfo?.maxEnabledCountries ? resellerInfo.maxEnabledCountries : undefined} value={editMaxCountries} onChange={e => setEditMaxCountries(e.target.value)} className="w-36 px-3 py-2 bg-white border border-slate-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-bold" />
+                                <p className="text-sm text-slate-500 mt-1">{isReseller && resellerInfo?.maxEnabledCountries ? `1 to ${resellerInfo.maxEnabledCountries} (your own limit).` : "0 = no limit"}</p>
                               </div>
                               <div className="space-y-3">
                                 {editEnabledCountries.map((c, idx) => (
                                   <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-slate-50 rounded-xl border border-slate-100">
                                     <div className="sm:col-span-3">
-                                      <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Country Name</label>
+                                      <label className="text-xs font-semibold text-slate-600 block mb-1">Country</label>
                                       <input type="text" placeholder="India" value={c.name} onChange={e => { const n=[...editEnabledCountries]; n[idx].name=e.target.value; setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
                                     </div>
                                     <div className="sm:col-span-2">
-                                      <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Code (e.g. 91)</label>
+                                      <label className="text-xs font-semibold text-slate-600 block mb-1">Code, e.g. 91</label>
                                       <input type="text" placeholder="91" value={c.code} onChange={e => { const n=[...editEnabledCountries]; n[idx].code=e.target.value.replace(/\D/g,''); setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && !countryCodeAllowed(c.code) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && !countryCodeAllowed(c.code) && <p className="text-[9px] text-red-600 mt-0.5">Not enabled for you</p>}
+                                      {isReseller && !countryCodeAllowed(c.code) && <p className="text-xs text-red-600 mt-0.5">Not enabled for you</p>}
                                     </div>
                                     <div className="sm:col-span-2">
-                                      <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Mkt ₹</label>
+                                      <label className="text-xs font-semibold text-slate-600 block mb-1">Marketing ₹</label>
                                       <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceMarketing : undefined} value={c.priceMarketing} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceMarketing=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceMarketing) < r2(countryFloor(c.code).priceMarketing) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && resellerInfo && <p className="text-[9px] text-slate-400 mt-0.5">Min {formatINR(countryFloor(c.code).priceMarketing)}</p>}
+                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Min {formatINR(countryFloor(c.code).priceMarketing)}</p>}
                                     </div>
                                     <div className="sm:col-span-2">
-                                      <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Util ₹</label>
+                                      <label className="text-xs font-semibold text-slate-600 block mb-1">Utility ₹</label>
                                       <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceUtility : undefined} value={c.priceUtility} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceUtility=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceUtility) < r2(countryFloor(c.code).priceUtility) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && resellerInfo && <p className="text-[9px] text-slate-400 mt-0.5">Min {formatINR(countryFloor(c.code).priceUtility)}</p>}
+                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Min {formatINR(countryFloor(c.code).priceUtility)}</p>}
                                     </div>
                                     <div className="sm:col-span-2">
-                                      <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Auth ₹</label>
+                                      <label className="text-xs font-semibold text-slate-600 block mb-1">OTP ₹</label>
                                       <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceAuthentication : undefined} value={c.priceAuthentication} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceAuthentication=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceAuthentication) < r2(countryFloor(c.code).priceAuthentication) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && resellerInfo && <p className="text-[9px] text-slate-400 mt-0.5">Min {formatINR(countryFloor(c.code).priceAuthentication)}</p>}
+                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Min {formatINR(countryFloor(c.code).priceAuthentication)}</p>}
                                     </div>
                                     <div className="sm:col-span-1 flex justify-end">
                                       <button onClick={() => setEditEnabledCountries(editEnabledCountries.filter((_, i) => i !== idx))} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg h-9"><Trash2 size={14} /></button>
                                     </div>
                                   </div>
                                 ))}
-                                {editEnabledCountries.length === 0 && <p className="text-xs text-slate-400 text-center py-4">No countries added. Base pricing will apply globally.</p>}
+                                {editEnabledCountries.length === 0 && <p className="text-sm text-slate-500 text-center py-4">No country added yet, so the usual price counts everywhere.</p>}
                               </div>
                               <button
                                 onClick={() => {
@@ -917,46 +790,39 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 }}
                                 className="mt-3 text-xs font-bold text-indigo-600 hover:bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200"
                               >
-                                + Add Country
+                                + Add a country
                               </button>
-                              {isReseller && ownCountries.length > 0 && <p className="mt-1.5 text-[10px] text-slate-400">You can add: {ownCountries.map((m: any) => `${m.name || ""} +${m.code}`).join(", ")}</p>}
+                              {isReseller && ownCountries.length > 0 && <p className="mt-1.5 text-sm text-slate-500">You can add: {ownCountries.map((m: any) => `${m.name || ""} +${m.code}`).join(", ")}</p>}
+                              <div className="mt-4 space-y-3">
+                                <ErrorList items={billingErrors} />
+                                <SaveButton label="Save prices" busy={saving === user._id + "billing"} disabled={billingErrors.length > 0} onClick={() => saveUser(user._id, "billing")} />
+                              </div>
                             </div>
 
-                            <div className="border-t border-slate-200 pt-4">
-                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Add Balance (₹)</label>
-                              <input type="number" step="1" min="0" value={editRecharge} onChange={e => setEditRecharge(e.target.value)} placeholder="100" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm" />
-                              <p className="text-[10px] text-slate-400 mt-1">{Number(editRecharge) > 0 ? <>New balance: <span className="text-emerald-600 font-bold">{formatINR((user.balance || 0) + Number(editRecharge))}</span></> : "Leave 0 to skip recharge"}</p>
-                              {isReseller && resellerInfo && <p className="text-[10px] text-amber-600 mt-0.5">Taken from your wallet ({formatINR(resellerInfo.balance || 0)} available).{user.parentTenantId ? " Sub-users share their main account's wallet: recharge that instead." : ""}</p>}
-                            </div>
-                            <ErrorList items={billingErrors} />
-                            <div className="flex flex-col sm:flex-row justify-end gap-3 pt-3">
-                              <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
-                              <button onClick={() => saveUser(user._id, "billing")} disabled={saving === user._id + "billing" || billingErrors.length > 0} className="flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "billing" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Billing</button>
-                            </div>
                           </div>
                         )}
                         {/* ==================== PLAN TAB ==================== */}
                         {editTab === "plan" && (
-                          <div className="max-w-2xl space-y-5 sm:space-y-6">
-                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">Current Plan</p><div className="flex flex-wrap items-center gap-3"><span className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{planLabel}</span>{user.planExpiry ? <span className={`text-xs ${isExpired ? "text-red-500 font-bold" : "text-slate-400"}`}>{isExpired ? "EXPIRED" : `Expires ${formatDate(user.planExpiry)}`}</span> : <span className="text-xs text-slate-400">No plan assigned</span>}</div></div>
-                            <div><p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3">Select Plan Duration</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{PLAN_PRESETS.map(p => <button key={p.value} onClick={() => { setEditPlanDuration(p.value); setEditCustomDuration(""); }} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${editPlanDuration === p.value && !editCustomDuration ? "bg-amber-50 border-amber-300 text-amber-700 shadow-sm" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{p.label}</button>)}</div></div>
-                            <div><p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2">Or Custom Duration</p><input type="text" value={editCustomDuration} onChange={e => setEditCustomDuration(e.target.value)} placeholder="e.g. 45d, 2mo, 18m" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm" /></div>
+                          <div className="max-w-3xl space-y-5 sm:space-y-6">
+                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-sm font-semibold text-slate-700 mb-3">Plan now</p><div className="flex flex-wrap items-center gap-3"><span className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{planLabel}</span>{user.planExpiry ? <span className={`text-xs ${isExpired ? "text-red-500 font-bold" : "text-slate-400"}`}>{isExpired ? "EXPIRED" : `Expires ${formatDate(user.planExpiry)}`}</span> : <span className="text-sm text-slate-500">No plan assigned</span>}</div></div>
+                            <div><p className="text-sm font-semibold text-slate-700 mb-3">Give a new plan for</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{PLAN_PRESETS.map(p => <button key={p.value} onClick={() => { setEditPlanDuration(p.value); setEditCustomDuration(""); }} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${editPlanDuration === p.value && !editCustomDuration ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{p.label}</button>)}</div></div>
+                            <div><p className="text-sm font-semibold text-slate-700 mb-2">Or type your own</p><input type="text" value={editCustomDuration} onChange={e => setEditCustomDuration(e.target.value)} placeholder="e.g. 45d, 2mo, 18m" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm" /></div>
                             <div className="flex flex-col sm:flex-row gap-3 pt-3">
-                              <button onClick={() => saveUser(user._id, "plan")} disabled={saving === user._id + "plan"} className="flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-violet-500 to-purple-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "plan" ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />} Activate Plan</button>
+                              <button onClick={() => saveUser(user._id, "plan")} disabled={saving === user._id + "plan"} className="flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">{saving === user._id + "plan" ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />} Activate Plan</button>
                               {user.planDuration && <button onClick={() => saveUser(user._id, "clearPlan")} disabled={saving === user._id + "clearPlan"} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Remove Plan</button>}
                             </div>
                           </div>
                         )}
                         {/* ==================== ACCOUNT TAB ==================== */}
                         {editTab === "account" && (
-                          <div className="max-w-2xl space-y-5">
-                            <div className="p-4 bg-white rounded-xl border border-slate-200"><div className="flex justify-between items-center"><div><p className="text-sm font-bold text-gray-900">Account Status</p><p className="text-xs text-slate-400 mt-0.5">{user.accountStatus === "active" ? "Account is active." : "Needs attention."}</p></div><span className={`px-3 py-1.5 rounded-full text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{user.accountStatus?.toUpperCase()}</span></div></div>
+                          <div className="max-w-3xl space-y-5">
+                            <div className="p-4 bg-white rounded-xl border border-slate-200"><div className="flex justify-between items-center"><div><p className="text-base font-bold text-slate-900">Account Status</p><p className="text-sm text-slate-500 mt-0.5">{user.accountStatus === "active" ? "Account is active." : "Needs attention."}</p></div><span className={`px-3 py-1.5 rounded-full text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{user.accountStatus?.toUpperCase()}</span></div></div>
                             {/* Business details (know your customer) */}
                             <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
                               <div className="flex items-center justify-between gap-3">
                                 <div>
-                                  <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5"><Building2 size={14} /> Business details</p>
-                                  <p className="text-xs text-slate-400 mt-0.5">Who this account belongs to. Check documents before marking verified.</p>
+                                  <p className="text-base font-bold text-slate-900 flex items-center gap-1.5"><Building2 size={14} /> Business details</p>
+                                  <p className="text-sm text-slate-500 mt-0.5">Who this account belongs to. Check documents before marking verified.</p>
                                 </div>
                                 <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
                                   <input type="checkbox" checked={!!editKyc.verified} onChange={e => setEditKyc({ ...editKyc, verified: e.target.checked })} className="h-4 w-4 accent-emerald-600" /> Verified
@@ -971,21 +837,21 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                   ["contactEmail", "Contact email"],
                                 ].map(([k, label]) => (
                                   <label key={k} className="block">
-                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{label}</span>
+                                    <span className="text-sm font-semibold text-slate-700">{label}</span>
                                     <input value={editKyc[k] || ""} onChange={e => setEditKyc({ ...editKyc, [k]: e.target.value })} className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" />
                                   </label>
                                 ))}
                                 <label className="block sm:col-span-2">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Address</span>
+                                  <span className="text-sm font-semibold text-slate-700">Address</span>
                                   <textarea value={editKyc.address || ""} onChange={e => setEditKyc({ ...editKyc, address: e.target.value })} rows={2} className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" />
                                 </label>
                                 <label className="block sm:col-span-2">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Notes (documents checked, etc.)</span>
+                                  <span className="text-sm font-semibold text-slate-700">Notes (documents checked, etc.)</span>
                                   <textarea value={editKyc.notes || ""} onChange={e => setEditKyc({ ...editKyc, notes: e.target.value })} rows={2} className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400" />
                                 </label>
                               </div>
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                <p className="text-[11px] text-slate-400">
+                                <p className="text-sm text-slate-500">
                                   {user.kyc?.verified ? `Verified by ${user.kyc.verifiedBy || "—"} on ${formatDate(user.kyc.verifiedAt)}` : "Not verified yet"}
                                   {" · "}{user.termsAcceptedAt ? `Terms accepted ${formatDate(user.termsAcceptedAt)}` : "Terms not accepted yet"}
                                 </p>
@@ -998,7 +864,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               <div className="p-4 bg-red-50 border border-red-200 rounded-xl space-y-3">
                                 <p className="text-sm font-bold text-red-800 flex items-center gap-2"><Ban size={16} /> Suspend Account</p>
                                 <input type="text" value={editSuspendReason} onChange={e => setEditSuspendReason(e.target.value)} placeholder="Reason for suspension" className="w-full px-4 py-2.5 bg-white border border-red-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-400 transition-all text-sm" />
-                                <button onClick={() => saveUser(user._id, "suspend", { suspendReason: editSuspendReason })} disabled={saving === user._id + "suspend"} className="flex items-center gap-2 px-5 py-2.5 bg-red-500 text-white font-bold rounded-xl hover:bg-red-600 transition-all disabled:opacity-50 text-sm">{saving === user._id + "suspend" ? <Loader2 size={16} className="animate-spin" /> : <Ban size={16} />} Suspend Now</button>
+                                <button onClick={() => saveUser(user._id, "suspend", { suspendReason: editSuspendReason })} disabled={saving === user._id + "suspend"} className="flex items-center gap-2 px-5 py-2.5 bg-red-500 text-white font-bold rounded-xl hover:bg-red-600 transition-all disabled:opacity-50 text-sm">{saving === user._id + "suspend" ? <Loader2 size={16} className="animate-spin" /> : <Ban size={16} />} Suspend</button>
                               </div>
                             )}
                             {(user.accountStatus === "suspended" || user.accountStatus === "expired") && (
@@ -1011,16 +877,16 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         )}
                         {/* ==================== CREDENTIALS TAB ==================== */}
                         {editTab === "credentials" && (
-                          <div className="space-y-5 sm:space-y-6 max-w-2xl">
+                          <div className="space-y-5 sm:space-y-6 max-w-3xl">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                               <div>
-                                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><User size={12} /> Username</label>
-                                <input type="text" value={editName} onChange={e => setEditName(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono" />
+                                <label className="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-1.5"><User size={12} /> Login name</label>
+                                <input type="text" value={editName} onChange={e => setEditName(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-mono" />
                               </div>
                               <div>
-                                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><Lock size={12} /> Password</label>
+                                <label className="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-1.5"><Lock size={12} /> Password</label>
                                 <div className="relative">
-                                  <input type={showPassword ? "text" : "password"} value={editPassword} onChange={e => setEditPassword(e.target.value)} placeholder="New password (min 8). Blank = keep" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono pr-10" />
+                                  <input type={showPassword ? "text" : "password"} value={editPassword} onChange={e => setEditPassword(e.target.value)} placeholder="New password (min 8). Blank = keep" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-mono pr-10" />
                                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-slate-400 hover:text-gray-700 transition">
                                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                   </button>
@@ -1036,28 +902,28 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                               <div>
-                                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><Building2 size={12} /> WABA ID</label>
-                                <input type="text" value={editWabaId} onChange={e => setEditWabaId(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono" />
+                                <label className="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-1.5"><Building2 size={12} /> WhatsApp Business account ID (WABA)</label>
+                                <input type="text" value={editWabaId} onChange={e => setEditWabaId(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-mono" />
                               </div>
                               <div>
-                                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><Phone size={12} /> Phone Number ID</label>
-                                <input type="text" value={editPhoneNumberId} onChange={e => setEditPhoneNumberId(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono" />
+                                <label className="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-1.5"><Phone size={12} /> WhatsApp phone number ID</label>
+                                <input type="text" value={editPhoneNumberId} onChange={e => setEditPhoneNumberId(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-mono" />
                               </div>
                             </div>
                             <div>
-                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block flex items-center gap-1.5"><KeyRound size={12} /> Access Token</label>
+                              <label className="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-1.5"><KeyRound size={12} /> WhatsApp access token</label>
                               <div className="relative">
-                                <input type={showAccessToken ? "text" : "password"} value={editAccessToken} onChange={e => setEditAccessToken(e.target.value)} placeholder={user.whatsappAccessToken ? `Current: ${user.whatsappAccessToken} (paste a new one to replace)` : "Paste an access token"} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 transition-all text-sm font-mono pr-10" />
+                                <input type={showAccessToken ? "text" : "password"} value={editAccessToken} onChange={e => setEditAccessToken(e.target.value)} placeholder={user.whatsappAccessToken ? `Current: ${user.whatsappAccessToken} (paste a new one to replace)` : "Paste an access token"} className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-mono pr-10" />
                                 <button type="button" onClick={() => setShowAccessToken(!showAccessToken)} className="absolute right-3 top-3 text-slate-400 hover:text-gray-700 transition">
                                   {showAccessToken ? <EyeOff size={18} /> : <Eye size={18} />}
                                 </button>
                               </div>
-                              <p className="text-[10px] text-slate-400 mt-1">Leave blank to keep the existing token unchanged.</p>
+                              <p className="text-sm text-slate-500 mt-1">Leave empty to keep the token they have.</p>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
                               <div>
-                                <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5"><Lock size={13} /> Two-factor authentication: {user.twoFactorEnabled ? <span className="text-emerald-600">On</span> : <span className="text-slate-400">Off</span>}</p>
-                                <p className="text-xs text-slate-400 mt-0.5">If they lost their phone and recovery codes, reset it so they can log in with just their password and set it up again.</p>
+                                <p className="text-base font-bold text-slate-900 flex items-center gap-1.5"><Lock size={13} /> Login code from phone (2FA): {user.twoFactorEnabled ? <span className="text-emerald-600">On</span> : <span className="text-slate-400">Off</span>}</p>
+                                <p className="text-sm text-slate-500 mt-0.5">If they lost their phone and recovery codes, reset it so they can log in with just their password and set it up again.</p>
                               </div>
                               {user.twoFactorEnabled && (
                                 <button onClick={() => { if (confirm(`Reset two-factor authentication for ${user.name}? They will log in with only their password until they set it up again.`)) saveUser(user._id, "reset2fa"); }} disabled={saving === user._id + "reset2fa"} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50">
@@ -1068,7 +934,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             {!isReseller && (user.isReseller || user.isTenant) && (
                               <div className="rounded-xl border border-slate-200 bg-white p-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <p className="text-sm font-bold text-gray-900">Panel password (optional)</p>
+                                  <p className="text-base font-bold text-slate-900">Panel password (optional)</p>
                                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${user.hasPanelPassword ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{user.hasPanelPassword ? "On" : "Off"}</span>
                                 </div>
                                 <p className="mt-0.5 text-xs text-slate-500">{user.isReseller ? "Asked when they open their Admin Panel or Users page." : "Asked when they open their Users page."} It is not their login password. They can change it there, but not remove it.</p>
@@ -1080,79 +946,55 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               </div>
                             )}
                             <div className="flex justify-end gap-3 pt-3">
-                              <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
-                              <button onClick={() => saveUser(user._id, "credentials")} disabled={saving === user._id + "credentials"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "credentials" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Credentials</button>
+                              
+                              <button onClick={() => saveUser(user._id, "credentials")} disabled={saving === user._id + "credentials"} className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">{saving === user._id + "credentials" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save</button>
                             </div>
                           </div>
                         )}
                         {/* ==================== LIMITS TAB ==================== */}
                         {editTab === "limits" && (
                           <div className="space-y-5 sm:space-y-6 max-w-4xl">
-                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Package size={12} /> Quick Apply Preset</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{isReseller && resellerInfo && <button onClick={() => { const own: Record<string, LimitValue> = {}; for (const res of LIMIT_RESOURCES_CONFIG) own[res.key] = { ...(resellerInfo.limits?.[res.key] || { max: -1, period: "unlimited" }) }; setEditLimits(own); setSelectedPreset(""); toast.info("Limits set to your own"); }} className="px-3 py-2.5 rounded-xl text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100">Same as my limits</button>}{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-indigo-50 border-indigo-300 text-indigo-700 shadow-sm" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
+                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-1.5">Quick choice</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{isReseller && resellerInfo && <button onClick={() => { const own: Record<string, LimitValue> = {}; for (const res of LIMIT_RESOURCES_CONFIG) own[res.key] = { ...(resellerInfo.limits?.[res.key] || { max: -1, period: "unlimited" }) }; setEditLimits(own); setSelectedPreset(""); toast.info("Limits set to your own"); }} className="px-3 py-2.5 rounded-xl text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100">Same as my limits</button>}{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
                             <div className="space-y-5">
-                              <div className="flex items-center justify-between gap-3">
-                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-1.5"><Gauge size={12} /> Resource Limits</p>
-                                <button onClick={() => { if (confirm(`Reset the usage counters of every resource for ${user.name}?`)) saveUser(user._id, "resetAllUsage"); }} disabled={saving === user._id + "resetAllUsage"} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">{saving === user._id + "resetAllUsage" ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />} Reset all usage</button>
-                              </div>
-                              {LIMIT_GROUPS.map(group => (
-                                <div key={group}>
-                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em] mb-2">{group}</p>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                                    {LIMIT_RESOURCES_CONFIG.filter(res => res.group === group).map(res => {
-                                      const limit = editLimits[res.key] || { max: -1, period: "unlimited" };
-                                      const colors = getLimitColor(res.color);
-                                      const isUnlimited = limit.period === "unlimited";
-                                      const used = user.usage?.[res.key]?.count || 0;
-                                      const resetAt = user.usage?.[res.key]?.resetAt;
-                                      const pct = isUnlimited || limit.max <= 0 ? 0 : Math.min(100, Math.round((used / limit.max) * 100));
-                                      const own = ownLimit(res.key);
-                                      const over = !!own && (isUnlimited || limit.max > own.max);
-                                      return (
-                                        <div key={res.key} className={`p-4 ${colors.bg} border ${colors.border} rounded-xl transition-all`}>
-                                          <div className="flex items-start gap-2 mb-3">
-                                            <div className={`p-1.5 ${colors.iconBg} rounded-lg`}><res.icon size={14} className={colors.iconText} /></div>
-                                            <div className="flex-1 min-w-0"><p className="text-sm font-bold text-gray-900">{res.label}</p><p className="text-[10px] text-slate-400">{res.description}</p></div>
-                                            <button title="Reset this usage counter" onClick={() => saveUser(user._id, "resetUsage", { resetUsage: { [res.key]: true } })} disabled={used === 0 || saving === user._id + "resetUsage"} className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent"><RotateCcw size={12} /></button>
-                                          </div>
-                                          <div className="flex items-center gap-3">
-                                            <div className="flex-1"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Max Limit</label><input type="number" min="0" max={own ? own.max : undefined} value={isUnlimited ? "" : limit.max} onChange={e => updateLimitField(res.key, "max", parseInt(e.target.value) || 0)} disabled={isUnlimited} placeholder={isUnlimited ? "∞" : "0"} className={`w-full px-3 py-2 bg-white border ${over ? "border-red-400 text-red-700" : colors.inputBorder} rounded-lg text-gray-900 focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all text-sm font-bold disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`} /></div>
-                                            <div className="w-36"><label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Period</label><select value={limit.period} onChange={e => updateLimitField(res.key, "period", e.target.value)} className={`w-full px-3 py-2 bg-white border ${colors.inputBorder} rounded-lg text-sm font-bold focus:outline-none focus:ring-2 ${colors.inputFocus} transition-all appearance-none cursor-pointer`}>{PERIOD_OPTIONS.filter(opt => !own || opt.value !== "unlimited" || isUnlimited).map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
-                                          </div>
-                                          {isReseller && resellerInfo && <p className={`mt-1 text-[10px] font-semibold ${over ? "text-red-600" : "text-slate-400"}`}>{own ? `Your limit: ${own.max} (${own.period})` : "You're unlimited"}</p>}
-                                          <div className="mt-3">
-                                            <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500">
-                                              <span>Used <span className="font-bold text-slate-800">{used}</span>{isUnlimited ? " times" : ` / ${limit.max}`}</span>
-                                              {resetAt && !isUnlimited && limit.period !== "total" && <span>Resets {new Date(resetAt).toLocaleDateString()}</span>}
-                                            </div>
-                                            {!isUnlimited && <div className="mt-1 h-1.5 rounded-full bg-white overflow-hidden"><div className={`h-full rounded-full ${pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} /></div>}
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
+                              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                                <div>
+                                  <p className="text-base font-bold text-slate-900">New lead alerts</p>
+                                  <p className="text-sm text-slate-500 mt-0.5">They can switch on a bell for a lead pipeline and get an alert when a new lead comes in.{user.parentTenantId ? " This is a sub-user: it also has to be on for the main account." : user.isTenant ? " Off here means off for the whole team." : ""}</p>
                                 </div>
-                              ))}
+                                <button type="button" role="switch" aria-checked={user.leadAlerts} aria-label="New lead alerts" disabled={saving === user._id + "leadAlerts"} onClick={() => saveNow(user, "leadAlerts", !user.leadAlerts)} className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${user.leadAlerts ? "bg-emerald-600" : "bg-gray-200"}`}><span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${user.leadAlerts ? "translate-x-6" : "translate-x-1"}`} /></button>
+                              </div>
+                              <LimitsEditor
+                                limits={editLimits}
+                                usage={user.usage || {}}
+                                own={ownLimit}
+                                onChange={updateLimitField}
+                                onReset={(key) => saveUser(user._id, "resetUsage", { resetUsage: { [key]: true } })}
+                                resetting={saving === user._id + "resetUsage"}
+                              />
+                              <button onClick={() => { if (confirm(`Start all counts of ${user.name} from 0 again?`)) saveUser(user._id, "resetAllUsage"); }} disabled={saving === user._id + "resetAllUsage"} className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800 disabled:opacity-50">{saving === user._id + "resetAllUsage" ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Start all counts from 0 again</button>
                             </div>
-                            <ErrorList items={limitErrors} />
-                            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "limits")} disabled={saving === user._id + "limits" || limitErrors.length > 0} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-violet-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "limits" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Limits</button></div>
+                            <div className="sticky bottom-3 z-10 space-y-3 rounded-2xl border border-slate-200 bg-white/95 p-3 pr-20 shadow-lg backdrop-blur">
+                              <ErrorList items={limitErrors} />
+                              <SaveButton label="Save limits" busy={saving === user._id + "limits"} disabled={limitErrors.length > 0} onClick={() => saveUser(user._id, "limits")} />
+                            </div>
                           </div>
                         )}
                         {/* ==================== TENANCY TAB ==================== */}
                         {editTab === "tenancy" && (
-                          <div className="space-y-5 max-w-2xl">
+                          <div className="space-y-5 max-w-3xl">
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
                               <div className="flex items-center justify-between mb-4">
-                                <div><p className="text-sm font-bold text-gray-900">Enable Tenant System</p><p className="text-xs text-slate-400 mt-0.5">Allows this user to create and manage sub-users.</p></div>
-                                <button onClick={() => setEditIsTenant(!editIsTenant)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editIsTenant ? "bg-indigo-600" : "bg-gray-200"}`}><span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editIsTenant ? "translate-x-6" : "translate-x-1"}`} /></button>
+                                <div><p className="text-base font-bold text-slate-900">Can this user have a team?</p><p className="text-sm text-slate-500 mt-0.5">They can then add their own users (sub-users).</p></div>
+                                <button onClick={() => setEditIsTenant(!editIsTenant)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editIsTenant ? "bg-emerald-600" : "bg-gray-200"}`}><span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editIsTenant ? "translate-x-6" : "translate-x-1"}`} /></button>
                               </div>
-                              {editIsTenant && <div className="mt-4 pt-4 border-t border-slate-100"><label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Total users allowed</label><input type="number" min="0" value={editMaxSubUsers} onChange={e => setEditMaxSubUsers(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm" /></div>}
+                              {editIsTenant && <div className="mt-4 pt-4 border-t border-slate-100"><label className="text-sm font-semibold text-slate-700 mb-2 block">Total users allowed</label><input type="number" min="0" value={editMaxSubUsers} onChange={e => setEditMaxSubUsers(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm" /></div>}
                               {editIsTenant && (
                                 <div className="mt-4 border-t border-slate-100 pt-4">
-                                  <p className="text-sm font-bold text-gray-900">Can sub-users add users too?</p>
+                                  <p className="text-base font-bold text-slate-900">Can sub-users add users too?</p>
                                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                                     <div>
                                       <label htmlFor="max-levels" className="text-sm font-semibold text-slate-800 mb-1.5 block">Who can add users?</label>
-                                      <select id="max-levels" value={editMaxLevels} onChange={e => setEditMaxLevels(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm">
+                                      <select id="max-levels" value={editMaxLevels} onChange={e => setEditMaxLevels(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm">
                                         <option value="1">Only the main account</option>
                                         <option value="2">Main account and its sub-users</option>
                                         {[3, 4, 5].map(n => <option key={n} value={String(n)}>{`Up to ${n} steps of users`}</option>)}
@@ -1164,7 +1006,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                     {editMaxLevels !== "1" && (
                                       <div>
                                         <label htmlFor="max-deep" className="text-sm font-semibold text-slate-800 mb-1.5 block">How many users can sub-users add?</label>
-                                        <input id="max-deep" type="number" min="0" value={editMaxDeep} onChange={e => setEditMaxDeep(e.target.value)} placeholder="No limit" className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm" />
+                                        <input id="max-deep" type="number" min="0" value={editMaxDeep} onChange={e => setEditMaxDeep(e.target.value)} placeholder="No limit" className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm" />
                                         <p className="mt-1 text-xs text-slate-500">For all sub-users together. Leave empty for no limit.</p>
                                       </div>
                                     )}
@@ -1174,8 +1016,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             </div>
                             {(editIsTenant || user.parentTenantId) && (
                               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                                <label htmlFor="number-mode" className="mb-1.5 block text-sm font-bold text-gray-900">{user.parentTenantId ? "Which WhatsApp number can this user use?" : "Which WhatsApp number can their users use?"}</label>
-                                <select id="number-mode" disabled={isReseller && user.numberModeBy === "admin"} value={editNumberMode} onChange={e => setEditNumberMode(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all text-sm">
+                                <label htmlFor="number-mode" className="mb-1.5 block text-base font-bold text-slate-900">{user.parentTenantId ? "Which WhatsApp number can this user use?" : "Which WhatsApp number can their users use?"}</label>
+                                <select id="number-mode" disabled={isReseller && user.numberModeBy === "admin"} value={editNumberMode} onChange={e => setEditNumberMode(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm">
                                   <option value="any">Both: same number or their own</option>
                                   <option value="shared">Only the same number</option>
                                   <option value="own">Only their own number</option>
@@ -1186,17 +1028,17 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 </p>
                               </div>
                             )}
-                            <div className="flex justify-end gap-3 pt-3"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "tenancy")} disabled={saving === user._id + "tenancy"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "tenancy" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Tenancy</button></div>
+                            <div className="flex justify-end gap-3 pt-3"><button onClick={() => saveUser(user._id, "tenancy")} disabled={saving === user._id + "tenancy"} className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">{saving === user._id + "tenancy" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save team settings</button></div>
                           </div>
                         )}
                         {/* ==================== INTEGRATIONS TAB ==================== */}
                         {editTab === "integrations" && (
-                          <div className="space-y-5 max-w-2xl">
+                          <div className="space-y-5 max-w-3xl">
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
                               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
                                 <div>
-                                  <p className="text-sm font-bold text-gray-900">Integrations Visibility</p>
-                                  <p className="text-xs text-slate-400 mt-0.5">Hide or show the Integrations section in the user&apos;s Settings. Background syncs continue to work even if hidden.</p>
+                                  <p className="text-base font-bold text-slate-900">Show the Integrations section?</p>
+                                  <p className="text-sm text-slate-500 mt-0.5">Hide or show the Integrations section in the user&apos;s Settings. Background syncs continue to work even if hidden.</p>
                                 </div>
                                 <button
                                   onClick={() => toggleHideIntegrations(user._id)}
@@ -1216,7 +1058,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             </div>
 
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
-                              <p className="text-sm font-bold text-gray-900 mb-2">Google Sheets Integration</p>
+                              <p className="text-base font-bold text-slate-900 mb-2">Google Sheets Integration</p>
                               {user.googleSheetId ? (
                                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mt-3">
                                   <span className="px-3 py-1.5 bg-green-50 text-green-700 border border-green-200 rounded-lg text-xs font-bold">Connected</span>
@@ -1230,19 +1072,19 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                   </div>
                                 </div>
                               ) : (
-                                <p className="text-xs text-slate-400 mt-2">User has not connected a Google Account.</p>
+                                <p className="text-sm text-slate-500 mt-2">User has not connected a Google Account.</p>
                               )}
                             </div>
 
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
-                              <p className="text-sm font-bold text-gray-900">Apps this customer can use</p>
-                              <p className="text-xs text-slate-400 mt-0.5 mb-4">
+                              <p className="text-base font-bold text-slate-900">Apps this customer can use</p>
+                              <p className="text-sm text-slate-500 mt-0.5 mb-4">
                                 Blocked apps show as &quot;not available&quot; on the customer&apos;s Integrations page, can&apos;t be connected, and stop working if already connected (store messages, meeting links, own AI keys, Google Contacts / Drive, form and automation hooks, REST API keys). Sub-users get the same blocks as their main account.
                               </p>
                               <IntegrationAppsEditor value={editDisabledApps} onChange={setEditDisabledApps} locked={isReseller ? resellerInfo?.disabledIntegrations || [] : []} />
                               <div className="flex justify-end gap-3 pt-4 mt-4 border-t border-slate-200">
-                                <button onClick={() => saveUser(user._id, "integrationApps")} disabled={saving === user._id + "integrationApps"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">
-                                  {saving === user._id + "integrationApps" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Apps
+                                <button onClick={() => saveUser(user._id, "integrationApps")} disabled={saving === user._id + "integrationApps"} className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">
+                                  {saving === user._id + "integrationApps" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save apps
                                 </button>
                               </div>
                             </div>
@@ -1254,31 +1096,31 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         )}
                         {/* ==================== SIDEBAR TAB ==================== */}
                         {editTab === "sidebar" && (
-                          <div className="space-y-5 max-w-2xl">
-                            <p className="text-sm font-bold text-gray-900">Sidebar Visibility</p>
-                            <p className="text-xs text-slate-400">Choose for each section or link: <b className="text-slate-600">Show</b> (normal), <b className="text-slate-600">Disable</b> (stays in the sidebar but greyed out with a lock and can&apos;t be opened) or <b className="text-slate-600">Hide</b> (disappears from the sidebar completely). Disabled and hidden pages also show a locked screen if opened directly by URL, bookmark or search.</p>
+                          <div className="space-y-5 max-w-3xl">
+                            <p className="text-base font-bold text-slate-900">Which pages can they see?</p>
+                            <p className="text-sm text-slate-500">Choose for each section or link: <b className="text-slate-600">Show</b> (normal), <b className="text-slate-600">Disable</b> (stays in the sidebar but greyed out with a lock and can&apos;t be opened) or <b className="text-slate-600">Hide</b> (disappears from the sidebar completely). Disabled and hidden pages also show a locked screen if opened directly by URL, bookmark or search.</p>
 
                             <SidebarAccessEditor
                               value={{ disabled: editHiddenLinks, removed: editRemovedLinks }}
                               onChange={(next) => { setEditHiddenLinks(next.disabled); setEditRemovedLinks(next.removed); }}
                             />
                             {user.parentTenantId && (
-                              <p className="text-[11px] text-slate-400">This is a sub-user: its tenant can also restrict links, and anything turned off for the tenant stays off for it.</p>
+                              <p className="text-sm text-slate-500">This is a sub-user: its tenant can also restrict links, and anything turned off for the tenant stays off for it.</p>
                             )}
 
                             <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
-                              <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
-                              <button onClick={() => saveUser(user._id, "sidebar")} disabled={saving === user._id + "sidebar"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">
-                                {saving === user._id + "sidebar" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Sidebar
+                              
+                              <button onClick={() => saveUser(user._id, "sidebar")} disabled={saving === user._id + "sidebar"} className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">
+                                {saving === user._id + "sidebar" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save menu
                               </button>
                             </div>
                           </div>
                         )}
                         {/* ==================== REPORTS TAB ==================== */}
                         {editTab === "reports" && (
-                          <div className="space-y-5 max-w-2xl">
-                            <p className="text-sm font-bold text-gray-900">Campaign Report Actions</p>
-                            <p className="text-xs text-slate-400">Hide or show specific action buttons in the user&lsquo;s Campaign Reports page. Hidden buttons cannot be accessed by the user.</p>
+                          <div className="space-y-5 max-w-3xl">
+                            <p className="text-base font-bold text-slate-900">Buttons in Campaign Reports</p>
+                            <p className="text-sm text-slate-500">Hide or show specific action buttons in the user&lsquo;s Campaign Reports page. Hidden buttons cannot be accessed by the user.</p>
 
                             <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
                               {[
@@ -1308,21 +1150,21 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             </div>
 
                             <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
-                              <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
-                              <button onClick={() => saveUser(user._id, "reports")} disabled={saving === user._id + "reports"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">
-                                {saving === user._id + "reports" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Report Actions
+                              
+                              <button onClick={() => saveUser(user._id, "reports")} disabled={saving === user._id + "reports"} className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">
+                                {saving === user._id + "reports" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save
                               </button>
                             </div>
                           </div>
                         )}
                         {/* ==================== ✅ MSG BILLING TAB (with free quota) ==================== */}
                         {editTab === "msgBilling" && (
-                          <div className="space-y-5 max-w-2xl">
+                          <div className="space-y-5 max-w-3xl">
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
                               <div className="flex items-center justify-between mb-4">
                                 <div>
-                                  <p className="text-sm font-bold text-gray-900">Enable Message Billing</p>
-                                  <p className="text-xs text-slate-400 mt-0.5">Charge the user for every outgoing message except template messages.</p>
+                                  <p className="text-base font-bold text-slate-900">Charge for normal messages too?</p>
+                                  <p className="text-sm text-slate-500 mt-0.5">Template messages are always charged. This adds a price for all other messages they send.</p>
                                 </div>
                                 <button
                                   onClick={() => setEditMsgBillingEnabled(!editMsgBillingEnabled)}
@@ -1338,7 +1180,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 <div className="mt-4 pt-4 border-t border-slate-100 space-y-4">
                                   {/* Price per outgoing message */}
                                   <div>
-                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Price Per Outgoing Message (₹)</label>
+                                    <label className="text-sm font-semibold text-slate-700 mb-2 block">Price of one message (₹)</label>
                                     <input
                                       type="number"
                                       step="0.01"
@@ -1347,8 +1189,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                       onChange={e => setEditMsgPrice(e.target.value)}
                                       className={`w-full px-4 py-2.5 bg-slate-50 border ${isReseller && resellerInfo?.outgoingMessageBillingEnabled && r2(editMsgPrice) < r2(resellerInfo.pricePerOutgoingMessage) ? "border-red-400 text-red-700" : "border-slate-200"} rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm`}
                                     />
-                                    <p className="text-[10px] text-slate-400 mt-1">This amount will be deducted for every Workflow, Form, AI, or Manual message sent.</p>
-                                    {isReseller && resellerInfo?.outgoingMessageBillingEnabled && <p className="text-[10px] text-amber-600 mt-0.5">Lowest you can set: {formatINR(resellerInfo.pricePerOutgoingMessage)}. Message billing must stay on.</p>}
+                                    <p className="text-sm text-slate-500 mt-1">Taken for every message sent by a workflow, a form, the AI or by hand.</p>
+                                    {isReseller && resellerInfo?.outgoingMessageBillingEnabled && <p className="text-xs text-amber-600 mt-0.5">Lowest you can set: {formatINR(resellerInfo.pricePerOutgoingMessage)}. Message billing must stay on.</p>}
                                   </div>
 
                                   {/* ✅ Free message quota card */}
@@ -1356,11 +1198,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                     <div className="flex items-start gap-2 mb-3">
                                       <Gift size={16} className="text-violet-600 shrink-0 mt-0.5" />
                                       <div>
-                                        <p className="text-sm font-bold text-violet-900">Free Message Quota</p>
-                                        <p className="text-xs text-violet-600 mt-0.5">First N outgoing messages are free. The (N+1)th message onward will be charged.</p>
+                                        <p className="text-sm font-bold text-violet-900">Free messages</p>
+                                        <p className="text-xs text-violet-600 mt-0.5">These are free. After them, every message is charged.</p>
                                       </div>
                                     </div>
-                                    <label className="text-[11px] font-bold text-violet-700 uppercase tracking-widest mb-2 block">Free Messages Count</label>
+                                    <label className="text-xs font-semibold text-violet-700 mb-2 block">How many?</label>
                                     <input
                                       type="number"
                                       min="0"
@@ -1368,19 +1210,16 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                       max={isReseller && resellerInfo ? resellerInfo.freeOutgoingMessages || 0 : undefined}
                                       value={editFreeMsgCount}
                                       onChange={e => setEditFreeMsgCount(e.target.value)}
-                                      className={`w-full px-4 py-2.5 bg-white border ${isReseller && resellerInfo && (Number(editFreeMsgCount) || 0) > (resellerInfo.freeOutgoingMessages || 0) ? "border-red-400 text-red-700" : "border-violet-200"} rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 transition-all text-sm font-bold`}
+                                      className={`w-full px-4 py-2.5 bg-white border ${isReseller && resellerInfo && (Number(editFreeMsgCount) || 0) > (resellerInfo.freeOutgoingMessages || 0) ? "border-red-400 text-red-700" : "border-violet-200"} rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-bold`}
                                     />
-                                    {isReseller && resellerInfo && <p className="text-[10px] text-amber-600 mt-1">Most you can give: {resellerInfo.freeOutgoingMessages || 0} free messages.</p>}
-                                    <p className="text-[10px] text-violet-500 mt-1.5">
-                                      Set <code className="bg-violet-100 px-1 rounded">0</code> to disable free quota (charge from message #1).
-                                      Set <code className="bg-violet-100 px-1 rounded">1000</code> for first 1000 messages free.
-                                    </p>
+                                    {isReseller && resellerInfo && <p className="text-xs text-amber-600 mt-1">Most you can give: {resellerInfo.freeOutgoingMessages || 0} free messages.</p>}
+                                    <p className="mt-1.5 text-xs text-violet-600">0 = no free messages</p>
 
                                     {/* Usage progress bar */}
                                     {editMsgBillingEnabled && (
                                       <div className="mt-3 pt-3 border-t border-violet-200">
                                         <div className="flex items-center justify-between mb-1.5">
-                                          <span className="text-[10px] font-bold text-violet-700 uppercase">Quota Used</span>
+                                          <span className="text-xs font-semibold text-violet-700">Used</span>
                                           <span className="text-xs font-bold text-violet-900">
                                             {editMsgSentCount} / {editFreeMsgCount || 0}
                                           </span>
@@ -1393,12 +1232,12 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                             }}
                                           />
                                         </div>
-                                        <p className="text-[10px] text-violet-500 mt-1.5">
+                                        <p className="text-xs text-violet-500 mt-1.5">
                                           {Number(editFreeMsgCount) > 0 && editMsgSentCount >= Number(editFreeMsgCount)
-                                            ? "✅ Free quota exhausted — next message will be charged."
+                                            ? "The free messages are used up. The next one is charged."
                                             : Number(editFreeMsgCount) > 0
-                                            ? `✅ ${Number(editFreeMsgCount) - editMsgSentCount} free messages remaining.`
-                                            : "No free quota set — all messages are charged."}
+                                            ? `${Number(editFreeMsgCount) - editMsgSentCount} free messages left.`
+                                            : "No free messages: all are charged."}
                                         </p>
                                       </div>
                                     )}
@@ -1409,13 +1248,13 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
 
                             <ErrorList items={msgBillingErrors} />
                             <div className="flex justify-end gap-3 pt-3">
-                              <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button>
+                              
                               <button
                                 onClick={() => saveUser(user._id, "msgBilling")}
                                 disabled={saving === user._id + "msgBilling" || msgBillingErrors.length > 0}
-                                className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm"
+                                className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm"
                               >
-                                {saving === user._id + "msgBilling" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Billing Settings
+                                {saving === user._id + "msgBilling" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save
                               </button>
                             </div>
                           </div>
@@ -1423,28 +1262,28 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {/* ==================== WHITE LABEL TAB ==================== */}
                         {/* ==================== RESELLER TAB (AllChat admin only) ==================== */}
                         {!isReseller && editTab === "reseller" && (
-                          <div className="space-y-5 max-w-2xl">
+                          <div className="space-y-5 max-w-3xl">
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
                               <div className="flex items-center justify-between gap-4">
                                 <div>
-                                  <p className="text-sm font-bold text-gray-900">Make this account a Reseller</p>
-                                  <p className="text-xs text-slate-400 mt-0.5">They get their own Admin Panel to create and manage customers. Customer prices can&apos;t go below this account&apos;s prices, and recharging a customer uses this account&apos;s wallet.</p>
+                                  <p className="text-base font-bold text-slate-900">Make this account a Reseller</p>
+                                  <p className="text-sm text-slate-500 mt-0.5">They get their own Admin Panel to create and manage customers. Customer prices can&apos;t go below this account&apos;s prices, and recharging a customer uses this account&apos;s wallet.</p>
                                 </div>
                                 <button onClick={() => setEditIsReseller(!editIsReseller)} className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${editIsReseller ? "bg-emerald-600" : "bg-gray-200"}`}><span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editIsReseller ? "translate-x-6" : "translate-x-1"}`} /></button>
                               </div>
                               {editIsReseller && (
                                 <div className="mt-4 pt-4 border-t border-slate-100">
-                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Max customers they can create</label>
+                                  <label className="text-sm font-semibold text-slate-700 mb-2 block">Max customers they can create</label>
                                   <input type="number" min="0" value={editMaxCustomers} onChange={e => setEditMaxCustomers(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm" />
-                                  <p className="text-[11px] text-slate-400 mt-1">Currently {user.resellerCustomers || 0} customers. Their customers&apos; sub-users don&apos;t count.</p>
+                                  <p className="text-sm text-slate-500 mt-1">Currently {user.resellerCustomers || 0} customers. Their customers&apos; sub-users don&apos;t count.</p>
                                 </div>
                               )}
                             </div>
-                            <div className="flex justify-end gap-3 pt-3"><button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Cancel</button><button onClick={() => saveUser(user._id, "reseller")} disabled={saving === user._id + "reseller"} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50 text-sm">{saving === user._id + "reseller" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Reseller</button></div>
+                            <div className="flex justify-end gap-3 pt-3"><button onClick={() => saveUser(user._id, "reseller")} disabled={saving === user._id + "reseller"} className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 text-sm">{saving === user._id + "reseller" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save</button></div>
                           </div>
                         )}
                         {!isReseller && editTab === "whitelabel" && (
-                          <WhiteLabelTab userId={user._id} onClose={cancelEdit} />
+                          <WhiteLabelTab userId={user._id} onClose={() => setEditTab("overview")} />
                         )}
                         {!isReseller && editTab === "logins" && <UserLoginsTab userId={user._id} userName={user.name} />}
                         {/* ==================== LOGS TAB ==================== */}
@@ -1452,8 +1291,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                           <div className="space-y-5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div>
-                                <p className="text-sm font-bold text-gray-900 flex items-center gap-2"><History size={16} /> Recharge Logs</p>
-                                <p className="text-xs text-slate-400 mt-0.5">All recharge transactions done for this user.</p>
+                                <p className="text-base font-bold text-slate-900 flex items-center gap-2"><History size={16} /> All recharges</p>
+                                <p className="text-sm text-slate-500 mt-0.5">Every time balance was added.</p>
                               </div>
                               <div className="relative w-full sm:w-72">
                                 <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
@@ -1461,7 +1300,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                   value={logsSearch}
                                   onChange={e => { setLogsSearch(e.target.value); setLogsPage(1); }}
                                   placeholder="Search by description or amount..."
-                                  className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 outline-none transition-all"
+                                  className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 outline-none transition-all"
                                 />
                               </div>
                             </div>
@@ -1474,17 +1313,17 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               ) : logsTransactions.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center h-48 text-slate-400">
                                   <FileText className="w-10 h-10 mb-2 text-slate-200" />
-                                  <p className="font-medium text-slate-500 text-sm">No recharge logs found</p>
+                                  <p className="font-medium text-slate-500 text-sm">No recharges yet</p>
                                 </div>
                               ) : (
                                 <div className="overflow-x-auto">
                                   <table className="w-full text-sm">
                                     <thead className="bg-slate-50 border-b border-slate-200">
                                       <tr>
-                                        <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">Date</th>
-                                        <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">Description</th>
-                                        <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">Status</th>
-                                        <th className="px-4 py-3 text-right text-[10px] font-bold text-slate-500 uppercase tracking-wider">Amount</th>
+                                        <th className="px-4 py-3 text-left text-sm font-semibold text-slate-700">Date</th>
+                                        <th className="px-4 py-3 text-left text-sm font-semibold text-slate-700">Description</th>
+                                        <th className="px-4 py-3 text-left text-sm font-semibold text-slate-700">Status</th>
+                                        <th className="px-4 py-3 text-right text-sm font-semibold text-slate-700">Amount</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
@@ -1504,18 +1343,18 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                                   <p className="text-xs text-slate-500 mt-0.5">Campaign: <span className="font-medium">{tx.metadata.campaignName}</span></p>
                                                 )}
                                                 {tx.metadata?.phone && (
-                                                  <p className="text-xs text-slate-400 font-mono mt-0.5">To: {tx.metadata.phone}</p>
+                                                  <p className="text-sm text-slate-500 font-mono mt-0.5">To: {tx.metadata.phone}</p>
                                                 )}
                                               </div>
                                             </div>
                                           </td>
                                           <td className="px-4 py-3">
                                             {tx.status === "success" || tx.status === "completed" ? (
-                                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
                                                 <CheckCircle2 size={10} /> Success
                                               </span>
                                             ) : tx.status === "failed" || tx.status === "pending" ? (
-                                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-100">
+                                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-100">
                                                 <XCircle size={10} /> {tx.status}
                                               </span>
                                             ) : (
@@ -1572,19 +1411,139 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             </div>
 
                             <div className="flex justify-end pt-3 border-t border-slate-200">
-                              <button onClick={cancelEdit} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 transition-all">Close</button>
+                              
                             </div>
                           </div>
                         )}
-                      </div>
-                    </div>
-                  )}
+              </section>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // ==================== ALL USERS ====================
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <Sidebar />
+      <main className="p-4 sm:p-6 md:ml-64 lg:p-8">
+        <div className="mx-auto max-w-7xl">
+        {!isReseller && <AdminNav />}
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{isReseller ? "Your customers" : "Users"}</h1>
+            <p className="mt-0.5 text-sm text-slate-500">Click a name to change anything for that {isReseller ? "customer" : "user"}.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isReseller && <PanelPasswordButton />}
+            <button onClick={() => { fetchUsers(); fetchRequests(); }} disabled={loading} title="Load again" aria-label="Load again" className="rounded-xl border border-slate-200 bg-white p-3 text-slate-600 hover:bg-slate-50"><RefreshCw size={17} className={loading ? "animate-spin text-emerald-600" : ""} /></button>
+            {!isReseller && <button onClick={() => setShowDeleted(true)} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"><Trash2 size={16} /> Deleted users</button>}
+            <button onClick={() => setShowCreateModal(true)} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"><UserPlus size={17} /> {isReseller ? "New customer" : "New user"}</button>
+          </div>
+        </header>
+
+        {isReseller && resellerInfo && (
+          <div className="mb-6 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 sm:p-5 shadow-sm">
+              <p className="text-sm font-semibold text-emerald-600 flex items-center gap-1"><Wallet size={11} /> Your wallet</p>
+              <p className="mt-1 text-2xl font-extrabold text-emerald-700">{formatINR(resellerInfo.balance || 0)}</p>
+              <p className="text-xs text-slate-500">Recharging a customer takes the amount from here. Ask AllChat to top it up.</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+              <p className="text-sm font-semibold text-slate-500 flex items-center gap-1"><Users size={11} /> Customers</p>
+              <p className="mt-1 text-2xl font-extrabold text-slate-900">{resellerInfo.customers}/{resellerInfo.maxCustomers}</p>
+              <p className="text-xs text-slate-500">Main customer accounts you can create. Their sub-users don&apos;t count.</p>
+            </div>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5 shadow-sm">
+              <p className="text-sm font-semibold text-amber-700 flex items-center gap-1"><IndianRupee size={11} /> Your prices (lowest you can set)</p>
+              {(resellerInfo.enabledCountries || []).length > 0 ? (
+                <div className="mt-1 space-y-0.5">
+                  {(resellerInfo.enabledCountries || []).slice(0, 3).map((c: any) => (
+                    <p key={c.code} className="text-xs font-extrabold text-slate-900">
+                      {c.name || `+${c.code}`}: M {formatINR(Number(c.priceMarketing) || 0)} · U {formatINR(Number(c.priceUtility) || 0)} · A {formatINR(Number(c.priceAuthentication) || 0)}
+                    </p>
+                  ))}
+                  {(resellerInfo.enabledCountries || []).length > 3 && <p className="text-xs text-slate-500">+{resellerInfo.enabledCountries.length - 3} more countries</p>}
                 </div>
-              );
-            })}
+              ) : (
+                <p className="mt-1 text-xs font-semibold text-slate-600">No country prices set for you yet.</p>
+              )}
+              <p className="text-xs text-slate-500">
+                {resellerInfo.outgoingMessageBillingEnabled ? `Per message: ${formatINR(resellerInfo.pricePerOutgoingMessage)}. ` : ""}
+                You can charge customers more, never less.
+              </p>
+            </div>
           </div>
         )}
-      </div>
+
+        {!isReseller && requests.length > 0 && (
+          <div className="mb-6 bg-white rounded-2xl border border-amber-200 shadow-sm p-5">
+            <h2 className="text-lg font-bold text-amber-700 mb-4 flex items-center gap-2">
+              <AlertCircle size={18} /> Waiting for your OK ({requests.length})
+            </h2>
+            <div className="space-y-3">
+              {requests.map(req => (
+                <div key={req._id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-amber-50 rounded-xl border border-amber-100 gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 bg-white rounded-lg border border-amber-200 mt-0.5">
+                      <Phone size={16} className="text-amber-600" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-gray-900 text-sm">{req.userName}</p>
+                      <p className="text-xs text-indigo-600 font-bold mt-0.5">
+                        {req.requestType === "edit" ? "Editing Existing Number" : "Adding New Number"}: {req.name || "WhatsApp Number"}
+                      </p>
+                      <div className="text-xs text-gray-600 mt-1 space-y-0.5 font-mono">
+                        {req.wabaId && <p>WABA ID: <span className="font-semibold">{req.wabaId}</span></p>}
+                        {req.whatsappPhoneNumberId && <p>Phone ID: <span className="font-semibold">{req.whatsappPhoneNumberId}</span></p>}
+                        <p className="text-emerald-600 font-bold flex items-center gap-1"><KeyRound size={10} /> {req.whatsappAccessToken ? "New Token Provided" : "No Token Change"}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <button onClick={() => handleProcessRequest(req._id, "approve")} disabled={processingReqId === req._id} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-500 text-white rounded-lg text-xs font-bold hover:bg-emerald-600 transition-all disabled:opacity-50">
+                      {processingReqId === req._id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve
+                    </button>
+                    <button onClick={() => handleProcessRequest(req._id, "reject")} disabled={processingReqId === req._id} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-red-500 text-white rounded-lg text-xs font-bold hover:bg-red-600 transition-all disabled:opacity-50">
+                      <X size={14} /> Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isReseller && (
+          <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              { label: "All users", value: String(users.length), icon: Users, tone: "bg-slate-100 text-slate-600" },
+              { label: "Active", value: String(activeCount), icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
+              { label: "Balance they have now", value: formatINR(main.reduce((n, u) => n + (u.balance || 0), 0)), icon: Wallet, tone: "bg-sky-50 text-sky-600" },
+              { label: "Balance added so far", value: formatINR(main.reduce((n, u) => n + (u.totalRecharged || 0), 0)), icon: IndianRupee, tone: "bg-violet-50 text-violet-600" },
+            ].map((c) => (
+              <div key={c.label} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:flex ${c.tone}`}><c.icon size={20} /></span>
+                <div className="min-w-0"><p className="text-sm text-slate-500">{c.label}</p><p className="truncate text-xl font-bold tabular-nums">{c.value}</p></div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <UserList
+          users={users}
+          loading={loading}
+          money={formatINR}
+          busy={(id, action) => (action === "open" ? openingId === id : action === "delete" ? deletingId === id : saving === id + action)}
+          onManage={(u) => startEdit(u)}
+          onOpen={openDashboard}
+          onSuspend={(u) => { if (window.confirm(`Suspend ${u.name}? They can't use their account until you make it active again.`)) saveUser(u._id, "suspend", { suspendReason: "Suspended by admin" }); }}
+          onReactivate={(u) => saveUser(u._id, "reactivate")}
+          onDelete={(u) => (isReseller ? handleDeleteUser(u._id, u.name) : setToDelete({ _id: u._id, name: u.name }))}
+        />
+        </div>
+      </main>
 
       {toDelete && <DeleteUserDialog user={toDelete} onClose={() => setToDelete(null)} onDeleted={fetchUsers} />}
       {showDeleted && <DeletedUsersDialog onClose={() => setShowDeleted(false)} onRestored={fetchUsers} />}
@@ -1593,11 +1552,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 relative">
             <button onClick={() => setShowCreateModal(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X size={20} /></button>
-            <div className="flex items-center gap-3 mb-6"><div className="p-2 bg-indigo-100 rounded-xl"><UserPlus className="w-5 h-5 text-indigo-600" /></div><h2 className="text-xl font-bold">Create New User</h2></div>
+            <div className="flex items-center gap-3 mb-6"><div className="p-2 bg-emerald-50 rounded-xl"><UserPlus className="w-5 h-5 text-emerald-600" /></div><h2 className="text-xl font-bold">{isReseller ? "New customer" : "New user"}</h2></div>
             <form onSubmit={handleCreateUser} className="space-y-4">
-              <div><label className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 block">Username</label><input type="text" value={newUser.name} onChange={e => setNewUser({ ...newUser, name: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" /></div>
-              <div><label className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 block">Password</label><PasswordInput value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" /></div>
-              <button type="submit" disabled={creatingUser} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-blue-500 text-white font-bold rounded-xl shadow-md transition-all disabled:opacity-50">{creatingUser ? <Loader2 size={18} className="animate-spin" /> : <UserPlus size={18} />} Create User</button>
+              <div><label className="text-sm font-semibold text-slate-700 mb-2 block">Login name</label><input type="text" value={newUser.name} onChange={e => setNewUser({ ...newUser, name: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all" /></div>
+              <div><label className="text-sm font-semibold text-slate-700 mb-2 block">Password</label><PasswordInput value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all" /></div>
+              <button type="submit" disabled={creatingUser} className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-all disabled:opacity-50">{creatingUser ? <Loader2 size={18} className="animate-spin" /> : <UserPlus size={18} />} Create</button>
             </form>
           </div>
         </div>

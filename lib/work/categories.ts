@@ -27,10 +27,10 @@ export const WORK_CATEGORIES: WorkCategory[] = [
   { id: "drip", label: "Drip campaigns", about: "Sends each drip step when it is due", builtIn: 2, maxExtra: 5, program: "message-worker", everyMs: 30_000 },
   { id: "ecommerce", label: "E-commerce", about: "Shopify and WooCommerce orders, and cart reminders", builtIn: 1, maxExtra: 5, program: "message-worker", everyMs: 1500 },
   { id: "appointments", label: "Appointments", about: "Appointment reminders and birthday wishes", builtIn: 1, maxExtra: 3, program: "message-worker", everyMs: 60_000 },
-  { id: "followups", label: "Chat follow-ups", about: "Messages people who stopped answering a workflow", builtIn: 1, maxExtra: 5, program: "message-worker", everyMs: 1500 },
+  { id: "followups", label: "Chat follow-ups", about: "Messages people who stopped answering a workflow, sends live chat messages planned for later, and tells about new leads", builtIn: 1, maxExtra: 5, program: "message-worker", everyMs: 1500 },
   { id: "social", label: "Social media", about: "Publishes Facebook and Instagram posts", builtIn: 2, maxExtra: 5, program: "social-worker", everyMs: 1500 },
   { id: "telegram", label: "Telegram", about: "Sends Telegram broadcasts", builtIn: 3, maxExtra: 5, program: "social-worker", everyMs: 1500 },
-  { id: "integrations", label: "Integrations", about: "Sends events to connected apps and syncs Google Contacts", builtIn: 2, maxExtra: 5, program: "utility-worker", everyMs: 1500 },
+  { id: "integrations", label: "Integrations", about: "Sends events to connected apps, syncs Google Contacts, and watches balances and WhatsApp numbers for alerts", builtIn: 2, maxExtra: 5, program: "utility-worker", everyMs: 1500 },
 ];
 
 export const categoryById = (id: string) => WORK_CATEGORIES.find((c) => c.id === id);

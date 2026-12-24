@@ -135,6 +135,24 @@ async function loadVars(ctx: ActionCtx) {
 // ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
+/** One text rule of a Condition step. */
+export function textTest(actual: string, op: string, expected: string) {
+  const a = String(actual ?? "").trim().toLowerCase();
+  const e = String(expected ?? "").trim().toLowerCase();
+  switch (op) {
+    case "equals": return a === e;
+    case "not_equals": return a !== e;
+    case "contains": return e !== "" && a.includes(e);
+    case "not_contains": return e === "" || !a.includes(e);
+    case "starts_with": return a.startsWith(e);
+    case "is_empty": return a === "";
+    case "not_empty": return a !== "";
+    case "greater": return Number(a) > Number(e);
+    case "less": return Number(a) < Number(e);
+    default: return false;
+  }
+}
+
 type Rule = { field: string; op: string; value?: string; key?: string };
 
 async function runCondition(step: any, ctx: ActionCtx): Promise<ActionResult> {
@@ -153,23 +171,6 @@ async function runCondition(step: any, ctx: ActionCtx): Promise<ActionResult> {
       pipelineIds = docs.map((d) => String(d._id));
     }
     return pipelineIds.includes(String(leadTypeId));
-  };
-
-  const textTest = (actual: string, op: string, expected: string) => {
-    const a = String(actual ?? "").trim().toLowerCase();
-    const e = String(expected ?? "").trim().toLowerCase();
-    switch (op) {
-      case "equals": return a === e;
-      case "not_equals": return a !== e;
-      case "contains": return e !== "" && a.includes(e);
-      case "not_contains": return e === "" || !a.includes(e);
-      case "starts_with": return a.startsWith(e);
-      case "is_empty": return a === "";
-      case "not_empty": return a !== "";
-      case "greater": return Number(a) > Number(e);
-      case "less": return Number(a) < Number(e);
-      default: return false;
-    }
   };
 
   const check = async (r: Rule): Promise<boolean> => {

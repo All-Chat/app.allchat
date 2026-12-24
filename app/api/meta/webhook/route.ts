@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Webhook for Facebook Pages and Instagram (Messenger DMs, Instagram DMs, Lead Ads).
+ * Webhook for Facebook Pages and Instagram (Messenger DMs, Instagram DMs, comments, Lead Ads).
  * In the Meta app, set this URL as the callback for the "Page" and "Instagram" webhook objects.
  * WhatsApp keeps its own webhook at /api/webhook.
  */
@@ -9,6 +9,8 @@ import { connectDB } from "@/lib/mongodb";
 import { appMaySend, verifySignature } from "@/lib/meta-social";
 import { isClientVerifyToken } from "@/lib/meta-app";
 import { handleMessagingEvent } from "@/lib/meta-inbox";
+import { answerSocialWithAi } from "@/lib/social-ai";
+import { handleComment, runSocialWorkflows } from "@/lib/social-flow";
 import { handleLeadgen } from "@/lib/meta-leads";
 
 export const runtime = "nodejs";
@@ -32,7 +34,11 @@ async function processPayload(body: any, appId: string) {
     if (!(await appMaySend(appId, ownId))) continue;
     for (const ev of entry.messaging || []) {
       try {
-        await handleMessagingEvent(platform, ownId, ev);
+        const fresh = await handleMessagingEvent(platform, ownId, ev);
+        // One person, one answer, also when the account is connected in two dashboards
+        let done = false;
+        for (const m of fresh) if ((done = await runSocialWorkflows(m.acc, m.conv, m))) break;
+        if (!done && fresh.length) await answerSocialWithAi(fresh[0].acc, fresh[0].conv, fresh[0]);
       } catch (e: any) {
         console.error("[Meta webhook] message:", e?.message);
       }
@@ -42,6 +48,11 @@ async function processPayload(body: any, appId: string) {
         if (ch.field === "leadgen" && ch.value?.leadgen_id && (await appMaySend(appId, String(ch.value.page_id || ownId)))) await handleLeadgen(String(ch.value.page_id || ownId), String(ch.value.leadgen_id));
       } catch (e: any) {
         console.error("[Meta webhook] leadgen:", e?.message);
+      }
+      try {
+        await handleComment(platform, ownId, String(ch.field), ch.value);
+      } catch (e: any) {
+        console.error("[Meta webhook] comment:", e?.message);
       }
     }
   }

@@ -9,6 +9,8 @@ import { checkLimit, incrementUsage } from "@/lib/limits";
 import { getMetaActor } from "@/lib/meta-social";
 import { TelegramBot } from "@/models/Telegram";
 import { isTelegramChannel } from "@/lib/telegram-flow";
+import { isSocialChannel } from "@/lib/social-channel";
+import { commentSettings, NO_SOCIAL, socialLabel } from "@/lib/social-workflow-input";
 
 /** "tg:<botId>" must be the account's own connected Telegram bot. Returns its label, or null. */
 async function telegramLabel(channelId: string): Promise<string | null> {
@@ -86,7 +88,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { name, triggers, steps, rootStepId, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
+    const { name, triggers, triggerType, comment, steps, rootStepId, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
 
     if (!triggers || triggers.length === 0) {
       return NextResponse.json(
@@ -130,6 +132,13 @@ export async function POST(req: Request) {
       if (isTelegramChannel(bodyWabaPhoneNumberId)) {
         const label = await telegramLabel(bodyWabaPhoneNumberId);
         if (!label) return NextResponse.json({ success: false, message: "That Telegram bot isn't connected. Connect it in Telegram → Bot Settings." }, { status: 400 });
+        wabaPhoneNumberId = bodyWabaPhoneNumberId;
+        wabaPhoneNumber = label;
+      }
+      // Facebook Page or Instagram account chosen as the channel
+      else if (isSocialChannel(bodyWabaPhoneNumberId)) {
+        const label = await socialLabel(bodyWabaPhoneNumberId);
+        if (!label) return NextResponse.json({ success: false, message: NO_SOCIAL }, { status: 400 });
         wabaPhoneNumberId = bodyWabaPhoneNumberId;
         wabaPhoneNumber = label;
       }
@@ -183,6 +192,7 @@ export async function POST(req: Request) {
       wabaPhoneNumber,
       name: workflowName(name, triggers),
       triggers,
+      ...(isSocialChannel(wabaPhoneNumberId) && triggerType === "comment" ? { triggerType: "comment", comment: commentSettings(comment) } : {}),
       steps,
       rootStepId,
       active: true,
@@ -214,7 +224,7 @@ export async function PUT(req: Request) {
       );
     }
 
-    const { id, name, triggers, steps, rootStepId, active, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
+    const { id, name, triggers, triggerType, comment, steps, rootStepId, active, wabaPhoneNumberId: bodyWabaPhoneNumberId } = await req.json();
 
     if (!id) {
       return NextResponse.json(
@@ -225,6 +235,8 @@ export async function PUT(req: Request) {
 
     const updateData: any = {};
     if (triggers !== undefined) updateData.triggers = triggers;
+    if (triggerType !== undefined) updateData.triggerType = triggerType === "comment" ? "comment" : "message";
+    if (comment !== undefined && comment !== null) updateData.comment = commentSettings(comment);
     if (steps !== undefined) updateData.steps = steps;
     if (rootStepId !== undefined) updateData.rootStepId = rootStepId;
     if (active !== undefined) updateData.active = active;
@@ -238,6 +250,10 @@ export async function PUT(req: Request) {
       if (isTelegramChannel(bodyWabaPhoneNumberId)) {
         const label = await telegramLabel(bodyWabaPhoneNumberId);
         if (!label) return NextResponse.json({ success: false, message: "That Telegram bot isn't connected. Connect it in Telegram → Bot Settings." }, { status: 400 });
+        updateData.wabaPhoneNumber = label;
+      } else if (isSocialChannel(bodyWabaPhoneNumberId)) {
+        const label = await socialLabel(bodyWabaPhoneNumberId);
+        if (!label) return NextResponse.json({ success: false, message: NO_SOCIAL }, { status: 400 });
         updateData.wabaPhoneNumber = label;
       } else if (bodyWabaPhoneNumberId) {
         const userDoc = await User.findById(userId).select("whatsappNumbers");

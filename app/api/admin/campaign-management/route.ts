@@ -22,7 +22,7 @@ import User from "@/models/User";
 import Campaign from "@/models/Campaign";
 import CampaignReport from "@/models/CampaignReport";
 import CampaignAdjustment from "@/models/CampaignAdjustment";
-import { statsForCampaigns, combineStats, EFFECTIVE_STATUS_EXPR } from "@/lib/campaign-management/stats";
+import { statsForCampaigns, combineStats, savedStatsFor } from "@/lib/campaign-management/stats";
 import { BUCKETS, emptyCounts, deriveMetrics, round2 } from "@/lib/campaign-management/plan";
 import { previewCorrection, applyCorrection, rollbackAdjustment, CorrectionError } from "@/lib/campaign-management/apply";
 
@@ -63,13 +63,21 @@ async function listUsers(sp: URLSearchParams) {
   if (filter === "subuser") userQuery.parentTenantId = { $nin: [null, ""] };
   if (filter === "suspended") userQuery.accountStatus = "suspended";
 
-  const [users, campAgg] = await Promise.all([
+  // Only the small fields: a campaign can hold its whole list of people
+  const [users, campaigns] = await Promise.all([
     User.find(userQuery).select("_id name email tenantId parentTenantId isTenant balance accountStatus createdAt").lean(),
-    Campaign.aggregate([
-      { $group: { _id: "$userId", campaigns: { $sum: 1 }, spend: { $sum: { $ifNull: ["$totalDeducted", 0] } }, messages: { $sum: { $ifNull: ["$totalMessages", 0] } } } },
-    ]),
+    Campaign.find({}).select("userId status totalMessages totalDeducted liveStats completedAt createdAt").lean(),
   ]);
-  const campMap = new Map(campAgg.map((c: any) => [String(c._id), c]));
+  const campMap = new Map<string, { list: any[]; campaigns: number; spend: number; messages: number }>();
+  for (const c of campaigns as any[]) {
+    const id = String(c.userId);
+    const m = campMap.get(id) || { list: [], campaigns: 0, spend: 0, messages: 0 };
+    m.list.push(c);
+    m.campaigns++;
+    m.spend += Number(c.totalDeducted) || 0;
+    m.messages += Number(c.totalMessages) || 0;
+    campMap.set(id, m);
+  }
   // Shared wallet: a sub-user's balance is its parent tenant's
   const tenantIds = Array.from(new Set((users as any[]).map((u) => u.parentTenantId).filter(Boolean)));
   const parents = tenantIds.length ? await User.find({ tenantId: { $in: tenantIds } }).select("tenantId balance").lean() : [];
@@ -107,29 +115,13 @@ async function listUsers(sp: URLSearchParams) {
   const total = rows.length;
   const pageRows = rows.slice((page - 1) * limit, page * limit);
 
-  // Delivery figures and spend from the per-recipient records (the truth) for this page only
-  const ids = pageRows.filter((r) => r.campaigns > 0).map((r) => oid(r._id));
-  const agg = ids.length
-    ? await CampaignReport.aggregate([
-        { $match: { userId: { $in: ids } } },
-        { $project: { userId: 1, eff: EFFECTIVE_STATUS_EXPR, chargedAmount: 1 } },
-        { $group: { _id: { u: "$userId", s: "$eff" }, n: { $sum: 1 }, cost: { $sum: { $ifNull: ["$chargedAmount", 0] } } } },
-      ])
-    : [];
-  const per: Record<string, { counts: any; cost: number }> = {};
-  for (const row of agg) {
-    const id = String(row._id.u);
-    per[id] ||= { counts: emptyCounts(), cost: 0 };
-    const s = (BUCKETS as readonly string[]).includes(row._id.s) ? row._id.s : "pending";
-    per[id].counts[s] += row.n;
-    per[id].cost += row.cost || 0;
-  }
+  // Delivery figures and spend: the saved numbers of these users' campaigns. Counting every message again took seconds.
+  const { stats, refreshing } = await savedStatsFor(pageRows.flatMap((r) => campMap.get(r._id)?.list || []));
   const out = pageRows.map((r) => {
-    const p = per[r._id] || { counts: emptyCounts(), cost: 0 };
-    const m = deriveMetrics(p.counts);
-    return { ...r, sent: m.accepted, delivered: m.deliveredCum, failed: m.failedCum, spend: round2(p.cost) };
+    const sum = combineStats((campMap.get(r._id)?.list || []).map((c) => stats[String(c._id)]));
+    return { ...r, sent: sum.metrics.accepted, delivered: sum.metrics.deliveredCum, failed: sum.metrics.failedCum, spend: sum.cost };
   });
-  return { users: out, total, page, pages: Math.max(1, Math.ceil(total / limit)) };
+  return { users: out, refreshing, total, page, pages: Math.max(1, Math.ceil(total / limit)) };
 }
 
 // ─────────────────────────── campaigns ───────────────────────────
@@ -154,13 +146,14 @@ async function listCampaigns(sp: URLSearchParams) {
   if (!user) throw new CorrectionError("User not found", 404);
   const [campaigns, total] = await Promise.all([
     Campaign.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
-      .select("_id name templateName templateCategory status totalMessages createdAt").lean(),
+      .select("_id name templateName templateCategory status totalMessages totalDeducted liveStats completedAt createdAt").lean(),
     Campaign.countDocuments(query),
   ]);
-  const stats = await statsForCampaigns(campaigns as any[]);
+  const { stats, refreshing } = await savedStatsFor(campaigns as any[]);
   return {
     user: { _id: String(user._id), name: user.name, email: user.email, accountId: user.tenantId || String(user._id) },
-    campaigns: (campaigns as any[]).map((c) => ({ ...c, _id: String(c._id), stats: stats[String(c._id)] })),
+    refreshing,
+    campaigns: (campaigns as any[]).map(({ liveStats: _live, totalDeducted: _cost, ...c }) => ({ ...c, _id: String(c._id), stats: stats[String(c._id)] })),
     total, page, pages: Math.max(1, Math.ceil(total / limit)),
   };
 }
@@ -213,8 +206,8 @@ async function combined(body: any) {
   if (!campaignIds.length) throw new CorrectionError("Select at least one campaign or user");
   if (campaignIds.length > 2000) throw new CorrectionError("Select at most 2000 campaigns at a time");
   const campaigns: any[] = await Campaign.find({ _id: { $in: campaignIds.map(oid) } })
-    .select("_id userId name templateName status totalMessages createdAt").lean();
-  const stats = await statsForCampaigns(campaigns);
+    .select("_id userId name templateName status totalMessages totalDeducted liveStats completedAt createdAt").lean();
+  const { stats } = await savedStatsFor(campaigns);
   const list = campaigns.map((c) => stats[String(c._id)]);
   return {
     combined: combineStats(list),

@@ -10,6 +10,7 @@ import Message from "@/models/Message";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import mongoose from "mongoose";
+import { incrementUsage, limitGuard } from "@/lib/limits";
 
 export const runtime = "nodejs";
 
@@ -37,6 +38,7 @@ export async function POST(req: Request) {
     }
 
     const ct = req.headers.get("content-type") || "";
+    let isVoice = false;
     let phone = "",
       text = "",
       file: File | null = null,
@@ -47,6 +49,7 @@ export async function POST(req: Request) {
       phone = (fd.get("phone") as string) || "";
       text = (fd.get("text") as string) || "";
       file = fd.get("file") as File | null;
+      isVoice = fd.get("voice") === "1" && !!file?.type?.startsWith("audio/");
       whatsappPhoneNumberId = (fd.get("whatsappPhoneNumberId") as string) || "";
     } else {
       const body = await req.json();
@@ -120,9 +123,15 @@ export async function POST(req: Request) {
     let mediaId: string | null = null;
     let mediaType: string = "document";
 
+    if (isVoice) {
+      const blocked = await limitGuard(session.user.id, "voiceNotes");
+      if (blocked) return blocked;
+    }
+
     if (file) {
       if (file.type?.startsWith("image/")) mediaType = "image";
       else if (file.type?.startsWith("video/")) mediaType = "video";
+      else if (/^audio\/(ogg|mpeg|mp4|aac|amr)/.test(file.type || "")) mediaType = "audio";
       else mediaType = "document";
 
       const mfd = new FormData();
@@ -151,6 +160,8 @@ export async function POST(req: Request) {
 
     if (mediaId) {
       const mediaObj: any = { id: mediaId };
+      // Shown as a voice note, not as a music file
+      if (isVoice && file?.type?.startsWith("audio/ogg")) mediaObj.voice = true;
       if ((mediaType === "image" || mediaType === "video") && text.trim()) {
         mediaObj.caption = text.trim();
       }
@@ -216,6 +227,7 @@ export async function POST(req: Request) {
       console.error("⚠️ DB save failed:", dbErr);
     }
 
+    if (isVoice) incrementUsage(session.user.id, "voiceNotes").catch(() => {});
     return NextResponse.json({ success: true, data });
   } catch (error) {
     const m = error instanceof Error ? error.message : "Unknown error";

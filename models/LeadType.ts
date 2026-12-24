@@ -92,6 +92,12 @@ const LeadTypeSchema = new Schema(
       default: "exact",
     },
 
+    /** The bell: tell the owner about new leads that come in after `since` (lib/lead-alerts.ts) */
+    alert: {
+      on: { type: Boolean, default: false },
+      since: { type: Date, default: null },
+    },
+
     contacts: {
       type: [ContactSchema],
       default: [],

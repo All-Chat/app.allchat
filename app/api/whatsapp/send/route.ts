@@ -10,7 +10,7 @@ import Message from "@/models/Message";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getPriceForCategory, matchCountry } from "@/lib/billing";
+import { getPriceForCategory, matchCountry, takeBalance } from "@/lib/billing";
 import { checkLimit, incrementUsage } from "@/lib/limits";
 import {
   buildCarouselComponentsFromMeta,
@@ -549,8 +549,7 @@ export async function POST(req: Request) {
 
       try {
         if (messagePrice > 0) {
-          payer.balance = Math.max(0, Math.round((currentBalance - messagePrice) * 100) / 100);
-          await payer.save();
+          payer.balance = await takeBalance(payer._id, messagePrice);
 
           try {
             await Transaction.create({
@@ -755,8 +754,7 @@ export async function POST(req: Request) {
 
     try {
       if (messagePrice > 0) {
-        payer.balance = Math.max(0, Math.round((currentBalance - messagePrice) * 100) / 100);
-        await payer.save();
+        payer.balance = await takeBalance(payer._id, messagePrice);
 
         try {
           await Transaction.create({

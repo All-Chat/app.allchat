@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import { LIMIT_RESOURCES } from "../lib/limitResources";
+import { dropOldModel } from "../lib/fresh-model";
 
 /* =========================================================
    LIMIT SCHEMA
@@ -339,6 +340,33 @@ const UserSchema = new mongoose.Schema(
       appOwnerId: { type: String, default: null },
     },
 
+    /* "Add balance" in their Settings: show, disable or hide; "" = decided by lib/recharge.ts. Set by the AllChat admin only */
+    rechargeAccess: { type: String, enum: ["", "show", "disable", "hide"], default: "" },
+    /** The least they may add at once, in rupees: 0 = the usual amount, 1 = any amount. AllChat admin only (lib/recharge.ts) */
+    minRecharge: { type: Number, default: 0 },
+    /** Who the bills of "Add balance" are for, as typed last time */
+    billTo: {
+      name: { type: String, default: "" },
+      gstin: { type: String, default: "" },
+      state: { type: String, default: "" },
+      address: { type: String, default: "" },
+    },
+    /** New lead alerts of the lead pipelines (lib/lead-alerts.ts); false = switched off by the admin or reseller */
+    leadAlerts: { type: Boolean, default: true },
+    /** Razorpay orders already added to the balance, so none is added twice */
+    rechargeOrders: { type: [String], default: undefined, select: false },
+
+    /* Alerts (lib/alerts.ts). lowState: what was told last about the balance ("", "low" or "empty") */
+    alerts: {
+      low: { type: Boolean, default: true },
+      lowAmount: { type: Number, default: 100 },
+      health: { type: Boolean, default: true },
+      phone: { type: String, default: "" },
+      /** Which of their own WhatsApp numbers sends the alerts; "" = the first one */
+      from: { type: String, default: "" },
+      lowState: { type: String, default: "" },
+    },
+
     hideIntegrations: { type: Boolean, default: false },
     /** Integration apps the admin blocked for this account (lib/integration-apps). */
     disabledIntegrations: { type: [String], default: [] },
@@ -365,6 +393,8 @@ const UserSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+dropOldModel("User", UserSchema);
 
 const User =
   mongoose.models.User ||

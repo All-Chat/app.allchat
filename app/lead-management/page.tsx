@@ -70,7 +70,7 @@ import {
 
   AlertCircle,
 
-  RefreshCw, Kanban } from "lucide-react";
+  RefreshCw, Kanban, Bell, BellOff } from "lucide-react";
 
 import { toast } from "react-toastify";
 
@@ -105,6 +105,9 @@ type LeadType = {
   keywordMatchMode: "exact" | "include";
 
   contacts: Contact[];
+
+  /** The bell: an alert when a new lead comes in */
+  alert?: { on?: boolean };
 
   createdAt?: string;
 
@@ -406,6 +409,8 @@ export default function LeadManagementPage() {
 
   const [stageSearch, setStageSearch] = useState("");
 
+  const [leadAlerts, setLeadAlerts] = useState({ allowed: false, phone: false });
+
   const [selectedLeadTypeId, setSelectedLeadTypeId] = useState("all");
 
   const [contactSearches, setContactSearches] = useState<
@@ -487,6 +492,8 @@ const [refreshing, setRefreshing] = useState(false);
         throw new Error(data.message || "Failed to load Lead Types");
 
       }
+
+      setLeadAlerts({ allowed: data.leadAlerts === true, phone: data.alertPhone === true });
 
       const normalized: LeadType[] = (data.leadTypes || []).map(
 
@@ -738,6 +745,22 @@ const toggleAutoAssignment = async () => {
 
     }
 
+  };
+
+  const toggleAlert = async (stage: LeadType) => {
+    const on = !stage.alert?.on;
+    const show = (value: boolean) => setLeadTypes((list) => list.map((s) => (s._id === stage._id ? { ...s, alert: { on: value } } : s)));
+    show(on);
+    try {
+      const response = await fetch("/api/lead-types", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setAlert", leadTypeId: stage._id, on }) });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.message || "Could not change the alert.");
+      if (!on) toast.info(`Alerts are off for ${stage.name}`);
+      else toast.success(leadAlerts.phone ? `You will get an alert for every new lead in ${stage.name}` : `You will see an alert for every new lead in ${stage.name}. To get it on WhatsApp too, add your number in Settings → Alerts.`);
+    } catch (error) {
+      show(!on);
+      toast.error((error as Error).message);
+    }
   };
 
   const deleteStage = async (stage: LeadType) => {
@@ -1663,7 +1686,7 @@ const toggleAutoAssignment = async () => {
 
                     <div className="border-b border-slate-100 bg-gradient-to-r from-white to-slate-50 px-4 py-4">
 
-                      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex min-w-0 flex-col gap-3">
 
                         <div className="flex min-w-0 items-center gap-3">
 
@@ -1697,7 +1720,7 @@ const toggleAutoAssignment = async () => {
 
                         </div>
 
-                        <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1 sm:w-auto sm:shrink-0">
+                        <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1">
 
                           <LeadTypeReportExport
 
@@ -1713,6 +1736,18 @@ const toggleAutoAssignment = async () => {
                               ])
                             )}
                           />
+
+                          {leadAlerts.allowed && (
+                            <button
+                              onClick={() => toggleAlert(stage)}
+                              aria-pressed={!!stage.alert?.on}
+                              aria-label={`New lead alert for ${stage.name}`}
+                              title={stage.alert?.on ? "New lead alert is on. Click to turn it off." : "Tell me when a new lead comes in"}
+                              className={`rounded-lg p-2 transition ${stage.alert?.on ? "bg-green-50 text-[#0CCB66]" : "text-slate-400 hover:bg-green-50 hover:text-[#0CCB66]"}`}
+                            >
+                              {stage.alert?.on ? <Bell size={15} fill="currentColor" /> : <BellOff size={15} />}
+                            </button>
+                          )}
 
                           <button
 

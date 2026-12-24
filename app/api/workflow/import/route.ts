@@ -9,6 +9,8 @@ import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, incrementUsage } from "@/lib/limits";
+import { isSocialChannel } from "@/lib/social-channel";
+import { commentSettings, NO_SOCIAL, socialLabel } from "@/lib/social-workflow-input";
 
 // ==========================================
 // IMPORT WORKFLOW FROM AN EXPORTED .json FILE
@@ -200,6 +202,10 @@ export async function POST(req: Request) {
       if (bodyWabaPhoneNumberId) {
         wabaPhoneNumberId = bodyWabaPhoneNumberId;
         wabaPhoneNumber = nums.find((n) => n.whatsappPhoneNumberId === bodyWabaPhoneNumberId)?.name || null;
+        if (isSocialChannel(bodyWabaPhoneNumberId)) {
+          wabaPhoneNumber = await socialLabel(bodyWabaPhoneNumberId);
+          if (!wabaPhoneNumber) return NextResponse.json({ success: false, message: NO_SOCIAL }, { status: 400 });
+        }
       } else {
         const pick = nums.find((n) => n.isActive && n.whatsappPhoneNumberId) || nums.find((n) => n.whatsappPhoneNumberId);
         if (pick) {
@@ -218,6 +224,7 @@ export async function POST(req: Request) {
       wabaPhoneNumber,
       name: typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 80) : "Imported workflow",
       triggers,
+      ...(isSocialChannel(wabaPhoneNumberId) && body?.triggerType === "comment" ? { triggerType: "comment", comment: { ...commentSettings(body.comment), posts: [] } } : {}),
       steps,
       rootStepId,
       active,

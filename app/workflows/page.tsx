@@ -68,6 +68,9 @@ import {
 import { useSession } from "next-auth/react";
 import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 import { TelegramIcon } from "@/components/telegram/TelegramUI";
+import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
+import { ChannelContext, emptyComment, SocialTrigger, useSocialChannel, type CommentStart } from "@/components/workflow/SocialTrigger";
+import { isSocialChannel, socialChannelId, SOCIAL_STEPS } from "@/lib/social-channel";
 import { ACTION_NODE_DEFS, ACTION_TYPES, actionDef, actionHandleColor, actionNodeTypes } from "@/components/workflow/ActionNodes";
 
 /* ============================================================================
@@ -128,6 +131,10 @@ type Workflow = {
   active?: boolean;
   wabaPhoneNumberId?: string | null;
   wabaPhoneNumber?: string | null;
+  /** Instagram and Facebook only */
+  triggerType?: "message" | "comment";
+  comment?: CommentStart;
+  social?: { runs?: number; lastAt?: string | null; lastError?: string };
 };
 
 type WabaNumber = {
@@ -137,9 +144,22 @@ type WabaNumber = {
   isActive?: boolean;
   /** The account's Telegram bot, offered as a channel ("tg:<botId>"). */
   telegram?: boolean;
+  /** A Facebook Page or Instagram account ("fb:<id>" / "ig:<id>") */
+  social?: boolean;
 };
 
 const isTg = (id?: string | null) => !!id && id.startsWith("tg:");
+
+/** The logo of a channel: Telegram, Instagram, Facebook, or a phone for WhatsApp */
+function ChannelIcon({ id, size = 12, className = "" }: { id?: string | null; size?: number; className?: string }) {
+  const style = { width: size, height: size };
+  if (isTg(id)) return <span style={style} className="shrink-0"><TelegramIcon className="h-full w-full text-[#229ED9]" /></span>;
+  if (id?.startsWith("ig:")) return <span style={style} className="shrink-0"><InstagramIcon className="h-full w-full" /></span>;
+  if (id?.startsWith("fb:")) return <span style={style} className="shrink-0"><FacebookIcon className="h-full w-full" /></span>;
+  return <Phone size={size} className={`shrink-0 ${className}`} />;
+}
+/** A new workflow starts on WhatsApp when there is a number */
+const firstNumber = (list: WabaNumber[]) => list.find((n) => n.isActive && !n.telegram && !n.social) || list.find((n) => !n.telegram && !n.social) || list[0];
 
 /* ============================================================================
    2. UTILITY FUNCTIONS
@@ -208,6 +228,8 @@ function Toast({
 /* --- Trigger Node --- */
 const TriggerNode = ({ data, id }: any) => {
   const { setNodes } = useReactFlow();
+  const social = useSocialChannel();
+  const isComment = !!social && data.triggerType === "comment";
   const isAnyMessage =
     data.triggerMode === "any" ||
     (data.triggers?.length === 1 && data.triggers[0]?.keyword === "*");
@@ -281,14 +303,15 @@ const TriggerNode = ({ data, id }: any) => {
               isAnyMessage ? "bg-amber-500 text-white shadow-sm" : "text-gray-400 hover:text-gray-600"
             }`}
           >
-            Any Msg
+            {isComment ? "Any text" : "Any Msg"}
           </button>
         </div>
       </div>
+      <SocialTrigger id={id} data={data} />
       {isAnyMessage ? (
         <div className="p-4 text-center">
           <p className="text-xs text-amber-700 font-semibold bg-amber-50 p-3 rounded-lg border border-amber-100 flex items-center justify-center gap-2">
-            <Zap size={12} /> Workflow will trigger on <strong>ANY</strong> incoming message.
+            <Zap size={12} /> {isComment ? <>Starts on <strong>every</strong> comment.</> : <>Workflow will trigger on <strong>ANY</strong> incoming message.</>}
           </p>
         </div>
       ) : (
@@ -771,6 +794,7 @@ const InactivityNode = ({ data, id }: any) => {
 /* --- Message Node --- */
 const MessageNode = ({ data, id }: any) => {
   const { setNodes, deleteElements } = useReactFlow();
+  const social = useSocialChannel();
   const [showLibrary, setShowLibrary] = useState(false);
   const [libraryItems, setLibraryItems] = useState<any[]>([]);
   const updateNode = (newData: any) => {
@@ -822,6 +846,13 @@ const MessageNode = ({ data, id }: any) => {
     const formData = new FormData();
     formData.append("file", file);
     try {
+      // Facebook and Instagram need a file they can open, not one in WhatsApp's library
+      if (social) {
+        const res = await fetch("/api/meta/media", { method: "POST", body: formData });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.url) throw new Error(d.error || "Upload failed");
+        return updateNode({ mediaUrl: d.url, mediaType });
+      }
       const res = await fetch("/api/upload", { method: "POST", body: formData });
       const text = await res.text();
       if (!res.ok) throw new Error(text || "Upload failed");
@@ -963,7 +994,7 @@ const MessageNode = ({ data, id }: any) => {
                       <Upload size={12} /> Upload
                       <input type="file" className="hidden" onChange={handleFileUpload} />
                     </label>
-                    <button onClick={openLibrary} className="flex-1 flex items-center justify-center gap-1 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 hover:bg-gray-50">
+                    <button onClick={openLibrary} hidden={!!social} className="flex-1 flex items-center justify-center gap-1 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 hover:bg-gray-50">
                       <Library size={12} /> Library
                     </button>
                     <GoogleDriveButton
@@ -1267,6 +1298,10 @@ function FlowCanvas({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  /** On Instagram and Facebook only the steps that work there are offered */
+  const usable = (type: string) => !isSocialChannel(selectedWabaNumberId) || SOCIAL_STEPS.includes(type);
+  const skipped = isSocialChannel(selectedWabaNumberId) ? nodes.filter((n) => n.type !== "trigger" && !SOCIAL_STEPS.includes(n.type || "message")).length : 0;
+
   const selectedNumberName = selectedWabaNumberId
     ? wabaNumbers.find((n) => n.phoneNumberId === selectedWabaNumberId)?.name || selectedWabaNumberId
     : null;
@@ -1280,7 +1315,7 @@ function FlowCanvas({
       id: "trigger-node",
       type: "trigger",
       position: { x: -250, y: 100 },
-      data: { triggers: initTriggers, triggerMode: isAnyMessage ? "any" : "keywords" },
+      data: { triggers: initTriggers, triggerMode: isAnyMessage ? "any" : "keywords", triggerType: initialData.triggerType || "message", comment: initialData.comment || emptyComment() },
       draggable: true,
     });
 
@@ -1752,7 +1787,9 @@ function FlowCanvas({
       return;
     }
 
-    onSave({ _id: editId || "", name: wfName.trim(), triggers: cleanTriggers, steps, rootStepId, wabaPhoneNumberId: selectedWabaNumberId });
+    const start = nodes.find((n) => n.type === "trigger")?.data || {};
+    const social = isSocialChannel(selectedWabaNumberId);
+    onSave({ _id: editId || "", name: wfName.trim(), triggers: cleanTriggers, triggerType: social ? start.triggerType || "message" : "message", comment: social ? start.comment : undefined, steps, rootStepId, wabaPhoneNumberId: selectedWabaNumberId });
   };
 
   return (
@@ -1782,33 +1819,37 @@ function FlowCanvas({
                   onClick={() => setNumberDropdownOpen(!numberDropdownOpen)}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 border border-sky-200 rounded-lg text-xs hover:bg-sky-100 transition-colors"
                 >
-                  {isTg(selectedWabaNumberId) ? <TelegramIcon className="h-3 w-3 text-[#229ED9] shrink-0" /> : <Phone size={12} className="text-sky-600 shrink-0" />}
+                  <ChannelIcon id={selectedWabaNumberId} className="text-sky-600" />
                   <span className="text-sky-700 font-semibold">{selectedNumberName || "Select Number"}</span>
                   <ChevronDown size={12} className="text-sky-400 shrink-0" />
                 </button>
 
                 {numberDropdownOpen && (
-                  <div className="absolute top-full left-0 mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+                  <div className="absolute top-full left-0 mt-1 w-64 max-h-[60vh] overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50">
                     {wabaNumbers.map((num) => (
                       <button
                         key={num.phoneNumberId}
                         onClick={() => {
                           onWabaNumberChange(num.phoneNumberId);
                           setNumberDropdownOpen(false);
+                          // A new Instagram or Facebook workflow mostly answers comments
+                          if (num.social && !isSocialChannel(selectedWabaNumberId) && !editId?.match(/^[a-f\d]{24}$/i))
+                            setNodes((nds) => nds.map((n) => (n.type === "trigger" ? { ...n, data: { ...n.data, triggerType: "comment" } } : n)));
                         }}
                         className={`w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs transition-colors ${
                           selectedWabaNumberId === num.phoneNumberId ? "bg-sky-50 text-sky-700 font-semibold" : "text-gray-700 hover:bg-gray-50"
                         }`}
                       >
-                        {num.telegram ? (
-                          <TelegramIcon className="h-3 w-3 text-[#229ED9]" />
-                        ) : (
-                          <Phone size={12} className={selectedWabaNumberId === num.phoneNumberId ? "text-sky-500" : "text-gray-400"} />
-                        )}
+                        <ChannelIcon id={num.phoneNumberId} className={selectedWabaNumberId === num.phoneNumberId ? "text-sky-500" : "text-gray-400"} />
                         <span className="flex-1">{num.name}</span>
                         {selectedWabaNumberId === num.phoneNumberId && <Check size={12} className="text-sky-500" />}
                       </button>
                     ))}
+                    {!wabaNumbers.some((n) => n.social) && (
+                      <a href="/social/accounts" className="flex items-center gap-2 border-t border-gray-100 px-3 py-2 text-[11px] font-semibold text-pink-600 hover:bg-pink-50">
+                        <ChannelIcon id="ig:" /> Connect Instagram or Facebook to answer comments
+                      </a>
+                    )}
                     {wabaNumbers.some((n) => n.telegram) ? (
                       <p className="border-t border-gray-100 bg-gray-50 px-3 py-2 text-[10.5px] leading-snug text-gray-500">
                         On Telegram, messages, photos/videos/files, buttons, link buttons, delays and Go To work. Steps that need a phone number (tags, forms, templates, sheets) are skipped.
@@ -1850,6 +1891,12 @@ function FlowCanvas({
         </div>
       </div>
 
+      {skipped > 0 && (
+        <p className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+          {skipped} step{skipped === 1 ? " needs" : "s need"} a phone number, so {skipped === 1 ? "it is" : "they are"} skipped on Instagram and Facebook.
+        </p>
+      )}
+
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         <div className="w-full md:w-48 border-b md:border-b-0 md:border-r border-gray-200 bg-gray-50 p-3 flex md:block space-x-2 md:space-x-0 md:space-y-3 overflow-x-auto md:overflow-y-auto shrink-0">
           <div className="flex md:flex-col gap-2 pb-2 md:pb-0 w-full md:w-auto">
@@ -1864,7 +1911,7 @@ function FlowCanvas({
               { type: "opt_in_node", icon: UserMinus, label: "Opt-out", sub: "Save number", color: "orange" },
               { type: "form_node", icon: ClipboardList, label: "Form Action", sub: "Send form", color: "teal" },
               { type: "appointment_node", icon: CalendarClock, label: "Book Appointment", sub: "Pick date & slot", color: "cyan" },
-            ].map(({ type, icon: Icon, label, sub, color }) => (
+            ].filter((n) => usable(n.type)).map(({ type, icon: Icon, label, sub, color }) => (
               <div
                 key={type}
                 onDragStart={(e) => e.dataTransfer.setData("application/reactflow", type)}
@@ -1882,7 +1929,7 @@ function FlowCanvas({
               </div>
             ))}
             <h3 className="hidden md:block text-xs font-bold text-gray-500 uppercase tracking-wider mt-4 mb-2">Logic &amp; Actions</h3>
-            {ACTION_NODE_DEFS.map(({ type, icon: Icon, label, sub, color }) => (
+            {ACTION_NODE_DEFS.filter((n) => usable(n.type)).map(({ type, icon: Icon, label, sub, color }) => (
               <div
                 key={type}
                 onDragStart={(e) => e.dataTransfer.setData("application/reactflow", type)}
@@ -1903,6 +1950,7 @@ function FlowCanvas({
         </div>
 
         <div ref={reactFlowWrapper} className="flex-1 h-full w-full bg-gray-50/80 bg-dots">
+          <ChannelContext.Provider value={selectedWabaNumberId}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -1945,6 +1993,7 @@ function FlowCanvas({
               }
             />
           </ReactFlow>
+          </ChannelContext.Provider>
         </div>
       </div>
 
@@ -2071,7 +2120,7 @@ function WorkflowCard({
               )}
             </div>
             <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <span className="text-[11px] text-amber-700 font-bold uppercase tracking-wider mr-1">Triggers:</span>
+              <span className="text-[11px] text-amber-700 font-bold uppercase tracking-wider mr-1">{wf.triggerType === "comment" ? "Comment has:" : "Triggers:"}</span>
               {wf.triggers.map((t, i) => (
                 <span
                   key={i}
@@ -2080,7 +2129,7 @@ function WorkflowCard({
                   }`}
                 >
                   {t.matchMode === "exact" ? <Crosshair size={10} /> : <Zap size={10} />}
-                  {t.keyword === "*" ? "Any Message" : t.keyword}
+                  {t.keyword === "*" ? (wf.triggerType === "comment" ? "Any text" : "Any Message") : t.keyword}
                 </span>
               ))}
               {!isActive && (
@@ -2090,7 +2139,7 @@ function WorkflowCard({
               )}
               {wf.wabaPhoneNumberId && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold bg-sky-50 border-sky-200 text-sky-700">
-                  {isTg(wf.wabaPhoneNumberId) ? <TelegramIcon className="h-2.5 w-2.5 text-[#229ED9]" /> : <Phone size={10} />} {wf.wabaPhoneNumber || wf.wabaPhoneNumberId}
+                  <ChannelIcon id={wf.wabaPhoneNumberId} size={10} /> {wf.wabaPhoneNumber || wf.wabaPhoneNumberId}
                 </span>
               )}
             </div>
@@ -2119,6 +2168,12 @@ function WorkflowCard({
                     ))}
                 </div>
               </div>
+            )}
+            {isSocialChannel(wf.wabaPhoneNumberId) && !!wf.social?.lastAt && (
+              <p className="mt-2 text-xs text-gray-500">
+                Ran {wf.social.runs || 0} time{wf.social.runs === 1 ? "" : "s"}
+                {wf.social.lastError && <span className="mt-1 block rounded-lg bg-red-50 px-2.5 py-1.5 text-red-700">Last problem: {wf.social.lastError}</span>}
+              </p>
             )}
             {hasListMode && (
               <p className="text-[10px] text-purple-600 mt-2 flex items-center gap-1">
@@ -2231,11 +2286,12 @@ export default function Home() {
 
   const load = async () => {
     try {
-      const [wfRes, limitsRes, numbersRes, tgRes] = await Promise.all([
+      const [wfRes, limitsRes, numbersRes, tgRes, metaRes] = await Promise.all([
         fetch("/api/workflow"),
         fetch("/api/user/limits?resource=workflows"),
         fetch("/api/user/numbers"),
         fetch("/api/telegram/bot").catch(() => null),
+        fetch("/api/meta/status").catch(() => null),
       ]);
       if (wfRes.status === 401) {
         window.location.href = "/";
@@ -2266,9 +2322,15 @@ export default function Home() {
         const tg = await tgRes.json().catch(() => null);
         if (tg?.connected && tg.bot?.botId) list.push({ phoneNumberId: `tg:${tg.bot.botId}`, name: `Telegram · @${tg.bot.username}`, telegram: true });
       }
+      // Facebook Pages and Instagram accounts too
+      if (metaRes?.ok) {
+        const meta = await metaRes.json().catch(() => null);
+        for (const a of meta?.accounts || [])
+          if (a.enabled) list.push({ phoneNumberId: socialChannelId(a.platform, a.id), name: a.platform === "instagram" ? `Instagram · @${a.username || a.name}` : `Facebook · ${a.name}`, social: true });
+      }
       if (list.length > 0) {
         setWabaNumbers(list);
-        const defaultNum = list.find((n) => n.isActive && !n.telegram) || list.find((n) => !n.telegram) || list[0];
+        const defaultNum = firstNumber(list);
         setSelectedWabaNumberId(defaultNum.phoneNumberId);
       }
     } catch {
@@ -2289,7 +2351,7 @@ export default function Home() {
     setEditId("new");
     setEditData(getEmptyWorkflow());
     if (wabaNumbers.length > 0) {
-      const defaultNum = wabaNumbers.find((n) => n.isActive && !n.telegram) || wabaNumbers.find((n) => !n.telegram) || wabaNumbers[0];
+      const defaultNum = firstNumber(wabaNumbers);
       setSelectedWabaNumberId(defaultNum.phoneNumberId);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2297,7 +2359,7 @@ export default function Home() {
 
   const save = async (wfData: any) => {
     try {
-      const payload = { name: wfData.name || "", triggers: wfData.triggers, steps: wfData.steps, rootStepId: wfData.rootStepId, wabaPhoneNumberId: wfData.wabaPhoneNumberId || selectedWabaNumberId };
+      const payload = { name: wfData.name || "", triggers: wfData.triggers, triggerType: wfData.triggerType, comment: wfData.comment, steps: wfData.steps, rootStepId: wfData.rootStepId, wabaPhoneNumberId: wfData.wabaPhoneNumberId || selectedWabaNumberId };
       if (editId && editId !== "new") {
         const res = await fetch("/api/workflow", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: editId, ...payload }) });
         if (res.ok) showToast("Workflow updated!");
@@ -2403,6 +2465,7 @@ export default function Home() {
       exportedAt: new Date().toISOString(),
       name: wf.name || "",
       triggers: wf.triggers,
+      ...(wf.triggerType === "comment" ? { triggerType: wf.triggerType, comment: { ...wf.comment, posts: [] } } : {}),
       rootStepId: wf.rootStepId,
       steps: wf.steps,
       active: wf.active !== false,
@@ -2458,6 +2521,8 @@ export default function Home() {
         body: JSON.stringify({
           name: typeof parsed.name === "string" ? parsed.name : "",
           triggers,
+          triggerType: parsed.triggerType,
+          comment: parsed.comment,
           steps: wf.steps,
           rootStepId: wf.rootStepId,
           active: parsed.active !== false,
@@ -2492,7 +2557,7 @@ export default function Home() {
     if (wf.wabaPhoneNumberId) {
       setSelectedWabaNumberId(wf.wabaPhoneNumberId);
     } else if (wabaNumbers.length > 0) {
-      const defaultNum = wabaNumbers.find((n) => n.isActive) || wabaNumbers[0];
+      const defaultNum = firstNumber(wabaNumbers);
       setSelectedWabaNumberId(defaultNum.phoneNumberId);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });

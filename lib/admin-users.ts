@@ -14,6 +14,7 @@
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { chosenAccess, MAX_RECHARGE, RECHARGE_ACCESS } from "@/lib/recharge";
 import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
 import { getPriceForCategory } from "@/lib/billing";
 import { effectiveSidebar } from "@/lib/sidebar-access";
@@ -53,6 +54,9 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
     case "disconnectGoogle": return "Google account disconnected";
     case "panelPassword": return body.panelPassword ? "Panel password set" : "Panel password removed";
+    case "rechargeAccess": return `Add balance button: ${body.rechargeAccess}`;
+    case "minRecharge": return `Smallest recharge: ${Number(body.minRecharge) === 1 ? "any amount" : Number(body.minRecharge) ? `₹${body.minRecharge}` : "usual amount"}`;
+    case "leadAlerts": return `New lead alerts switched ${body.leadAlerts ? "on" : "off"}`;
     case "reset2fa": return "Two-factor authentication reset";
     case "kyc": return body?.kyc?.verified ? "Business details saved and marked verified" : "Business details saved";
     case "resetUsage": case "resetAllUsage": return "Usage counters reset";
@@ -253,7 +257,8 @@ export async function listUsers(scope: Scope) {
       subUsersList,
       whiteLabel: u.whiteLabel?.enabled ? { enabled: true, appName: u.whiteLabel.appName || "", brandUrl: u.whiteLabel.brandUrl || "" } : null,
       isReseller: !!u.isReseller,
-      ...(scope.kind === "admin" ? { hasPanelPassword: !!u.panelPassword } : {}),
+      ...(scope.kind === "admin" ? { hasPanelPassword: !!u.panelPassword, rechargeAccess: chosenAccess(u), minRecharge: u.minRecharge || 0 } : {}),
+      leadAlerts: u.leadAlerts !== false,
       twoFactorEnabled: !!u.twoFactor?.enabled,
       passwordChange: u.passwordChange?.at ? { at: u.passwordChange.at, by: u.passwordChange.by || "" } : null,
       kyc: {
@@ -541,6 +546,28 @@ export async function updateUser(scope: Scope, body: any) {
     await setPanelPassword(String(user._id), next);
   }
 
+  // -------------------- "Add balance" button in their Settings (AllChat admin only) --------------------
+  if (action === "rechargeAccess") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    if (!RECHARGE_ACCESS.includes(body.rechargeAccess)) fail("Choose show, disable or hide.");
+    user.rechargeAccess = body.rechargeAccess;
+  }
+
+  // The least they may add at once (AllChat admin only): 0 = usual, 1 = any amount
+  if (action === "minRecharge") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    const min = Number(body.minRecharge);
+    if (!Number.isInteger(min) || min < 0 || min > MAX_RECHARGE) fail(`Enter a full amount up to ₹${MAX_RECHARGE.toLocaleString("en-IN")}.`);
+    user.minRecharge = min;
+  }
+
+  // -------------------- New lead alerts --------------------
+  if (action === "leadAlerts") {
+    if (typeof body.leadAlerts !== "boolean") fail("Choose on or off.");
+    if (reseller && reseller.leadAlerts === false && body.leadAlerts) fail("New lead alerts are switched off for your own account, so you can't give them to a customer.", 403);
+    user.leadAlerts = body.leadAlerts;
+  }
+
   // Same number or own number: for a main account's whole team, or for a sub-user and everyone below
   const newRule = body.numberMode !== undefined && cleanMode(body.numberMode) !== cleanMode(user.numberMode);
   if (newRule) {
@@ -583,9 +610,7 @@ export async function updateUser(scope: Scope, body: any) {
           metadata: { method: "reseller", customerId: String(user._id), newBalance: paid.balance },
         }).catch((e: any) => console.error("Failed to log reseller debit:", e));
       }
-      user.balance = round2((user.balance || 0) + amount);
-      user.totalRecharged = round2((user.totalRecharged || 0) + amount);
-      rechargeAppliedAmount = amount;
+      rechargeAppliedAmount = amount; // added below, inside the database
     }
 
     if (body.maxEnabledCountries !== undefined) user.maxEnabledCountries = Number(body.maxEnabledCountries) || 0;
@@ -706,6 +731,11 @@ export async function updateUser(scope: Scope, body: any) {
 
   try {
     await user.save();
+    if (rechargeAppliedAmount > 0) {
+      const filled: any = await User.findOneAndUpdate({ _id: user._id }, { $inc: { balance: rechargeAppliedAmount, totalRecharged: rechargeAppliedAmount } }, { returnDocument: "after" }).select("balance totalRecharged").lean();
+      user.balance = round2(filled?.balance);
+      user.totalRecharged = round2(filled?.totalRecharged);
+    }
   if (newRule && (user.isTenant || user.parentTenantId)) await applyRule(user);
   } catch (e) {
     // Saving failed after the reseller paid: give the money back

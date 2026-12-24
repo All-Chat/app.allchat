@@ -13,6 +13,7 @@ import {
   XCircle, Info, LogIn, Sheet, Plug, Workflow, UserCog, Download, RefreshCw, Globe, ChevronRight, Shield,
   CalendarDays, Filter, ArrowLeft,
 } from "lucide-react";
+import AdminNav from "@/components/admin/AdminNav";
 import Sidebar from "@/components/Sidebar";
 
 type Reseller = {
@@ -231,6 +232,7 @@ export default function ResellerReportsPage() {
       <Sidebar />
       <main className="md:ml-64">
         <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+          <AdminNav />
           {/* Header */}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">

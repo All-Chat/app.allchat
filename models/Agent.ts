@@ -1,5 +1,6 @@
 // models/Agent.js
 import mongoose from 'mongoose';
+import { dropOldModel } from "../lib/fresh-model";
 
 const AgentSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -21,8 +22,19 @@ const AgentSchema = new mongoose.Schema({
   tone: { type: String, enum: ['professional', 'friendly', 'formal'], default: 'professional' },
   greeting: { type: String, default: '', trim: true },
 
+  // Where it answers. Facebook and Instagram are off until the user turns them on.
+  channels: {
+    whatsapp: { type: Boolean, default: true },
+    facebook: { type: Boolean, default: false },
+    instagram: { type: Boolean, default: false },
+  },
+  // Listen to voice notes (needs an OpenAI or Gemini key)
+  voiceNotes: { type: Boolean, default: false },
+
   active: { type: Boolean, default: false }, // only one can be true per user
   createdAt: { type: Date, default: Date.now }
 });
+
+dropOldModel('Agent', AgentSchema);
 
 export default mongoose.models.Agent || mongoose.model('Agent', AgentSchema);

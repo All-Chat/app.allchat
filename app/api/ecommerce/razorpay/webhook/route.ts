@@ -12,6 +12,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { connectDB } from "@/lib/mongodb";
 import Order from "@/models/Order";
 import { getCommerceSettings, markOrderPaid } from "@/lib/orders";
+import { markChatPaymentPaid } from "@/lib/chat-payments";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
       $or: [{ paymentLinkId: link.id }, ...(mongoose.Types.ObjectId.isValid(link.notes?.orderId) ? [{ _id: link.notes.orderId }] : [])],
     }).lean();
     if (order) await markOrderPaid(String(order._id), payment.id || null, "razorpay");
+    else if (link.id) await markChatPaymentPaid({ razorpayUserId: userId, linkId: String(link.id) }, String(payment.id || ""));
   }
 
   return NextResponse.json({ ok: true });

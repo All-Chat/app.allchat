@@ -1,0 +1,34 @@
+import mongoose from "mongoose";
+import { dropOldModel } from "../lib/fresh-model";
+
+/** One "Add balance" payment in Settings → Billing (lib/recharge.ts) and its GST bill (lib/bills.ts). */
+const RechargeOrderSchema = new mongoose.Schema(
+  {
+    userId: { type: String, required: true, index: true },
+    orderId: { type: String, required: true, unique: true },
+    /** Added to the wallet, in rupees */
+    amount: { type: Number, required: true },
+    gst: { type: Number, default: 0 },
+    gstPercent: { type: Number, default: 0 },
+    /** What the customer pays: amount + gst */
+    total: { type: Number, required: true },
+    status: { type: String, enum: ["created", "paid", "closed"], default: "created" },
+    paymentId: { type: String, default: "" },
+    paidAt: { type: Date, default: null },
+    /** When to ask Razorpay again, for payments whose answer never reached us */
+    nextCheckAt: { type: Date, default: null },
+
+    /** Who the bill is for, as typed when paying */
+    buyer: { type: { _id: false, name: String, gstin: String, state: String, address: String }, default: undefined },
+    /** Set once when it is paid. Never changed later, also when the company details change. */
+    billNo: { type: String, default: "" },
+    seller: { type: { _id: false, name: String, gstin: String, address: String, email: String, phone: String, sac: String }, default: undefined },
+    billLock: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+RechargeOrderSchema.index({ status: 1, nextCheckAt: 1 });
+RechargeOrderSchema.index({ billNo: 1 }, { unique: true, partialFilterExpression: { billNo: { $gt: "" } } });
+dropOldModel("RechargeOrder", RechargeOrderSchema);
+
+export default mongoose.models.RechargeOrder || mongoose.model("RechargeOrder", RechargeOrderSchema);

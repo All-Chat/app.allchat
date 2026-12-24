@@ -12,6 +12,7 @@ import {
   Search, Loader2, ChevronRight, ChevronLeft, Shield, CheckCircle2, XCircle,
   AlertTriangle, RotateCcw, History, Layers, ArrowRight, X, RefreshCw, ClipboardCheck,
 } from "lucide-react";
+import AdminNav from "@/components/admin/AdminNav";
 import Sidebar from "@/components/Sidebar";
 import { BUCKETS, deriveMetrics, type Counts } from "@/lib/campaign-management/plan";
 
@@ -48,7 +49,11 @@ const STATUS_STYLE: Record<string, string> = {
   saved: "bg-slate-50 text-slate-500 border-slate-200",
 };
 
+/** Lists loaded before: shown at once when you come back, while the newest numbers are fetched. */
+const seen = new Map<string, any>();
+
 async function api(path: string, body?: any) {
+  if (body && ["apply", "rollback", "bulk-reconcile"].includes(body.action)) seen.clear(); // numbers change
   const res = await fetch(`/api/admin/campaign-management${path}`, body
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }
     : { cache: "no-store" });
@@ -56,11 +61,45 @@ async function api(path: string, body?: any) {
   return { status: res.status, ...d };
 }
 
+/** Loads a list. Asks again a few times while the worker is still counting (`refreshing`). */
+function useList(query: string, onDenied: (code: string) => void) {
+  const [state, setState] = useState<{ query: string; data: any } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async (left: number) => {
+      const d = await api(`?${query}`).catch(() => ({ success: false, status: 0 }) as any);
+      if (!alive) return;
+      setLoading(false);
+      if (d.status === 403) return onDenied(d.code);
+      if (!d.success) return;
+      seen.set(query, d);
+      setState({ query, data: d });
+      if (d.refreshing && left > 0) timer = setTimeout(() => ask(left - 1), 3000);
+    };
+    timer = setTimeout(() => {
+      setLoading(true);
+      ask(5);
+    }, 0);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [query, round, onDenied]);
+  // Another page or filter: what was seen before, else the old list until the new one is here
+  const data = state?.query === query ? state.data : seen.get(query) || state?.data || null;
+  return { data, loading, reload: useCallback(() => setRound((r) => r + 1), []) };
+}
+
 type View = { name: "users" } | { name: "campaigns"; user: any } | { name: "campaign"; user: any; campaignId: string };
 
 export default function CampaignManagementPage() {
   const [view, setView] = useState<View>({ name: "users" });
   const [denied, setDenied] = useState<string | null>(null);
+
+  const onDenied = useCallback((code: string) => setDenied(code || "denied"), []);
 
   // Browser back/forward walks the drill-down without reloading
   const go = useCallback((v: View) => {
@@ -95,13 +134,13 @@ export default function CampaignManagementPage() {
     );
   }
 
-  const onDenied = (code: string) => setDenied(code || "denied");
 
   return (
     <div className="min-h-screen bg-slate-50">
       <Sidebar />
       <main className="md:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="mx-auto max-w-7xl space-y-5">
+          <AdminNav />
           <header className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,.04),0_8px_24px_-12px_rgba(15,23,42,.10)]">
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_160px_at_100%_0%,rgba(16,185,129,0.10),transparent_70%)]" />
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400" />
@@ -246,24 +285,12 @@ function UsersView({ onOpen, onDenied }: { onOpen: (u: any) => void; onDenied: (
   const [filter, setFilter] = useState("with-campaigns");
   const [sort, setSort] = useState("spending");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Record<string, any>>({});
   const [combined, setCombined] = useState<any>(null);
   const [combining, setCombining] = useState(false);
 
   useEffect(() => { const t = setTimeout(() => { setQd(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    const sp = new URLSearchParams({ action: "users", q: qd, filter, sort, page: String(page), limit: "24" });
-    api(`?${sp}`).then((d) => {
-      if (!alive) return;
-      if (d.status === 403) return onDenied(d.code);
-      if (d.success) setData(d);
-    }).finally(() => alive && setLoading(false));
-    return () => { alive = false; };
-  }, [qd, filter, sort, page, onDenied]);
+  const { data, loading } = useList(new URLSearchParams({ action: "users", q: qd, filter, sort, page: String(page), limit: "24" }).toString(), onDenied);
 
   const selCount = Object.keys(selected).length;
   const showCombined = async () => {
@@ -368,21 +395,11 @@ function CampaignsView({ user, onOpen, onDenied }: { user: any; onOpen: (id: str
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [combined, setCombined] = useState<any>(null);
 
   useEffect(() => { const t = setTimeout(() => { setQd(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
-  const load = useCallback(() => {
-    setLoading(true);
-    const sp = new URLSearchParams({ action: "campaigns", userId: user._id, q: qd, status, from, to, page: String(page), limit: "24" });
-    return api(`?${sp}`).then((d) => {
-      if (d.status === 403) return onDenied(d.code);
-      if (d.success) setData(d);
-    }).finally(() => setLoading(false));
-  }, [user._id, qd, status, from, to, page, onDenied]);
-  useEffect(() => { load(); }, [load]);
+  const { data, loading, reload: load } = useList(new URLSearchParams({ action: "campaigns", userId: user._id, q: qd, status, from, to, page: String(page), limit: "24" }).toString(), onDenied);
 
   const ids = Object.keys(selected).filter((k) => selected[k]);
   const allOnPage = (data?.campaigns || []).map((c: any) => c._id);

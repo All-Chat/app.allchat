@@ -20,6 +20,8 @@ import LeadType from "@/models/LeadType";
 
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
 
+import { leadAlertsAllowed } from "@/lib/lead-alerts";
+
 export const dynamic = "force-dynamic";
 
 async function getUserContext() {
@@ -263,6 +265,9 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       leadTypes: normalizedLeadTypes,
+      // Has the admin given this account new lead alerts, and does it get alerts on WhatsApp?
+      leadAlerts: await leadAlertsAllowed(context.user),
+      alertPhone: !!(context.user as any).alerts?.phone,
     });
   } catch (error: any) {
     console.error("GET Lead Types Error:", error);
@@ -572,6 +577,22 @@ export async function PATCH(request: NextRequest) {
          keywordMatchMode: "exact" | "include"
        }
     ===================================================== */
+
+    if (body.action === "setAlert") {
+      if (!mongoose.Types.ObjectId.isValid(String(body.leadTypeId)) || typeof body.on !== "boolean") {
+        return NextResponse.json({ success: false, message: "Lead Type not found." }, { status: 404 });
+      }
+      if (body.on && !(await leadAlertsAllowed(context.user))) {
+        return NextResponse.json({ success: false, message: "New lead alerts are not on for your account. Please ask your admin." }, { status: 403 });
+      }
+      // Only leads that come in from now on
+      const changed = await LeadType.updateOne(
+        { _id: body.leadTypeId, ...context.filter },
+        { $set: { alert: { on: body.on, since: body.on ? new Date() : null } } }
+      );
+      if (!changed.matchedCount) return NextResponse.json({ success: false, message: "Lead Type not found." }, { status: 404 });
+      return NextResponse.json({ success: true });
+    }
 
     if (body.action === "updateKeywords") {
       const leadTypeId = body.leadTypeId || body.id;

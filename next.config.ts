@@ -6,11 +6,13 @@ const SECURITY_HEADERS = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
 ];
 
 const nextConfig = {
   poweredByHeader: false,
+  // It reads its own files (fonts), so it is not bundled
+  serverExternalPackages: ['pdfkit'],
   // A page opened before shows at once when you come back (its data is always loaded fresh).
   experimental: { staleTimes: { dynamic: 300 } },
   async headers() {

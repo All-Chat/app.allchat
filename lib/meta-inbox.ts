@@ -23,22 +23,49 @@ async function profile(acc: IMetaSocialAccount, participantId: string) {
   }
 }
 
-function previewOf(text: string, attachments: { type: string }[]) {
+export function previewOf(text: string, attachments: { type: string }[]) {
   if (text) return text.slice(0, 140);
   if (attachments.length) return `📎 ${attachments[0].type || "attachment"}`;
   return "";
 }
 
+/** The conversation with a person, made when it doesn't exist yet. */
+export async function conversationWith(acc: IMetaSocialAccount, participantId: string, knownName = "", when = new Date()) {
+  const key = { userId: acc.userId, accountId: acc.accountId, participantId };
+  const have = await SocialConversation.findOne(key);
+  if (have) return have;
+  const p = await profile(acc, participantId);
+  try {
+    return await SocialConversation.create({
+      ...key,
+      platform: acc.platform,
+      participantName: p.username || p.pic ? p.name : knownName || p.name,
+      participantUsername: p.username,
+      participantPic: p.pic,
+      lastMessageAt: when,
+    });
+  } catch (e: any) {
+    if (e?.code === 11000) return SocialConversation.findOne(key); // made at the same moment
+    throw e;
+  }
+}
+
+/** A message somebody sent us that was not seen before: workflows and the AI may answer it. */
+export type NewMessage = { acc: any; conv: any; text: string; payload: string; messageId: unknown; attachments: { type: string; url: string }[] };
+
 /**
- * One `messaging` event from a page or instagram webhook entry.
+ * One `messaging` event from a page or instagram webhook entry. Returns the new incoming messages.
  * `ownAccountId` is the Page id or IG account id the entry belongs to.
  */
-export async function handleMessagingEvent(platform: "facebook" | "instagram", ownAccountId: string, ev: any) {
-  const msg = ev.message;
-  if (!msg || msg.is_deleted) return;
+export async function handleMessagingEvent(platform: "facebook" | "instagram", ownAccountId: string, ev: any): Promise<NewMessage[]> {
+  // A tap on a button of a card comes as a postback: saved like a typed answer
+  const msg = ev.message || (ev.postback ? { mid: ev.postback.mid, text: ev.postback.title || "" } : null);
+  const fresh: NewMessage[] = [];
+  if (!msg || msg.is_deleted) return fresh;
+  const payload = String(ev.postback?.payload || msg.quick_reply?.payload || "");
   const echo = !!msg.is_echo || ev.sender?.id === ownAccountId;
   const participantId = echo ? ev.recipient?.id : ev.sender?.id;
-  if (!participantId) return;
+  if (!participantId) return fresh;
 
   const text = msg.text || "";
   const attachments = (msg.attachments || []).map((a: any) => ({ type: a.type, url: a.payload?.url || "" }));
@@ -49,22 +76,11 @@ export async function handleMessagingEvent(platform: "facebook" | "instagram", o
     // Already stored (Meta retries, or this was our own reply echoed back)
     if (msg.mid && (await SocialMessage.exists({ mid: msg.mid }))) continue;
 
-    let conv = await SocialConversation.findOne({ userId: acc.userId, accountId: ownAccountId, participantId });
-    if (!conv) {
-      const p = await profile(acc, participantId);
-      conv = await SocialConversation.create({
-        userId: acc.userId,
-        platform,
-        accountId: ownAccountId,
-        participantId,
-        participantName: p.name,
-        participantUsername: p.username,
-        participantPic: p.pic,
-        lastMessageAt: when,
-      });
-    }
+    const conv: any = await conversationWith(acc, participantId, "", when);
+    if (!conv) continue;
+    let stored: any;
     try {
-      await SocialMessage.create({
+      stored = await SocialMessage.create({
         userId: acc.userId,
         conversationId: String(conv._id),
         platform,
@@ -90,7 +106,12 @@ export async function handleMessagingEvent(platform: "facebook" | "instagram", o
       upd.$inc = { unread: 1 };
     }
     await SocialConversation.updateOne({ _id: conv._id }, upd);
+    if (!echo) {
+      conv.lastInboundAt = when;
+      fresh.push({ acc, conv, text, payload, messageId: stored._id, attachments });
+    }
   }
+  return fresh;
 }
 
 export function replyWindow(lastInboundAt?: Date | null) {
@@ -101,7 +122,7 @@ export function replyWindow(lastInboundAt?: Date | null) {
   return { canSend: false, mode: "closed" as const, msLeft: 0 };
 }
 
-export async function sendReply(conversationId: string, ownerId: string, text: string, actor: { id: string; name: string }, imageUrl?: string) {
+export async function sendReply(conversationId: string, ownerId: string, text: string, actor: { id: string; name: string }, imageUrl?: string, opts: { keepUnread?: boolean } = {}) {
   const conv = await SocialConversation.findOne({ _id: conversationId, userId: ownerId });
   if (!conv) throw new MetaError("Conversation not found", 404);
   const acc = await MetaSocialAccount.findOne({ userId: ownerId, accountId: conv.accountId, platform: conv.platform });
@@ -151,7 +172,7 @@ export async function sendReply(conversationId: string, ownerId: string, text: s
   if (!error) {
     await SocialConversation.updateOne(
       { _id: conv._id },
-      { $set: { lastMessage: previewOf(text, imageUrl ? [{ type: "image" }] : []), lastDirection: "out", lastMessageAt: new Date(), unread: 0 } }
+      { $set: { lastMessage: previewOf(text, imageUrl ? [{ type: "image" }] : []), lastDirection: "out", lastMessageAt: new Date(), ...(opts.keepUnread ? {} : { unread: 0 }) } }
     );
   }
   if (error) throw Object.assign(new MetaError(error), { saved: m });

@@ -4,7 +4,7 @@
 import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate } from "@/components/chat/fill";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, FileText, Loader2, Lock, Megaphone, Pause, Pencil, Play, Plus, Search, Sparkles, StickyNote, Trash2, X, Zap } from "lucide-react";
+import { Bot, Clock3, FileText, IndianRupee, Loader2, Lock, Megaphone, Pause, Pencil, Play, Plus, Search, Sparkles, StickyNote, Trash2, X, Zap } from "lucide-react";
 import { toast } from "react-toastify";
 
 export type ChatNote = { _id: string; text: string; authorName: string; mine: boolean; createdAt: string };
@@ -18,6 +18,8 @@ export type ChatContext = {
   pausedByName: string;
   ad: { headline?: string; body?: string; sourceId?: string; sourceUrl?: string; sourceType?: string; clickedAt: string } | null;
   notes: ChatNote[];
+  scheduled?: { _id: string; text: string; sendAt: string; status: "pending" | "sending" | "failed"; error: string; createdByName: string }[];
+  payments?: { _id: string; amount: number; note: string; url: string; status: "PENDING" | "PAID" | "CANCELLED" | "EXPIRED"; createdAt: string; paidAt: string | null }[];
 };
 
 type Answer = { success: boolean; message?: string } & Record<string, unknown>;
@@ -169,6 +171,8 @@ export function ComposerTools({
   noteMode,
   setNoteMode,
   onTemplate,
+  onLater,
+  onPayment,
 }: {
   context: ChatContext | null;
   phone: string;
@@ -179,6 +183,8 @@ export function ComposerTools({
   noteMode: boolean;
   setNoteMode: (v: boolean) => void;
   onTemplate: () => void;
+  onLater: () => void;
+  onPayment: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Quick[] | null>(null);
@@ -334,6 +340,8 @@ export function ComposerTools({
         <button onClick={() => assist("reply")} disabled={!!busy || !context?.hasReplied} title="AI writes a reply for you to check. It is not sent." className={`${chip} ${plain}`}>{busy === "reply" ? spin : <Sparkles size={13} />} Suggest reply</button>
         <button onClick={() => assist("summary")} disabled={!!busy || !context} title="Short summary of this chat" className={`${chip} ${plain}`}>{busy === "summary" ? spin : <FileText size={13} />} Summary</button>
         <button onClick={onTemplate} className={`${chip} ${plain}`}><Megaphone size={13} /> Template</button>
+        <button onClick={onLater} title="Send a message at a time you choose" className={`${chip} ${plain}`}><Clock3 size={13} /> Send later</button>
+        <button onClick={onPayment} title="Send a Razorpay payment link" className={`${chip} ${plain}`}><IndianRupee size={13} /> Payment link</button>
       </div>
     </div>
   );
