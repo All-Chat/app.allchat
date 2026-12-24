@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { isClientVerifyToken } from "@/lib/meta-app";
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
 import { NextRequest, NextResponse, after } from "next/server";
 import { connectDB } from "@/lib/mongodb";
@@ -444,7 +445,7 @@ export async function GET(req: NextRequest) {
 
   if (
     searchParams.get("hub.mode") === "subscribe" &&
-    searchParams.get("hub.verify_token") === VERIFY_TOKEN
+    (searchParams.get("hub.verify_token") === VERIFY_TOKEN || isClientVerifyToken(searchParams.get("hub.verify_token")))
   ) {
     return new NextResponse(searchParams.get("hub.challenge") || "", {
       status: 200,

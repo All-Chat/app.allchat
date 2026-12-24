@@ -31,6 +31,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { toast } from "react-toastify";
+import { MetaAppForm, OneClickSetup, type AppInfo, type Links } from "@/components/admin/OwnMetaApp";
 import PasswordInput from "@/components/ui/PasswordInput";
 
 type WL = {
@@ -90,6 +91,8 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
   const [gClientId, setGClientId] = useState("");
   const [gSecret, setGSecret] = useState("");
   const [gSaving, setGSaving] = useState(false);
+  const [metaInfo, setMetaInfo] = useState<AppInfo>({ appId: "", configId: "", socialConfigId: "", secretSet: false });
+  const [links, setLinks] = useState<Links | null>(null);
   const [logoColors, setLogoColors] = useState<string[]>([]);
   const [paletteNote, setPaletteNote] = useState("");
 
@@ -100,6 +103,8 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
     setSsl({ status: d.whiteLabel?.sslStatus || "none", message: d.whiteLabel?.sslMessage || "", at: d.whiteLabel?.sslUpdatedAt || null });
     setInfo(d.user);
     setDnsTargets(d.dns || { ip: null, cname: null });
+    if (d.whiteLabel?.meta) setMetaInfo(d.whiteLabel.meta);
+    if (d.links) setLinks(d.links);
     const g = d.whiteLabel?.google || {};
     setGInfo({ clientId: g.clientId || "", secretSet: !!g.secretSet });
     setGClientId(g.clientId || "");
@@ -560,6 +565,11 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
             )}
           </Card>
 
+          {/* ===== Client's own Meta app (optional) ===== */}
+          <Card icon={KeyRound} title="Their own Meta app (optional)" subtitle="Used for WhatsApp, Facebook, Instagram, Ads and Leads. If you add nothing, they use the AllChat app.">
+            <MetaAppForm info={metaInfo} post={post} apply={apply} />
+          </Card>
+
           {/* ===== Google Sheets: client's own Google app (optional) ===== */}
           <Card icon={KeyRound} title="Google Sheets under their brand (optional)" subtitle="Without this, connecting Google Sheets on their domain shows AllChat on Google's screen.">
             <div className="space-y-3">
@@ -611,6 +621,12 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
               {!saved.brandUrl && <p className="text-[11px] font-semibold text-amber-700">Save a custom domain first: Google needs it for the redirect address.</p>}
             </div>
           </Card>
+
+          {links && (
+            <Card icon={ShieldCheck} title="Set up the Meta and Google addresses" subtitle="So login and messages work for this client.">
+              <OneClickSetup links={links} own={!!metaInfo.appId && metaInfo.secretSet} domain={saved.brandUrl} post={post} />
+            </Card>
+          )}
         </div>
 
         {/* ===== Live preview ===== */}

@@ -10,10 +10,10 @@ export const runtime = "nodejs";
  * Meta expects JSON { url, confirmation_code }: the person can open the url to check the status.
  */
 export async function POST(req: Request) {
-  const data = parseSignedRequest(await readSignedRequest(req));
+  const data = await parseSignedRequest(await readSignedRequest(req));
   if (!data?.user_id) return Response.json({ error: "Invalid signed_request" }, { status: 400 });
   await connectDB();
-  const code = await recordRequest("deletion", String(data.user_id), () => deleteMetaData(String(data.user_id)));
+  const code = await recordRequest("deletion", String(data.user_id), () => deleteMetaData(String(data.user_id), data.appId));
   return Response.json({ url: `${appBaseUrl()}/meta-data-deletion?code=${code}`, confirmation_code: code });
 }
 

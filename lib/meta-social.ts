@@ -11,6 +11,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { encryptSecret, decryptSecret } from "@/lib/totp";
+import { allchatAppId, allchatMetaApp, appThatSigned, metaAppForUser, secretOfApp, type MetaApp } from "@/lib/meta-app";
 import User from "@/models/User";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { checkLimit, incrementUsage, type LimitResource } from "@/lib/limits";
@@ -58,11 +59,19 @@ export class MetaError extends Error {
   }
 }
 
-export function appCreds() {
-  const appId = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || "";
-  const appSecret = process.env.META_APP_SECRET || "";
-  if (!appId || !appSecret) throw new MetaError("META_APP_ID / META_APP_SECRET are missing in .env.local", 500);
-  return { appId, appSecret };
+/** The Meta app this account logs in with: the white label client's own, or ours. */
+export async function appCreds(userId: string): Promise<MetaApp> {
+  const app = await metaAppForUser(userId);
+  if (!app.appId || !app.appSecret) throw new MetaError("META_APP_ID / META_APP_SECRET are missing in .env.local", 500);
+  return app;
+}
+
+/** Which app made a token. Filled when a token is read from the database or received; not listed = ours. */
+const madeBy = new Map<string, string>();
+export function markToken(token: string, appId: string) {
+  if (appId === allchatAppId()) return;
+  if (madeBy.size > 5000) madeBy.clear();
+  madeBy.set(token, appId);
 }
 
 export function appBaseUrl() {
@@ -70,11 +79,21 @@ export function appBaseUrl() {
   return (process.env.META_PUBLIC_URL || process.env.NEXTAUTH_URL || process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 }
 
-export const oauthRedirectUri = () => `${appBaseUrl()}/api/meta/auth/callback`;
+export const oauthRedirectUri = (base = appBaseUrl()) => `${base}/api/meta/auth/callback`;
 
-function proof(token: string) {
-  const { appSecret } = appCreds();
-  return crypto.createHmac("sha256", appSecret).update(token).digest("hex");
+/** Where the Facebook login comes back to: the white label domain the person is signed in on, or our own. */
+export async function loginBase(req: Request): Promise<string> {
+  const { findBrandOwnerByHost, hostFromHeaders } = await import("@/lib/whitelabel");
+  const owner = await findBrandOwnerByHost(hostFromHeaders(req.headers)).catch(() => null);
+  return owner?.whiteLabel?.brandUrl ? `https://${owner.whiteLabel.brandUrl}` : appBaseUrl();
+}
+
+/** Signed with the secret of the app that made the token. Null when that app was removed (Meta then decides). */
+async function proof(token: string) {
+  const appId = madeBy.get(token);
+  const secret = appId ? await secretOfApp(appId) : allchatMetaApp().appSecret;
+  if (!appId && !secret) throw new MetaError("META_APP_SECRET is missing in .env.local", 500);
+  return secret ? crypto.createHmac("sha256", secret).update(token).digest("hex") : null;
 }
 
 type GraphOpts = {
@@ -92,7 +111,8 @@ export async function graph<T = any>(path: string, opts: GraphOpts = {}): Promis
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, enc(v));
   if (token) {
     url.searchParams.set("access_token", token);
-    url.searchParams.set("appsecret_proof", proof(token));
+    const signed = await proof(token);
+    if (signed) url.searchParams.set("appsecret_proof", signed);
   }
   let init: RequestInit = { method, cache: "no-store" };
   if (body) {
@@ -128,8 +148,25 @@ export async function graphAll<T = any>(path: string, opts: GraphOpts = {}, max 
   return out.slice(0, max);
 }
 
-export const seal = (t: string) => encryptSecret(t);
-export const unseal = (t: string) => decryptSecret(t);
+const TAG = /^app:(\d+)\|/;
+/** Encrypts a token. A client's own app is written in front of it: "app:123|token". */
+export const seal = (t: string) => encryptSecret(madeBy.has(t) ? `app:${madeBy.get(t)}|${t}` : t);
+export function unseal(sealed: string) {
+  const text = decryptSecret(sealed);
+  const appId = TAG.exec(text)?.[1];
+  if (!appId) return text;
+  const token = text.replace(TAG, "");
+  madeBy.set(token, appId);
+  return token;
+}
+/** The app a saved token belongs to. */
+export function appOfSealed(sealed: string) {
+  try {
+    return TAG.exec(decryptSecret(sealed))?.[1] || allchatAppId();
+  } catch {
+    return allchatAppId();
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Who is asking
@@ -333,27 +370,28 @@ export const accountToken = (acc: Pick<IMetaSocialAccount, "accessToken">) => un
 // Login + sync
 // ---------------------------------------------------------------------------
 
-export function loginUrl(state: string) {
-  const { appId } = appCreds();
+export async function loginUrl(state: string, userId: string, base = appBaseUrl()) {
+  const { appId, socialConfigId } = await appCreds(userId);
   const u = new URL(`https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`);
   u.searchParams.set("client_id", appId);
-  u.searchParams.set("redirect_uri", oauthRedirectUri());
+  u.searchParams.set("redirect_uri", oauthRedirectUri(base));
   u.searchParams.set("state", state);
   u.searchParams.set("response_type", "code");
-  if (process.env.META_SOCIAL_CONFIG_ID) u.searchParams.set("config_id", process.env.META_SOCIAL_CONFIG_ID);
+  if (socialConfigId) u.searchParams.set("config_id", socialConfigId);
   else u.searchParams.set("scope", META_SCOPES.map((s) => s.scope).join(","));
   u.searchParams.set("auth_type", "rerequest");
   return u.toString();
 }
 
-export async function exchangeCode(code: string) {
-  const { appId, appSecret } = appCreds();
+export async function exchangeCode(code: string, userId: string, base = appBaseUrl()) {
+  const { appId, appSecret } = await appCreds(userId);
   const short = await graph<{ access_token: string }>("/oauth/access_token", {
-    params: { client_id: appId, client_secret: appSecret, redirect_uri: oauthRedirectUri(), code },
+    params: { client_id: appId, client_secret: appSecret, redirect_uri: oauthRedirectUri(base), code },
   });
   const long = await graph<{ access_token: string; expires_in?: number }>("/oauth/access_token", {
     params: { grant_type: "fb_exchange_token", client_id: appId, client_secret: appSecret, fb_exchange_token: short.access_token },
   });
+  markToken(long.access_token, appId);
   return { token: long.access_token, expiresAt: long.expires_in ? new Date(Date.now() + long.expires_in * 1000) : null };
 }
 
@@ -405,7 +443,9 @@ export async function syncAssets(ownerId: string) {
   const pages = await graphAll("/me/accounts", { token, params: { fields: PAGE_FIELDS, limit: 100 } }, 300);
 
   const seen: string[] = [];
+  const madeByApp = madeBy.get(token) || allchatAppId();
   for (const p of pages) {
+    markToken(p.access_token, madeByApp); // Page tokens belong to the same app as the login
     const pageToken = seal(p.access_token);
     seen.push(`facebook:${p.id}`);
     let webhookSubscribed = false;
@@ -511,13 +551,16 @@ export async function disconnect(ownerId: string) {
 // Webhook signature
 // ---------------------------------------------------------------------------
 
-export function verifySignature(raw: string, header: string | null) {
-  if (!header?.startsWith("sha256=")) return false;
-  const { appSecret } = appCreds();
-  const expected = crypto.createHmac("sha256", appSecret).update(raw).digest("hex");
-  const a = Buffer.from(header.slice(7), "hex");
-  const b = Buffer.from(expected, "hex");
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+/** The app that sent this webhook, or null when nobody's secret fits. */
+export async function verifySignature(raw: string, header: string | null): Promise<string | null> {
+  return header?.startsWith("sha256=") ? appThatSigned(raw, Buffer.from(header.slice(7), "hex")) : null;
+}
+
+/** A client's app may only send news about Pages that were connected through that app. */
+export async function appMaySend(appId: string, accountId: string) {
+  if (appId === allchatAppId()) return true;
+  const accounts = await MetaSocialAccount.find({ $or: [{ accountId }, { pageId: accountId }] }).select("accessToken").lean();
+  return accounts.some((a) => appOfSealed(a.accessToken) === appId);
 }
 
 // ---------------------------------------------------------------------------

@@ -312,6 +312,14 @@ const UserSchema = new mongoose.Schema(
       sslStatus: { type: String, default: "none" },
       sslMessage: { type: String, default: "" },
       sslUpdatedAt: { type: Date, default: null },
+      /** The client's own Meta app (optional, lib/meta-app.ts). Secret is encrypted. */
+      meta: {
+        appId: { type: String, default: "" },
+        appSecretEnc: { type: String, default: "" },
+        configId: { type: String, default: "" },
+        /** Login configuration for Facebook, Instagram, Ads and Leads (optional) */
+        socialConfigId: { type: String, default: "" },
+      },
       /** The client's own Google Cloud app for Google Sheets (optional). Secret is encrypted. */
       google: {
         clientId: { type: String, default: "" },

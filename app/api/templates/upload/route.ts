@@ -1,3 +1,4 @@
+import { tokenAppId } from "@/lib/meta-app";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
       process.env.META_ACCESS_TOKEN ||
       "";
 
-    const appId = process.env.META_APP_ID || "";
+    const appId = token ? await tokenAppId(token) : "";
 
     if (!token || !appId) {
       return NextResponse.json(

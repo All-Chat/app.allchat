@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     }
 
     // Find user by exact name (case-insensitive)
-    const user = await User.findOne({ name: { $regex: new RegExp(`^${name}$`, "i") } }).select("-password");
+    const user = await User.findOne({ name: { $regex: new RegExp(`^${name}$`, "i") } }).select("-password -whiteLabel.meta -whiteLabel.google");
 
     if (!user) {
       return NextResponse.json({ success: false, message: "User not found" }, { status: 404 });

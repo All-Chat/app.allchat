@@ -7,6 +7,7 @@ import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { withActivity } from "@/lib/activity-route";
+import { metaAppForUser } from "@/lib/meta-app";
 import { CANT_CONNECT, ruleFor } from "@/lib/number-rule";
 
 const META_API_VERSION = "v24.0";
@@ -131,8 +132,11 @@ async function handlePOST(req: Request) {
       );
     }
 
-    const appId = process.env.META_APP_ID;
-    const appSecret = process.env.META_APP_SECRET;
+    // The white label client's own Meta app, or ours
+    const { appId, appSecret } = await metaAppForUser(String(session.user.id));
+    if (body.appId && String(body.appId) !== appId) {
+      return NextResponse.json({ success: false, message: "The Meta app was changed. Reload this page and connect again." }, { status: 409 });
+    }
 
     if (!appId || !appSecret) {
       return NextResponse.json(
