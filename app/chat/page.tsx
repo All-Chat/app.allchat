@@ -12,6 +12,7 @@
 import { useBrand } from "@/components/BrandProvider";
 import { useEffect, useState, useRef, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
+import { ChatMenu, DoneButton, setChatState } from "@/components/chat/ChatMenu";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Search, Send, Loader2, MessageSquare, CheckCheck,
@@ -79,7 +80,12 @@ type Chat = {
   lastMessageType?: string;
   updatedAt: string;
   whatsappPhoneNumberId?: string;
+  done?: boolean;
+  blocked?: boolean;
 };
+
+type ChatFilter = "all" | "open" | "done" | "blocked";
+const FILTERS: [ChatFilter, string][] = [["all", "All"], ["open", "Open"], ["done", "Done"], ["blocked", "Blocked"]];
 
 type WhatsappNumber = {
   _id: string;
@@ -176,6 +182,9 @@ export default function ChatPage() {
 
   const [contactDetails, setContactDetails] = useState<Record<string, ContactDetails>>({});
   const [searchQuery, setSearchQuery] = useState("");
+  const [chatFilter, setChatFilter] = useState<ChatFilter>("all");
+  const chatFilterRef = useRef<ChatFilter>("all");
+  const [stateBusy, setStateBusy] = useState(false);
 
   const [whatsappNumbers, setWhatsappNumbers] = useState<WhatsappNumber[]>([]);
   const [selectedWabaId, setSelectedWabaId] = useState<string>("");
@@ -399,6 +408,8 @@ export default function ChatPage() {
   /* -------------------- FETCH TRANSFERRED CHATS -------------------- */
 
   const fetchTransferredChats = useCallback(async () => {
+    // Transferred chats are shown in the full list only
+    if (chatFilterRef.current !== "all") return;
     try {
       const res = await fetch("/api/chat/transfer/chats", { cache: "no-store" });
       if (res.ok) {
@@ -434,6 +445,8 @@ export default function ChatPage() {
       params.set("limit", "20");
       params.set("whatsappPhoneNumberId", selectedWabaId);
       params.set("repliedOnly", "true");
+      const filter = chatFilterRef.current;
+      if (filter !== "all") params.set("state", filter);
       
       // ✅ Send search query to API
       if (searchTerm) {
@@ -444,7 +457,7 @@ export default function ChatPage() {
       if (handleUnauthorized(res)) return;
       const data = await res.json();
       // The number was switched while this was loading: these chats belong to the old one.
-      if (selectedWabaRef.current !== selectedWabaId) return;
+      if (selectedWabaRef.current !== selectedWabaId || chatFilterRef.current !== filter) return;
 
       if (data.success && Array.isArray(data.chats)) {
         const normalizedChats = data.chats.map((c: Chat) => ({
@@ -460,6 +473,9 @@ export default function ChatPage() {
             return Array.from(map.values());
           }
 
+          // In Open, Done or Blocked a chat can also leave the list
+          if (isPolling && filter !== "all" && prev.length <= 20) return normalizedChats;
+
           if (isPolling) {
             const existingMap = new Map(prev.map((c) => [c._id, c]));
             let hasChanged = false;
@@ -467,7 +483,7 @@ export default function ChatPage() {
             normalizedChats.forEach((c: Chat) => {
               if (existingMap.has(c._id)) {
                 const old = existingMap.get(c._id);
-                if (old && (old.lastMessage !== c.lastMessage || old.updatedAt !== c.updatedAt)) {
+                if (old && (old.lastMessage !== c.lastMessage || old.updatedAt !== c.updatedAt || old.done !== c.done || old.blocked !== c.blocked)) {
                   existingMap.set(c._id, c);
                   hasChanged = true;
                 }
@@ -840,6 +856,36 @@ export default function ChatPage() {
   };
 
   const handleBackToChats = () => setShowChatList(true);
+
+  /* -------------------- OPEN / DONE, BLOCK -------------------- */
+
+  const chooseFilter = (f: ChatFilter) => {
+    if (f === chatFilter) return;
+    chatFilterRef.current = f;
+    isFetchingChats.current = false; // the answer of the old filter is thrown away
+    setChatFilter(f);
+    setChats([]);
+    setLoading(true);
+    setChatPage(1);
+    setHasMoreChats(true);
+    loadChats(1, false, searchQuery);
+    fetchTransferredChats();
+  };
+  const changeState = async (action: "done" | "open" | "block" | "unblock") => {
+    if (!activeChat) return;
+    const id = activeChat;
+    setStateBusy(true);
+    try {
+      await setChatState(id.replace(/\D/g, ""), selectedWabaId, action);
+      toast.success({ done: "Marked as Done", open: "The chat is open again", block: "Customer blocked", unblock: "Customer unblocked" }[action]);
+      const change = action === "done" ? { done: true } : action === "open" ? { done: false } : { blocked: action === "block", ...(action === "block" ? { done: true } : {}) };
+      setChats((list) => list.map((c) => (c._id === id ? { ...c, ...change } : c)).filter((c) => c._id !== id || chatFilterRef.current === "all" || chatFilterRef.current === (c.blocked ? "blocked" : c.done ? "done" : "open")));
+      await reloadContext();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save this. Please try again.");
+    }
+    setStateBusy(false);
+  };
 
   /* -------------------- PRIVATE NOTES, VOICE -------------------- */
 
@@ -1227,6 +1273,12 @@ export default function ChatPage() {
               </div>
             </div>
 
+            <div className="flex flex-shrink-0 gap-1.5 overflow-x-auto border-b border-gray-100 bg-white px-3 py-2 [scrollbar-width:none]" role="group" aria-label="Which chats">
+              {FILTERS.map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={chatFilter === id} onClick={() => chooseFilter(id)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${chatFilter === id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>{label}</button>
+              ))}
+            </div>
+
             <div ref={chatListRef} onScroll={handleChatListScroll} className="flex-1 overflow-y-auto scrollbar-hide bg-white">
               {loading || loadingNumbers || !selectedWabaId ? (
                 <div className="p-6 text-center">
@@ -1256,6 +1308,7 @@ export default function ChatPage() {
                         <div className="flex justify-between items-center">
                           <h3 className="font-semibold text-[14px] sm:text-[15px] text-gray-900 truncate">{getDisplayName(chat)}</h3>
                           <div className="flex items-center gap-2 ml-2 flex-shrink-0">
+                            {(chat.blocked || chat.done) && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${chat.blocked ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}>{chat.blocked ? "Blocked" : "Done"}</span>}
                             <span className={`text-[11px] font-medium ${chat.lastDirection === "out" ? "text-gray-400" : "text-emerald-600"}`}>
                               {formatTime(chat.updatedAt)}
                             </span>
@@ -1278,6 +1331,9 @@ export default function ChatPage() {
                   )}
                   {!hasMoreChats && chats.length > 0 && (
                     <div className="py-4 text-center text-xs text-gray-400">No more chats to load.</div>
+                  )}
+                  {!loadingMoreChats && chats.length === 0 && !searchQuery && chatFilter !== "all" && (
+                    <div className="py-10 text-center text-sm text-gray-500">{chatFilter === "open" ? "No open chats. Well done!" : chatFilter === "done" ? "No chat is marked as Done." : "You have not blocked anyone."}</div>
                   )}
                   {!loadingMoreChats && chats.length === 0 && searchQuery && (
                      <div className="py-4 text-center text-xs text-gray-400">No chats found matching "{searchQuery}"</div>
@@ -1326,9 +1382,8 @@ export default function ChatPage() {
                     <button onClick={() => setShowTransferModal(true)} className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors" title="Transfer Chat">
                       <Forward className="w-5 h-5" />
                     </button>
-                    <button className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors"><Video className="w-5 h-5" /></button>
-                    <button className="hidden sm:block p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors"><Search className="w-5 h-5" /></button>
-                    <button onClick={() => setShowProfile(true)} className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors"><MoreVertical className="w-5 h-5" /></button>
+                    {chatContext && !chatContext.blocked && <DoneButton done={!!chatContext.done} busy={stateBusy} onClick={() => changeState(chatContext.done ? "open" : "done")} />}
+                    <ChatMenu key={activeChatData._id} phone={activeChatData._id.replace(/\D/g, "")} number={selectedWabaId} name={getDisplayName(activeChatData)} blocked={!!chatContext?.blocked} onInfo={() => setShowProfile(true)} onBlock={() => changeState(chatContext?.blocked ? "unblock" : "block")} />
                   </div>
                 </>
               ) : (<div className="text-gray-400 mx-auto font-medium text-sm md:text-base">Select a chat to start messaging</div>)}
@@ -1417,7 +1472,7 @@ export default function ChatPage() {
             </div>
 
             {activeChat && (
-              <div className={`bg-[#f0f2f5] px-2 sm:px-4 pt-2 pb-2.5 z-20 border-t border-gray-200 flex-shrink-0 ${isInputDisabled ? "opacity-50 pointer-events-none" : ""}`}>
+              <div className={`bg-[#f0f2f5] px-2 sm:px-4 pt-2 pb-2.5 z-20 border-t border-gray-200 flex-shrink-0 ${isInputDisabled || chatContext?.blocked ? "opacity-50 pointer-events-none" : ""}`}>
                 {selectedFile && (
                   <div className="flex items-center gap-2 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-full text-xs font-medium border border-emerald-200 w-fit mb-2 shadow-sm">
                     <ImageIcon size={14} className="shrink-0" />

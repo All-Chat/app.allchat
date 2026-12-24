@@ -18,6 +18,7 @@ import Transaction from "../models/Transaction";
 import LeadType from "../models/LeadType";
 import StaffReminder from "../models/Reminder";
 import { getPriceForRecipient } from "./billing";
+import { priceListReady } from "./price-list";
 import {
   formatDateLabel,
   formatTimeLabel,
@@ -143,6 +144,7 @@ async function inServiceWindow(userId: any, phone: string) {
 // ---------------------------------------------------------------------------
 /** The account that pays: the parent tenant for sub-users, otherwise the user. */
 async function loadPayer(userId: any) {
+  await priceListReady();
   const user: any = await User.findById(userId).lean();
   if (!user) return null;
   let payer: any = user;

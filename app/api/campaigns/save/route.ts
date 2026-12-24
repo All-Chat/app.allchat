@@ -7,7 +7,7 @@ import User from "@/models/User";
 import Contact from "@/models/Contact";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { checkLimit, incrementUsage } from "@/lib/limits";
+import { checkLimit, incrementUsage, limitGuard } from "@/lib/limits";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
 
@@ -94,6 +94,10 @@ export async function POST(req: Request) {
       finalMediaUrl = uploadData.id;
     }
 
+    if (scheduledAt) {
+      const blocked = await limitGuard(userId, "scheduledCampaigns");
+      if (blocked) return blocked;
+    }
     const existingCampaign = await Campaign.findOne({ name: { $regex: new RegExp(`^${name.trim()}$`, "i") }, userId });
     if (existingCampaign) return NextResponse.json({ success: false, message: "A campaign with this name already exists. Please use another name." }, { status: 400 });
 
@@ -131,6 +135,7 @@ export async function POST(req: Request) {
     }
 
     await incrementUsage(userId, "campaigns");
+    if (scheduledAt) await incrementUsage(userId, "scheduledCampaigns");
 
     return NextResponse.json({ success: true, campaign: newCampaign });
   } catch (error: any) {

@@ -21,7 +21,7 @@ export function kindOf(u: any, mains: Map<string, string>) {
   if (u.parentTenantId) return `Sub-user of ${mains.get(String(u.parentTenantId)) || "a main account"}`;
   const parts = [u.isReseller ? `Reseller · ${u.resellerCustomers || 0} customer${u.resellerCustomers === 1 ? "" : "s"}` : u.resellerName ? `Customer of ${u.resellerName}` : ""];
   if (u.isTenant && u.subUsersList?.length) parts.push(`${u.subUsersList.length} sub-user${u.subUsersList.length === 1 ? "" : "s"}`);
-  parts.push(u.planExpiry ? `Plan ${new Date(u.planExpiry) < new Date() ? "ended" : "until"} ${day(u.planExpiry)}` : u.planDuration ? "Plan without end" : "No plan");
+  parts.push(u.planExpiry ? `${u.planName || "Plan"} ${new Date(u.planExpiry) < new Date() ? "ended" : "until"} ${day(u.planExpiry)}` : u.planDuration ? `${u.planName || "Plan"} without end` : "No plan");
   return parts.filter(Boolean).join(" · ");
 }
 export const mainNames = (users: any[]) => new Map<string, string>(users.filter((u) => u.isTenant && u.tenantId).map((u) => [String(u.tenantId), u.name]));

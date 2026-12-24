@@ -142,6 +142,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const [editTab, setEditTab] = useState<EditTab>("overview");
   const [editRecharge, setEditRecharge] = useState("");
   const [editPlanDuration, setEditPlanDuration] = useState("1mo");
+  const [editPlanId, setEditPlanId] = useState("");
+  const [plans, setPlans] = useState<{ id: string; name: string; price: number }[]>([]);
   const [editCustomDuration, setEditCustomDuration] = useState("");
   const [editSuspendReason, setEditSuspendReason] = useState("");
 
@@ -365,7 +367,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setEditMaxCountries(user.maxEnabledCountries?.toString() || "0");
     setEditEnabledCountries(user.enabledCountries || []);
 
-    setEditRecharge(""); setEditPlanDuration(user.planDuration || "1mo"); setEditCustomDuration(""); setEditSuspendReason("");
+    setEditRecharge(""); setEditPlanDuration(user.planDuration || "1mo"); setEditPlanId(""); setEditCustomDuration(""); setEditSuspendReason("");
     setEditName(user.name || ""); setEditPassword(""); setEditPhoneNumberId(user.whatsappPhoneNumberId || "");
     setEditWabaId(user.wabaId || ""); setEditAccessToken("");
     setShowPassword(false); setShowAccessToken(false);
@@ -418,8 +420,14 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     if (preset) { setEditLimits({ ...preset.limits }); setSelectedPreset(presetLabel); toast.info(`Applied "${presetLabel}" limits preset`); }
   };
 
+  // The names of the yearly plans, for "Which plan?"
+  useEffect(() => {
+    if (isReseller || editTab !== "plan" || plans.length) return;
+    fetch("/api/admin/plans", { cache: "no-store" }).then((r) => r.json()).then((d) => d.success && setPlans(d.plans)).catch(() => {});
+  }, [isReseller, editTab, plans.length]);
+
   /** Switches that change at once on a click and are saved behind it. Put back when saving fails. */
-  const saveNow = async (user: any, field: "rechargeAccess" | "minRecharge" | "leadAlerts", value: string | number | boolean) => {
+  const saveNow = async (user: any, field: "usesPriceList" | "prepaid" | "planAccess" | "minPlanMonths" | "rechargeAccess" | "minRecharge" | "leadAlerts", value: string | number | boolean) => {
     if (user[field] === value) return;
     const show = (v: any) => setUsers((list: any[]) => list.map((u) => (u._id === user._id ? { ...u, [field]: v } : u)));
     const before = user[field];
@@ -459,7 +467,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
           priceAuthentication: Number(c.priceAuthentication) || 0
         }));
       }
-      if (action === "plan") { body.activatePlan = true; body.planDuration = editCustomDuration || editPlanDuration; }
+      if (action === "plan") { body.activatePlan = true; body.planId = editPlanId; body.planDuration = editCustomDuration || editPlanDuration; }
       if (action === "clearPlan") body.clearPlan = true;
       if (action === "suspend") { body.suspendAccount = true; body.suspendReason = extra.suspendReason || editSuspendReason || "Suspended by admin"; }
       if (action === "reactivate") body.reactivateAccount = true;
@@ -614,7 +622,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     const now: Partial<Record<EditTab, string>> = {
       billing: formatINR(user.balance || 0),
       msgBilling: user.outgoingMessageBillingEnabled ? `${formatINR(user.pricePerOutgoingMessage)} a message` : "Not charged",
-      plan: user.planExpiry ? `${isExpired ? "Ended" : "Until"} ${formatDate(user.planExpiry).split(",")[0]}` : user.planDuration ? planLabel : "No plan",
+      plan: user.planExpiry ? `${user.planName ? `${user.planName}, ` : ""}${isExpired ? "Ended" : "Until"} ${formatDate(user.planExpiry).split(",")[0]}` : user.planDuration ? planLabel : "No plan",
       account: user.kyc?.verified ? "Verified" : "Not verified",
       credentials: user.whatsappPhoneNumberId ? "WhatsApp connected" : "No WhatsApp number",
       limits: getActiveLimitsCount(user.limits) ? `${getActiveLimitsCount(user.limits)} limits set` : "No limits",
@@ -733,13 +741,30 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 <MinRecharge key={user.minRecharge || 0} value={user.minRecharge || 0} busy={saving === user._id + "minRecharge"} onSave={(n) => saveNow(user, "minRecharge", n)} />
                               </div>
                             )}
+                            {!isReseller && !user.parentTenantId && (
+                              <div className="rounded-xl border border-slate-200 bg-white p-5">
+                                <p className="text-base font-bold text-slate-900">Must campaigns be paid first?</p>
+                                <p className="mt-0.5 mb-3 text-sm text-slate-500">On: a campaign starts only when their balance covers everyone in it. Off: it starts with a small balance and can go below zero. It is on for people who signed up themselves.</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {([[true, "On"], [false, "Off"]] as const).map(([v, label]) => (
+                                    <button key={label} type="button" aria-pressed={!!user.prepaid === v} disabled={saving === user._id + "prepaid"} onClick={() => saveNow(user, "prepaid", v)} className={`rounded-xl border px-5 py-2 text-sm font-bold ${!!user.prepaid === v ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>{label}</button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                             <div className="rounded-xl border border-slate-200 bg-white p-5">
-                              <p className="text-base font-bold text-slate-900">Price of a message</p>
-                              <p className="mt-0.5 mb-4 text-sm text-slate-500">What they pay for each template message, by the country of the person who gets it.</p>
+                              <p className="text-base font-bold text-slate-900">Special message prices</p>
+                              <p className="mt-0.5 mb-4 text-sm text-slate-500">{isReseller ? "What they pay for each template message, by the country of the person who gets it." : <>All countries cost what your <Link href="/admin/prices" className="font-semibold text-emerald-700 underline">price list</Link> says. Add a country here only if this client gets another price for it.</>}</p>
+                              {!isReseller && !user.parentTenantId && (
+                                <div className="mb-4 rounded-xl bg-slate-50 p-3.5">
+                                  <p className="text-sm font-semibold text-slate-700">{user.usesPriceList ? "India also costs what the price list says." : `India costs their old price: ₹${user.priceMarketing ?? 0.9} marketing, ₹${user.priceUtility ?? 0.5} utility, ₹${user.priceAuthentication ?? 0.3} login codes.`}</p>
+                                  <button type="button" disabled={saving === user._id + "usesPriceList"} onClick={() => saveNow(user, "usesPriceList", !user.usesPriceList)} className="mt-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{user.usesPriceList ? "Use their old price for India" : "Use the price list for India too"}</button>
+                                </div>
+                              )}
                               <div className="mb-4">
                                 <label className="text-xs font-semibold text-slate-600 block mb-1">How many countries can they use?</label>
                                 <input type="number" min={isReseller && resellerInfo?.maxEnabledCountries ? 1 : 0} max={isReseller && resellerInfo?.maxEnabledCountries ? resellerInfo.maxEnabledCountries : undefined} value={editMaxCountries} onChange={e => setEditMaxCountries(e.target.value)} className="w-36 px-3 py-2 bg-white border border-slate-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm font-bold" />
-                                <p className="text-sm text-slate-500 mt-1">{isReseller && resellerInfo?.maxEnabledCountries ? `1 to ${resellerInfo.maxEnabledCountries} (your own limit).` : "0 = no limit"}</p>
+                                <p className="text-sm text-slate-500 mt-1">{isReseller && resellerInfo?.maxEnabledCountries ? `1 to ${resellerInfo.maxEnabledCountries} (your own limit).` : "0 = all countries. 1 or more = only the countries below."}</p>
                               </div>
                               <div className="space-y-3">
                                 {editEnabledCountries.map((c, idx) => (
@@ -773,7 +798,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                     </div>
                                   </div>
                                 ))}
-                                {editEnabledCountries.length === 0 && <p className="text-sm text-slate-500 text-center py-4">No country added yet, so the usual price counts everywhere.</p>}
+                                {editEnabledCountries.length === 0 && <p className="text-sm text-slate-500 text-center py-4">No special price. The price list counts for every country.</p>}
                               </div>
                               <button
                                 onClick={() => {
@@ -804,7 +829,35 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {/* ==================== PLAN TAB ==================== */}
                         {editTab === "plan" && (
                           <div className="max-w-3xl space-y-5 sm:space-y-6">
-                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-sm font-semibold text-slate-700 mb-3">Plan now</p><div className="flex flex-wrap items-center gap-3"><span className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{planLabel}</span>{user.planExpiry ? <span className={`text-xs ${isExpired ? "text-red-500 font-bold" : "text-slate-400"}`}>{isExpired ? "EXPIRED" : `Expires ${formatDate(user.planExpiry)}`}</span> : <span className="text-sm text-slate-500">No plan assigned</span>}</div></div>
+                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-sm font-semibold text-slate-700 mb-3">Plan now</p><div className="flex flex-wrap items-center gap-3"><span className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${sc.bg} ${sc.text} ${sc.border}`}>{user.planName || planLabel}</span>{user.planExpiry ? <span className={`text-xs ${isExpired ? "text-red-500 font-bold" : "text-slate-400"}`}>{isExpired ? "EXPIRED" : `Expires ${formatDate(user.planExpiry)}`}</span> : <span className="text-sm text-slate-500">No plan assigned</span>}</div></div>
+                            {!isReseller && !user.parentTenantId && (
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <p className="text-sm font-semibold text-slate-700">Can they buy and renew a plan themselves?</p>
+                                <p className="mt-0.5 mb-3 text-sm text-slate-500">They see your plans in Settings and pay online. Prices are in <Link href="/admin/plans" className="font-semibold text-emerald-700 underline">Plans</Link>.</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {([["show", "Show", "They can pay"], ["disable", "Disable", "They see it, but can't pay"], ["hide", "Hide", "They ask you instead"]] as const).map(([id, label, sub]) => (
+                                    <button key={id} type="button" aria-pressed={user.planAccess === id} disabled={saving === user._id + "planAccess"} onClick={() => saveNow(user, "planAccess", id)} className={`rounded-xl border px-4 py-2 text-left text-xs transition-all ${user.planAccess === id ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>
+                                      <b className="block">{label}</b><span className="text-xs opacity-80">{sub}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                                <p className="mt-4 mb-2 text-sm font-semibold text-slate-700">Shortest plan they can buy</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {([[0, "Same as everyone"], [3, "3 months"], [6, "6 months"], [12, "1 year"]] as const).map(([m, label]) => (
+                                    <button key={m} type="button" aria-pressed={(user.minPlanMonths || 0) === m} disabled={saving === user._id + "minPlanMonths"} onClick={() => saveNow(user, "minPlanMonths", m)} className={`rounded-xl border px-4 py-2 text-sm font-semibold ${(user.minPlanMonths || 0) === m ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>{label}</button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {!isReseller && !user.parentTenantId && (
+                              <div>
+                                <p className="text-sm font-semibold text-slate-700 mb-1">Which plan?</p>
+                                <p className="mb-3 text-sm text-slate-500">A plan sets the logins, limits and menu pages. “Only the date” leaves them as they are.</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {[{ id: "", name: "Only the date" }, ...plans].map((p) => <button key={p.id} type="button" aria-pressed={editPlanId === p.id} onClick={() => { setEditPlanId(p.id); if (p.id) { setEditPlanDuration("1y"); setEditCustomDuration(""); } }} className={`rounded-xl border px-4 py-2.5 text-sm font-bold ${editPlanId === p.id ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>{p.name}</button>)}
+                                </div>
+                              </div>
+                            )}
                             <div><p className="text-sm font-semibold text-slate-700 mb-3">Give a new plan for</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{PLAN_PRESETS.map(p => <button key={p.value} onClick={() => { setEditPlanDuration(p.value); setEditCustomDuration(""); }} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${editPlanDuration === p.value && !editCustomDuration ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{p.label}</button>)}</div></div>
                             <div><p className="text-sm font-semibold text-slate-700 mb-2">Or type your own</p><input type="text" value={editCustomDuration} onChange={e => setEditCustomDuration(e.target.value)} placeholder="e.g. 45d, 2mo, 18m" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-gray-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm" /></div>
                             <div className="flex flex-col sm:flex-row gap-3 pt-3">

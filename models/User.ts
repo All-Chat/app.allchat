@@ -134,6 +134,10 @@ const whatsappNumberSchema = new mongoose.Schema(
     setupStartedAt: { type: Date, default: null },
     nextSetupAttemptAt: { type: Date, default: null },
     setupCompletedAt: { type: Date, default: null },
+    /** Set up without the admin (autoSetup in lib/number-setup.ts): on, tries so far, and who works on it until when */
+    autoSetup: { type: Boolean, default: false },
+    setupTries: { type: Number, default: 0 },
+    setupLease: { type: Date, default: null },
   },
   { _id: true, timestamps: true }
 );
@@ -182,6 +186,15 @@ const UserSchema = new mongoose.Schema(
       at: { type: Date, default: null },
       ip: { type: String, default: "" },
       userAgent: { type: String, default: "" },
+    },
+
+    /** Confirmed email address of this login: codes for a new password go there (app/api/password-reset) */
+    loginEmail: { type: String, default: undefined, index: true },
+    /** Signed up alone on /signup (lib/signup.ts): the Google account is the proof, and sets a new password later */
+    signup: {
+      googleId: { type: String, default: undefined, index: true },
+      email: { type: String, default: undefined },
+      at: { type: Date, default: undefined },
     },
 
     /* Business details (know your customer) */
@@ -239,6 +252,8 @@ const UserSchema = new mongoose.Schema(
     /* Balance and message pricing */
     balance: { type: Number, default: 0 },
     totalRecharged: { type: Number, default: 0 },
+    /** Campaigns need the full price in the balance first (lib/prepaid.ts). AllChat admin only; on for own signups */
+    prepaid: { type: Boolean, default: false },
     pricePerMessage: { type: Number, default: 0.9 },
     priceMarketing: { type: Number, default: 0.9 },
     priceUtility: { type: Number, default: 0.5 },
@@ -266,7 +281,11 @@ const UserSchema = new mongoose.Schema(
       default: 0,
     },
 
+    /** true: every country, also India, costs what the price list says. false: India costs the prices above, as agreed before */
+    usesPriceList: { type: Boolean, default: false },
+    /** More than 0: only the countries below can be messaged */
     maxEnabledCountries: { type: Number, default: 0 },
+    /** Special prices of this account; they count before the price list */
 
     enabledCountries: [
       {
@@ -287,6 +306,16 @@ const UserSchema = new mongoose.Schema(
 
     planExpiry: { type: Date, default: null },
     planDuration: { type: String, default: null },
+    /** With auto-pay the account works until then, also when the bank pays late (lib/plan-over.ts) */
+    graceUntil: { type: Date, default: null },
+    /** Signed up, but the free trial starts only when auto-pay is set up */
+    trialWaiting: { type: Boolean, default: false },
+    /** "basic", "growth", "pro" (lib/plan-features.ts), or "" when the admin only set a date */
+    planId: { type: String, default: "" },
+    /** The shortest plan they may buy, in months: 3, 6 or 12; 0 = the rule for everyone (Admin Panel → Plans) */
+    minPlanMonths: { type: Number, default: 0 },
+    /** Buying and renewing plans in their Settings; "" = decided by lib/plans.ts. AllChat admin only */
+    planAccess: { type: String, enum: ["", "show", "disable", "hide"], default: "" },
     planActivatedAt: { type: Date, default: null },
     suspendedAt: { type: Date, default: null },
     /** When the password was last changed and by whom. The password itself is only kept as a hash. */
@@ -361,6 +390,7 @@ const UserSchema = new mongoose.Schema(
       low: { type: Boolean, default: true },
       lowAmount: { type: Number, default: 100 },
       health: { type: Boolean, default: true },
+      plan: { type: Boolean, default: true },
       phone: { type: String, default: "" },
       /** Which of their own WhatsApp numbers sends the alerts; "" = the first one */
       from: { type: String, default: "" },

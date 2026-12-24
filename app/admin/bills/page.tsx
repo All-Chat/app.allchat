@@ -5,7 +5,7 @@ import Sidebar from "@/components/Sidebar";
 
 export const metadata = { title: "Bills" };
 
-/** Bills (AllChat admin): company details and every recharge bill. */
+/** Bills (AllChat admin): company details and every bill. */
 export default function BillsPage() {
   return (
     <div className="min-h-screen bg-slate-50">
@@ -17,7 +17,7 @@ export default function BillsPage() {
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white"><ReceiptText size={22} /></span>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Bills</h1>
-              <p className="mt-0.5 text-sm text-slate-500">GST bills for everyone who adds balance online.</p>
+              <p className="mt-0.5 text-sm text-slate-500">GST bills for everyone who pays online, for balance or a plan.</p>
             </div>
           </header>
           <BillsPanel />

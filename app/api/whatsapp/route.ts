@@ -222,6 +222,7 @@ export async function POST(req: Request) {
         whatsappMessageId: data?.messages?.[0]?.id || null,
         status: "sent",
         whatsappPhoneNumberId: PHONE_NUMBER_ID,
+        sentBy: String((session.user as any).originalId || session.user.id),
       });
     } catch (dbErr) {
       console.error("⚠️ DB save failed:", dbErr);

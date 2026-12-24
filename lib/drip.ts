@@ -12,6 +12,7 @@ import Message from "../models/Message";
 import OptNumber from "../models/OptNumber";
 import Transaction from "../models/Transaction";
 import { getPriceForRecipient } from "./billing";
+import { priceListReady } from "./price-list";
 import { withTrackedButtons } from "./link-tracking";
 
 const META_API_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || "v21.0";
@@ -264,6 +265,7 @@ async function processEnrollment(enr: any, cache: Map<string, Ctx>) {
 
   // ----- Template -----
   const category = (step.templateCategory || "MARKETING").toUpperCase();
+  await priceListReady();
   const price = Number(getPriceForRecipient(sender.payer, category, enr.phone)) || 0;
   if (price > 0 && Number(sender.payer.balance || 0) < price) {
     const msg = "Insufficient balance — waiting for recharge";

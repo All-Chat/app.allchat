@@ -31,6 +31,9 @@ export interface IMessage extends Document {
   // ✅ ADDED: source field to distinguish test messages from campaign messages
   source?: string;  // "test" for test messages, null for campaign/workflow messages
 
+  /** The person who sent it from Live Chat (user id); empty for campaigns, workflows and the AI Agent */
+  sentBy?: string;
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -81,6 +84,9 @@ const MessageSchema = new Schema<IMessage>(
     // ✅ ADDED: source field
     source: { type: String, default: null },
 
+    // Who sent it from Live Chat, for the Team Report (lib/team-report.ts)
+    sentBy: { type: String, default: undefined },
+
     // Delivery failure reason reported by Meta in the status webhook.
     error: { type: String, default: null },
     errorCode: { type: Number, default: null },
@@ -104,8 +110,11 @@ MessageSchema.index({ userId: 1, createdAt: -1 });
 // ✅ ADDED: Index for source field — speeds up test message queries
 MessageSchema.index({ userId: 1, source: 1, createdAt: -1 });
 
+// Team Report: replies sent by a person. Partial, so campaign messages cost nothing.
+MessageSchema.index({ userId: 1, createdAt: -1, sentBy: 1 }, { name: "team_report", partialFilterExpression: { sentBy: { $gt: "" } } });
+
 // Recompile if a long-running process cached the model before `error` existed.
-if (mongoose.models.Message && !mongoose.models.Message.schema.path("templateVariables")) {
+if (mongoose.models.Message && !mongoose.models.Message.schema.path("sentBy")) {
   mongoose.deleteModel("Message");
 }
 

@@ -211,6 +211,7 @@ export const categories: NavCategory[] = [
     items: [
       { name: "Users", icon: UserCog, href: "/tenant/users" },
       { name: "Team Inbox", icon: Inbox, href: "/tenant/inbox" },
+      { name: "Team Report", icon: Gauge, href: "/tenant/report" },
     ],
   },
   {

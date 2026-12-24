@@ -1,12 +1,16 @@
 import mongoose from "mongoose";
 import { dropOldModel } from "../lib/fresh-model";
 
-/** One "Add balance" payment in Settings → Billing (lib/recharge.ts) and its GST bill (lib/bills.ts). */
+/** One payment in Settings → Billing, for balance or a plan (lib/recharge.ts), and its GST bill (lib/bills.ts). */
 const RechargeOrderSchema = new mongoose.Schema(
   {
     userId: { type: String, required: true, index: true },
     orderId: { type: String, required: true, unique: true },
-    /** Added to the wallet, in rupees */
+    /** "plan" = a yearly plan was bought; the wallet is not touched then */
+    kind: { type: String, enum: ["balance", "plan"], default: "balance" },
+    /** Only for a plan (lib/plans.ts): { id, name, def, value, credit, from, to, before, upgrade, endedAt } */
+    plan: { type: Object, default: undefined },
+    /** Added to the wallet, or the price of the plan, in rupees */
     amount: { type: Number, required: true },
     gst: { type: Number, default: 0 },
     gstPercent: { type: Number, default: 0 },

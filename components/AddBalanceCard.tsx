@@ -5,31 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, FileText, Loader2, Lock, PlusCircle } from "lucide-react";
 import { toast } from "react-toastify";
 import { useBrand } from "@/components/BrandProvider";
-import { STATES } from "@/lib/gst";
+import { type Buyer, buyerFilled, BuyerFields, inr, NO_BUYER, openRazorpay, type Paid, payBox } from "@/components/pay";
 
-type Buyer = { name: string; gstin: string; state: string; address: string };
-type Bill = { orderId: string; billNo: string; amount: number; total: number; paidAt: string };
+type Bill = { orderId: string; billNo: string; amount: number; total: number; paidAt: string; kind?: string; plan?: { name?: string } };
 type Info = { access: "show" | "disable" | "hide"; min: number; max: number; gstPercent: number; buyer: Buyer; bills: Bill[]; more: boolean };
-type Paid = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
-type RazorpayWindow = { open: () => void; on: (event: string, cb: (r: { error?: { description?: string } }) => void) => void };
 
 /** Buttons: the usual amounts, or bigger ones when the smallest allowed amount is higher */
 const amountsFrom = (min: number) => (min <= 500 ? [500, 1000, 2000, 5000, 10000] : [min, min * 2, min * 3, min * 5, min * 10]);
-
-const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-
-async function openRazorpay(options: Record<string, unknown>): Promise<RazorpayWindow> {
-  const w = window as unknown as { Razorpay?: new (o: Record<string, unknown>) => RazorpayWindow };
-  if (!w.Razorpay)
-    await new Promise<void>((done, bad) => {
-      const s = document.createElement("script");
-      s.src = "https://checkout.razorpay.com/v1/checkout.js";
-      s.onload = () => done();
-      s.onerror = () => bad(new Error("The payment window could not be loaded. Check your internet and try again."));
-      document.body.appendChild(s);
-    });
-  return new w.Razorpay!(options);
-}
 
 export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
   const brand = useBrand();
@@ -39,7 +21,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [buyer, setBuyer] = useState<Buyer>({ name: "", gstin: "", state: "", address: "" });
+  const [buyer, setBuyer] = useState<Buyer>(NO_BUYER);
   const load = useCallback(async (first?: boolean) => {
     try {
       const d = await (await fetch("/api/recharge", { cache: "no-store" })).json();
@@ -109,12 +91,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
       setBusy(false);
     }
   };
-  const box = "mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50";
-  const set = (k: keyof Buyer) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setBuyer((b) => ({ ...b, [k]: e.target.value }));
-  const gstin = buyer.gstin.trim().toUpperCase();
-  // The first two numbers of a GST number are the state
-  const state = gstin.length === 15 ? gstin.slice(0, 2) : buyer.state;
-  const filled = !!buyer.name.trim() && !!state;
+  const filled = buyerFilled(buyer);
   return (
     <>
     {info.access !== "hide" && (
@@ -129,22 +106,11 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
         </div>
         <label className="mt-3 block text-xs font-semibold text-slate-600">
           Balance to add, in ₹
-          <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))} className={`${box} !w-44 !text-lg !font-bold`} />
+          <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))} className={`${payBox} !w-44 !text-lg !font-bold`} />
         </label>
         {!ok && amount !== "" && <p className="mt-2 text-xs text-amber-700">{n < info.min ? `The least you can add is ${inr(info.min)}.` : `The most you can add at once is ${inr(info.max)}.`}</p>}
 
-        <p className="mt-5 text-sm font-bold text-slate-900">Who is the bill for?</p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Name or company<input value={buyer.name} onChange={set("name")} maxLength={150} className={box} /></label>
-          <label className="text-xs font-semibold text-slate-600">GST number (optional)<input value={buyer.gstin} onChange={set("gstin")} maxLength={15} placeholder="Only if you have one" className={`${box} uppercase placeholder:normal-case`} /></label>
-          <label className="text-xs font-semibold text-slate-600">State
-            <select value={state} onChange={set("state")} disabled={gstin.length === 15} className={box}>
-              <option value="">Choose your state</option>
-              {STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Address (optional)<input value={buyer.address} onChange={set("address")} maxLength={300} className={box} /></label>
-        </div>
+        <BuyerFields buyer={buyer} onChange={setBuyer} />
 
         {ok && (
           <dl className="mt-5 max-w-sm space-y-1.5 rounded-xl bg-slate-50 p-4 text-sm">
@@ -169,7 +135,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
         <ul className="mt-3 divide-y divide-slate-100">
           {info.bills.map((b) => (
             <li key={b.orderId} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm">
-              <span className="min-w-0 flex-1 basis-40"><b className="block text-slate-900">{b.billNo}</b><span className="text-xs text-slate-500">{new Date(b.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span></span>
+              <span className="min-w-0 flex-1 basis-40"><b className="block text-slate-900">{b.billNo}</b><span className="text-xs text-slate-500">{new Date(b.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · {b.kind === "plan" ? `${b.plan?.name || ""} plan` : "Balance"}</span></span>
               <b className="tabular-nums text-slate-900">{inr(b.total)}</b>
               <span className="flex gap-2">
                 <a href={`/api/recharge/bill?order=${encodeURIComponent(b.orderId)}`} target="_blank" rel="noopener" className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><FileText size={14} /> Open</a>

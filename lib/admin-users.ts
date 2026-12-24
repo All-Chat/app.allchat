@@ -22,6 +22,10 @@ import { logActivity } from "@/lib/activity";
 import { maskToken } from "@/lib/mask";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
+import { stopAutoPay } from "@/lib/autopay";
+import { overQuery } from "@/lib/plan-over";
+import { TERMS, TRIAL_ID } from "@/lib/plan-features";
+import { allPlans, type Before, planAccessOf, PLAN_ACCESS, planFields, snapshot, syncTeam } from "@/lib/plans";
 import { setPanelPassword } from "@/lib/panel-password";
 import { applyRule, cleanMode } from "@/lib/number-rule";
 import { CONTROLLED_APP_IDS } from "@/lib/integration-apps";
@@ -39,7 +43,11 @@ function describeChange(action: string, body: any, recharge: number): string {
       if (Array.isArray(body.enabledCountries)) parts.push(`set prices for ${body.enabledCountries.length} countr${body.enabledCountries.length === 1 ? "y" : "ies"}`);
       return parts.length ? `Billing: ${parts.join(", ")}` : "Billing settings saved";
     }
-    case "plan": return `Plan set to ${body.planDuration}`;
+    case "plan": return `Plan set to ${[body.planId, body.planDuration].filter(Boolean).join(", ")}`;
+    case "usesPriceList": return `India uses the price list: ${body.usesPriceList ? "yes" : "no"}`;
+    case "prepaid": return `Campaigns need the full balance first: ${body.prepaid ? "on" : "off"}`;
+    case "minPlanMonths": return `Shortest plan: ${body.minPlanMonths ? `${body.minPlanMonths} months` : "same as everyone"}`;
+    case "planAccess": return `Buying plans: ${body.planAccess}`;
     case "clearPlan": return "Plan expiry cleared";
     case "suspend": return `Account suspended${body.suspendReason ? `: ${body.suspendReason}` : ""}`;
     case "reactivate": return "Account reactivated";
@@ -175,8 +183,9 @@ export function resellerAllowances(r: any) {
 export async function listUsers(scope: Scope) {
   await connectDB();
   // Auto-expire any active user whose plan has elapsed
-  await User.updateMany({ accountStatus: "active", planExpiry: { $ne: null, $lt: new Date() } }, { accountStatus: "expired" });
+  await User.updateMany({ accountStatus: "active", ...overQuery() }, { accountStatus: "expired" });
 
+  const planNames = new Map([...(await allPlans()).map((p): [string, string] => [p.id, p.name]), [TRIAL_ID, "Free trial"]]);
   const users: any[] = await User.find(await scopeFilter(scope)).select("-password +panelPassword").sort({ createdAt: -1 }).lean();
 
   // Tenant wallets (sub-users share their tenant's wallet)
@@ -240,6 +249,8 @@ export async function listUsers(scope: Scope) {
       accountStatus: u.accountStatus || "active",
       planExpiry: u.planExpiry,
       planDuration: u.planDuration || "",
+      planId: u.planId || "",
+      planName: planNames.get(u.planId) || "",
       planActivatedAt: u.planActivatedAt,
       suspendedAt: u.suspendedAt,
       suspendedReason: u.suspendedReason || "",
@@ -257,7 +268,7 @@ export async function listUsers(scope: Scope) {
       subUsersList,
       whiteLabel: u.whiteLabel?.enabled ? { enabled: true, appName: u.whiteLabel.appName || "", brandUrl: u.whiteLabel.brandUrl || "" } : null,
       isReseller: !!u.isReseller,
-      ...(scope.kind === "admin" ? { hasPanelPassword: !!u.panelPassword, rechargeAccess: chosenAccess(u), minRecharge: u.minRecharge || 0 } : {}),
+      ...(scope.kind === "admin" ? { hasPanelPassword: !!u.panelPassword, planAccess: planAccessOf(u), minPlanMonths: u.minPlanMonths || 0, prepaid: !!u.prepaid, usesPriceList: !!u.usesPriceList, rechargeAccess: chosenAccess(u), minRecharge: u.minRecharge || 0 } : {}),
       leadAlerts: u.leadAlerts !== false,
       twoFactorEnabled: !!u.twoFactor?.enabled,
       passwordChange: u.passwordChange?.at ? { at: u.passwordChange.at, by: u.passwordChange.by || "" } : null,
@@ -553,6 +564,35 @@ export async function updateUser(scope: Scope, body: any) {
     user.rechargeAccess = body.rechargeAccess;
   }
 
+  // Buying plans themselves (AllChat admin only)
+  if (action === "planAccess") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    if (!PLAN_ACCESS.includes(body.planAccess)) fail("Choose show, disable or hide.");
+    user.planAccess = body.planAccess;
+  }
+
+  // India from the price list too (AllChat admin only)
+  if (action === "usesPriceList") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    if (typeof body.usesPriceList !== "boolean") fail("Choose yes or no.");
+    user.usesPriceList = body.usesPriceList;
+  }
+
+  // Campaigns need the full price in the balance (AllChat admin only)
+  if (action === "prepaid") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    if (typeof body.prepaid !== "boolean") fail("Choose on or off.");
+    user.prepaid = body.prepaid;
+  }
+
+  // The shortest plan they may buy (AllChat admin only): 0 = the rule for everyone
+  if (action === "minPlanMonths") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
+    const m = Number(body.minPlanMonths);
+    if (m !== 0 && !(TERMS as readonly number[]).includes(m)) fail("Choose 3, 6 or 12 months.");
+    user.minPlanMonths = m;
+  }
+
   // The least they may add at once (AllChat admin only): 0 = usual, 1 = any amount
   if (action === "minRecharge") {
     if (scope.kind !== "admin") fail("Only the AllChat admin can set this.", 403);
@@ -628,18 +668,31 @@ export async function updateUser(scope: Scope, body: any) {
 
   // -------------------- Plan activation/clear --------------------
   const planCap: Date | null = a?.planExpiry ? new Date(a.planExpiry) : null;
+  let planBefore: Before | null = null;
+  if (body.activatePlan || body.clearPlan) planBefore = snapshot(user);
+  if (body.activatePlan && body.planId) {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can give a named plan.", 403);
+    if (user.parentTenantId) fail("Give the plan to the main account. Its users follow it.");
+    const plans = await allPlans();
+    const next = plans.find((p) => p.id === body.planId);
+    if (!next) return fail("Plan not found");
+    // The same plan again only gets a new date, so extras stay
+    if (next.id !== user.planId) for (const [k, v] of Object.entries(planFields(user, next, plans.find((p) => p.id === user.planId)))) user.set(k, v);
+  }
   if (body.activatePlan && body.planDuration) {
     let expiry = parseDuration(body.planDuration);
     if (reseller && planCap && (!expiry || expiry > planCap)) expiry = planCap; // can't outlast the reseller's plan
     user.planDuration = body.planDuration;
     user.planActivatedAt = new Date();
     user.planExpiry = expiry;
+    user.trialWaiting = false;
     user.accountStatus = expiry && expiry < new Date() ? "expired" : "active";
     user.suspendedAt = null;
     user.suspendedReason = null;
   }
   if (body.clearPlan) {
     user.planDuration = null;
+    user.planId = "";
     user.planActivatedAt = null;
     user.planExpiry = reseller && planCap ? planCap : null;
     user.accountStatus = "active";
@@ -731,6 +784,9 @@ export async function updateUser(scope: Scope, body: any) {
 
   try {
     await user.save();
+    if (planBefore) await syncTeam(String(user._id), planBefore);
+    // Another plan, no plan or a suspended account: auto-pay must not take money for the old one
+    if (body.suspendAccount || (planBefore && planBefore.planId !== (user.planId || ""))) await stopAutoPay(String(user._id)).catch((e) => console.error("[admin] auto-pay:", e?.message));
     if (rechargeAppliedAmount > 0) {
       const filled: any = await User.findOneAndUpdate({ _id: user._id }, { $inc: { balance: rechargeAppliedAmount, totalRecharged: rechargeAppliedAmount } }, { returnDocument: "after" }).select("balance totalRecharged").lean();
       user.balance = round2(filled?.balance);

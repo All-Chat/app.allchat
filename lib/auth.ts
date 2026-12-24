@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { NextAuthOptions } from "next-auth";
+import { planOver } from "@/lib/plan-over";
 import CredentialsProvider from "next-auth/providers/credentials";
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongodb";
@@ -64,12 +65,9 @@ export const authOptions: NextAuthOptions = {
           throw new Error("ACCOUNT_SUSPENDED");
         }
 
-        if (user.planExpiry) {
-          const expiry = new Date(user.planExpiry);
-          if (!isNaN(expiry.getTime()) && expiry < new Date()) {
-            loginFailed("plan expired");
-            throw new Error("PLAN_EXPIRED");
-          }
+        if (planOver(user as any)) {
+          loginFailed("plan expired");
+          throw new Error("PLAN_EXPIRED");
         }
 
         // On a client's white label domain, only that client, its sub-users, its reseller customers and the AllChat admin may sign in.

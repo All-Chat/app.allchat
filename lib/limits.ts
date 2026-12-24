@@ -46,6 +46,7 @@ const LABELS: Record<string, string> = {
   whatsappNumbers: "WhatsApp numbers",
   aiAgents: "AI agents",
   dripCampaigns: "drip campaigns",
+  scheduledCampaigns: "planned campaigns",
   sheetSyncs: "sheet configurations",
   sheetCampaigns: "sheet campaigns",
   leadTypes: "lead types",
@@ -62,6 +63,7 @@ const LABELS: Record<string, string> = {
   scheduledMessages: "send later messages",
   paymentLinks: "payment links",
   whatsappAlerts: "WhatsApp alerts",
+  chatDownloads: "chat downloads",
   leadAlerts: "new lead alerts",
   aiSocialReplies: "AI replies on Instagram and Facebook",
   aiVoiceNotes: "voice notes read by AI",
@@ -100,7 +102,7 @@ export async function checkLimit(userId: string, resource: LimitResource): Promi
     limit: maxAllowed,
     period: limit.period,
     currentUsage: usage.count,
-    message: allowed ? undefined : `Limit reached: you can use ${maxAllowed} ${label} ${per} (used ${usage.count}). Contact your admin to increase it.`,
+    message: allowed ? undefined : maxAllowed === 0 ? `Your plan does not include ${label}. Contact your admin to add it.` : `Limit reached: you can use ${maxAllowed} ${label} ${per} (used ${usage.count}). Contact your admin to increase it.`,
   };
 }
 

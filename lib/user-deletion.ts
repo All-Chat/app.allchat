@@ -9,6 +9,7 @@ import User from "@/models/User";
 import DeletedUser from "@/models/DeletedUser";
 import ActivityLog from "@/models/ActivityLog";
 import { logActivity } from "@/lib/activity";
+import { stopAutoPay } from "@/lib/autopay";
 import { handOverTeam } from "@/lib/shared-numbers";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 
@@ -56,6 +57,9 @@ export async function removeAccount(userId: string, opts: { mode: "user" | "all"
     const customers = await User.countDocuments({ resellerId: userId });
     if (customers) throw new DeletionError(`This reseller still has ${customers} customer${customers === 1 ? "" : "s"}. Delete them first, then delete this account with all data.`);
   }
+
+  // Nobody may pay for an account that is gone
+  if (!(await stopAutoPay(userId))) throw new DeletionError("This client's auto-pay could not be stopped at Razorpay. Please try again in a minute.", 502);
 
   await DeletedUser.updateOne(
     { userId },

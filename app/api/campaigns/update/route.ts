@@ -8,6 +8,7 @@ import ScheduledTrigger from "@/models/ScheduledTrigger";
 import User from "@/models/User";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
+import { incrementUsage, limitGuard } from "@/lib/limits";
 import { authOptions } from "@/lib/auth";
 
 export async function POST(req: Request) {
@@ -102,6 +103,13 @@ export async function POST(req: Request) {
         },
         { status: 400 }
       );
+    }
+
+    // ─── Planning a start time: a limit of its own (a campaign that was planned already is not counted again) ───
+    const newlyPlanned = !!scheduledAt && !(await Campaign.exists({ _id: id, userId, status: "scheduled" }));
+    if (newlyPlanned) {
+      const blocked = await limitGuard(String(userId), "scheduledCampaigns");
+      if (blocked) return blocked;
     }
 
     // ─── Name uniqueness check ───
@@ -238,6 +246,7 @@ export async function POST(req: Request) {
         { status: 404 }
       );
 
+    if (newlyPlanned) await incrementUsage(String(userId), "scheduledCampaigns");
     await forgetCampaignStats(id);
 
     // ─── Handle scheduled trigger ───
