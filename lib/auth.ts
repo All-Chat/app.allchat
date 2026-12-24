@@ -7,6 +7,8 @@ import { resolveSwitchTarget, sessionFieldsFor } from "@/lib/account-switch";
 import { findBrandOwnerByHost, hostFromHeaders, userBelongsToOwner } from "@/lib/whitelabel";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { logActivity } from "@/lib/activity";
+import { deviceFromLogin } from "@/lib/device-name";
+import { loginEnded } from "@/lib/session-end";
 import { hashPassword, verifyPassword } from "@/lib/passwords";
 import { clearFailures, clientIp, lockedSeconds, recordFailure } from "@/lib/login-throttle";
 import { decryptSecret, hashRecovery, verifyTotp } from "@/lib/totp";
@@ -41,8 +43,10 @@ export const authOptions: NextAuthOptions = {
         if (!user) await wrong("WRONG_CREDENTIALS");
 
         const host = hostFromHeaders(req?.headers as any);
+        // Shown to the AllChat admin under Manage → Logins
+        const from = { host, ip, ...deviceFromLogin(req?.headers, (credentials as any).device) };
         const loginFailed = (reason: string) =>
-          logActivity({ userId: String(user._id), type: "login", status: "failed", message: `Login failed: ${reason}`, meta: { host } });
+          logActivity({ userId: String(user._id), type: "login", status: "failed", message: `Login failed: ${reason}`, meta: from });
 
         const check = await verifyPassword(user.password, credentials.password);
         if (!check.ok) {
@@ -95,7 +99,7 @@ export const authOptions: NextAuthOptions = {
           }
         }
 
-        logActivity({ userId: String(user._id), type: "login", status: "success", message: `Logged in${host ? ` on ${host}` : ""}`, meta: { host, ip } });
+        logActivity({ userId: String(user._id), type: "login", status: "success", message: `Logged in${host ? ` on ${host}` : ""}`, meta: from });
 
         let parentTenantName = null;
         if (user.parentTenantId) {
@@ -145,6 +149,8 @@ export const authOptions: NextAuthOptions = {
         t.originalId = t.id;
         t.originalName = token.name;
       }
+      // Logged out by the admin: next-auth then treats it as no login and clears the cookie
+      if (!user && t.originalId && (await loginEnded(String(t.originalId), t.loginAt))) throw new Error("Login ended by the admin");
 
       // Dashboard switch requested with useSession().update({ switchTo })
       if (trigger === "update" && (session as any)?.switchTo) {

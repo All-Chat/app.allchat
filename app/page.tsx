@@ -17,6 +17,7 @@ import {
   Info,
 } from "lucide-react";
 import { signIn } from "next-auth/react";
+import { readDevice } from "@/lib/device-name";
 import { useBrand } from "@/components/BrandProvider";
 
 const SUSPENDED = "Your account has been suspended. Contact your administrator.";
@@ -77,7 +78,7 @@ export default function SignInPage() {
     setError("");
 
     try {
-      const result = await signIn("credentials", { name, password, ...(needOtp ? { otp } : {}), redirect: false });
+      const result = await signIn("credentials", { name, password, ...(needOtp ? { otp } : {}), device: await readDevice(), redirect: false });
 
       if (result?.error === "OTP_REQUIRED") {
         setNeedOtp(true);
