@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { isPlatformAdmin } from "@/lib/platform-admin";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 import { META_SCOPES, disconnect, oauthRedirectUri, appBaseUrl } from "@/lib/meta-social";
 import { logActivity } from "@/lib/activity";
 import MetaConnection from "@/models/MetaConnection";
@@ -15,8 +15,8 @@ import MetaLead from "@/models/MetaLead";
 export const runtime = "nodejs";
 
 async function admin() {
-  const [, session] = await Promise.all([connectDB(), getServerSession(authOptions)]);
-  return isPlatformAdmin(session?.user?.name) ? session : null;
+  await connectDB();
+  return (await isAdminRequest()) ? getServerSession(authOptions) : null;
 }
 
 /** A customer's Facebook / Instagram connection, for the admin panel. ?userId= */

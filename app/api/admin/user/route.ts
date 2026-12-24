@@ -2,18 +2,12 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { isPlatformAdmin } from "@/lib/platform-admin";
+import { isAdminRequest } from "@/lib/platform-admin-server";
 
 export async function GET(req: Request) {
   try {
     await connectDB();
-    const session = await getServerSession(authOptions);
-    
-    // Check if admin
-    const isAdmin = isPlatformAdmin(session?.user?.name);
-    if (!isAdmin) {
+    if (!(await isAdminRequest())) {
       return NextResponse.json({ success: false, message: "Admin access required" }, { status: 403 });
     }
 
