@@ -11,7 +11,7 @@ import PlanBox, { boxGrid, TermButtons } from "@/components/PlanBox";
 import { TERM_NAME } from "@/lib/plan-features";
 import { type Buyer, buyerFilled, BuyerFields, inr, NO_BUYER, openRazorpay, type Paid } from "@/components/pay";
 
-type Term = { months: number; price: number; credit: number; pay: number; until: string; extraDays: number };
+type Term = { months: number; price: number; credit: number; pay: number; until: string; extraDays: number; startsNow: boolean };
 type Offer = { id: string; name: string; line: string; points: string[]; badge: string; price: number; action: "buy" | "renew" | "upgrade" | "trial" | "no"; why: string; terms: Term[] };
 type Auto = { plan: string; months: number; total: number; nextAt: string; problem: boolean; asks: boolean };
 type Info = {
@@ -72,7 +72,8 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
   const withGst = (n: number) => Math.round(n * (100 + info.gstPercent)) / 100;
   const total = t ? withGst(t.pay) : 0, later = t ? withGst(t.price) : 0;
   const trial = p?.action === "trial";
-  const big = later > info.freeLimit || total > info.freeLimit;
+  // UPI auto-pay looks at today's amount and the regular one together, unless they are the same payment
+  const big = (trial || t?.startsNow ? later : later + total) > info.freeLimit;
   const useAuto = info.autoPay && (trial || !big || auto);
   const left = now.expiry ? daysLeft(now.expiry) : null;
   const sellable = info.access !== "hide" && info.plans.length > 0;
@@ -97,6 +98,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
   };
   const pay = async () => {
     if (!p || !t) return;
+    if (!buyerFilled(buyer)) return setError(buyer.name.trim() ? "Please choose your state for the bill first." : "Please enter the name for the bill first.");
     setBusy(true);
     setError("");
     setNote("");
@@ -193,19 +195,18 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
                 {!trial && <p className="pt-1 text-xs">Active until {day(t.until)}.{t.extraDays > 0 ? ` This includes ${t.extraDays} extra days, because your unused days are worth more than the price.` : ""}{p.action === "upgrade" ? ` Your new plan starts today.${t.credit ? "" : " The days left of your old plan were not paid online, so they are not taken off the price. Ask your admin if this is wrong."}` : ""}</p>}
               </dl>
               {info.autoPay && !trial && big && (
-                <label className="mt-4 flex max-w-xl items-start gap-2.5 text-sm text-slate-700"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" /> <span><b>Renew by itself.</b> Only with a card, because UPI auto-pay goes up to {inr(info.freeLimit)}. Without it you can pay now with UPI, card or net banking, and renew yourself later.</span></label>
+                <label className="mt-4 flex max-w-xl items-start gap-2.5 text-sm text-slate-700"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" /> <span><b>Renew by itself.</b> Only with a card, because UPI auto-pay does not work for this amount. Without it you can pay now with UPI, card or net banking, and renew yourself later.</span></label>
               )}
               {useAuto && (
                 <p className="mt-4 max-w-xl text-sm text-slate-600">
                   {trial ? <>Add a card or UPI app (scan the code) to start. Your bank may take ₹5 to check it and gives it back. </> : null}
                   <b className="text-slate-900">Auto-pay:</b> {inr(later)} is taken {trial ? `on ${day(inDays(info.trialDays))}` : `on ${day(t.until)}`}, and then every {TERM_NAME[months].replace("1 ", "")}, until you turn it off. You can do that any time in Settings → Plan{trial ? ", also before the first payment" : ""}.
-                  {later > info.freeLimit && <> For this amount only a card works, and your bank asks you to <b className="text-slate-900">approve every payment</b>.</>}
+                  {big && <> For this amount only a card works{later > info.freeLimit ? ", and" : "."}</>}{later > info.freeLimit && <> your bank asks you to <b className="text-slate-900">approve every payment</b>.</>}
                 </p>
               )}
-              <button type="button" onClick={pay} disabled={!buyerFilled(buyer)} className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:bg-slate-300">
+              <button type="button" onClick={pay} className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:bg-slate-300">
                 {busy && <Loader2 size={16} className="animate-spin" />} {trial ? `Turn on auto-pay and start ${info.trialDays} free days` : `Pay ${inr(total)}`}
               </button>
-              {!buyerFilled(buyer) && <p className="mt-2 text-xs text-slate-500">Fill in the name and state to go on.</p>}
             </div>
           )}
         </fieldset>
