@@ -80,7 +80,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
       const win = await openRazorpay({
         key: d.keyId, order_id: d.orderId, amount: d.paise, currency: "INR",
         name: brand.name, description: `Add ${inr(d.amount)} balance`,
-        prefill: { name: d.name }, theme: { color: brand.primaryColor },
+        prefill: d.prefill, theme: { color: brand.primaryColor },
         handler: finish,
         modal: { ondismiss: () => setBusy(false) },
       });

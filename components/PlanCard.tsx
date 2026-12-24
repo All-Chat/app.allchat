@@ -37,6 +37,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [checking, setChecking] = useState(false);
   const [done, setDone] = useState("");
 
   const call = useCallback(async (method: string, body?: unknown) => {
@@ -52,8 +53,10 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
       if (first) setBuyer((b) => ({ ...b, ...d.buyer }));
       // Ends soon without auto-pay: show the plans at once
       if (first && !d.auto && d.current?.expiry && daysLeft(d.current.expiry) <= 30) setOpen(true);
+      return d;
     } catch (e) {
       setFailed((e as Error).message);
+      return null;
     }
   }, [call]);
   useEffect(() => {
@@ -80,17 +83,22 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
 
   const finish = async (r: Paid & { razorpay_subscription_id?: string }) => {
     setBusy(true);
+    setChecking(true);
     let ok = false;
     try {
-      const d = await call("PUT", r);
-      if (!d.paid) throw new Error();
-      ok = true;
+      // Banks often need some seconds to confirm: ask for about a minute
+      for (let i = 0; i < 12 && !ok; i++) {
+        if (i) await new Promise((next) => setTimeout(next, 5000));
+        ok = !!(await call("PUT", r)).paid;
+      }
+      if (!ok) throw new Error();
       setDone(trial ? `Your free trial is on until ${day(inDays(info.trialDays))}.` : `Thank you! Your ${p?.name} plan is active until ${t ? day(t.until) : ""}. ${pass ? "You can log in now." : "Your bill is in Billing."}`);
       setPick("");
     } catch {
       // The money is safe: the server asks Razorpay again by itself
       setNote("Your payment is being checked. Everything starts by itself in a few minutes, so please don't pay again.");
     }
+    setChecking(false);
     setBusy(false);
     await load();
     // The signup page goes on to the account, so there it has to be sure
@@ -108,9 +116,20 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
       const win = await openRazorpay({
         key: d.keyId, ...(d.subscriptionId ? { subscription_id: d.subscriptionId } : { order_id: d.orderId, amount: d.paise, currency: "INR" }),
         name: brand.name, description: `${p.name} plan, ${TERM_NAME[months]}`,
-        prefill: { name: d.name }, theme: { color: brand.primaryColor },
+        prefill: d.prefill, theme: { color: brand.primaryColor },
         handler: finish,
-        modal: { ondismiss: () => setBusy(false) },
+        modal: {
+          ondismiss: async () => {
+            // Paid in the UPI app and closed this window: look before saying nothing happened
+            const now = trial ? await load() : null;
+            setBusy(false);
+            if (now && !now.trialWaiting && now.current?.active) {
+              setDone(`Your free trial is on until ${now.current.expiry ? day(now.current.expiry) : ""}.`);
+              setPick("");
+              onPaid?.();
+            }
+          },
+        },
       });
       win.on("payment.failed", (r) => setError(r.error?.description || "The payment failed. You can try again."));
       win.open();
@@ -164,6 +183,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
       {!sellable && !pass && now.expiry && <p className="mt-3 text-sm text-slate-600">To renew or change it, please ask your admin.</p>}
       {!sellable && pass && <p className="p-6 text-center text-sm text-slate-600">Please ask your admin to renew your plan.</p>}
       {done && <p role="status" className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{done}</p>}
+      {checking && <p role="status" className="mt-4 flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-800"><Loader2 size={16} className="animate-spin" /> We are checking your payment with the bank. Please keep this page open.</p>}
       {note && <p role="status" className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">{note}</p>}
 
       {open && sellable && (
@@ -199,7 +219,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
               )}
               {useAuto && (
                 <p className="mt-4 max-w-xl text-sm text-slate-600">
-                  {trial ? <>Add a card or UPI app (scan the code) to start. Your bank may take ₹5 to check it and gives it back. </> : null}
+                  {trial ? <>To start, scan the UPI code or add a card in the next window. On a computer, click <b className="text-slate-900">Show QR</b> there. Razorpay takes ₹5 to check your bank and sends it back by itself. </> : null}
                   <b className="text-slate-900">Auto-pay:</b> {inr(later)} is taken {trial ? `on ${day(inDays(info.trialDays))}` : `on ${day(t.until)}`}, and then every {TERM_NAME[months].replace("1 ", "")}, until you turn it off. You can do that any time in Settings → Plan{trial ? ", also before the first payment" : ""}.
                   {big && <> For this amount only a card works{later > info.freeLimit ? ", and" : "."}</>}{later > info.freeLimit && <> your bank asks you to <b className="text-slate-900">approve every payment</b>.</>}
                 </p>
