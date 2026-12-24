@@ -320,7 +320,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       });
       const data = await res.json();
       if (data.success) {
-        toast.success(data.message);
+        toast.success(action === "approve" ? `${data.message}. Next: open Number Setup to make the number ready.` : data.message);
         fetchRequests();
         fetchUsers();
       } else { toast.error(data.message || "Failed to process request"); }
@@ -575,6 +575,9 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                 </Link>
                 <Link href="/admin/campaign-management" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-emerald-200 text-[#0aa955] text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-emerald-50 transition-all w-full sm:w-auto">
                   <ClipboardList size={16} /> Campaign Management
+                </Link>
+                <Link href="/admin/number-setup" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-sky-200 text-sky-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-sky-50 transition-all w-full sm:w-auto">
+                  <Phone size={16} /> Number Setup
                 </Link>
                 <Link href="/admin/workers" className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-amber-200 text-amber-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-amber-50 transition-all w-full sm:w-auto">
                   <Cpu size={16} /> Workers
