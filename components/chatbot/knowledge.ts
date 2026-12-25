@@ -484,7 +484,7 @@ GOOGLE SHEETS INTEGRATION:
 AllChat can integrate with Google Sheets to exchange and maintain campaign, customer, form, and reporting information.
 
 To manage integrations:
-Go to Integrations (in the top of the sidebar).
+Go to Integrations (at the bottom of the sidebar, under Account).
 
 Google Sheets integration can be used for:
 - Campaign audiences
@@ -676,7 +676,7 @@ If a form does not work:
 
 TROUBLESHOOTING - GOOGLE SHEETS NOT SYNCHRONIZING:
 If Google Sheets data is not synchronizing:
-1. Go to Integrations (in the top of the sidebar).
+1. Go to Integrations (at the bottom of the sidebar, under Account).
 2. Check whether Google Sheets is connected.
 3. Check the connected Google account.
 4. Verify the selected spreadsheet.
@@ -983,11 +983,20 @@ INTEGRATIONS PAGE:
 The Integrations page connects AllChat with apps you already use for chat, sales, payments and automation.
 
 To open it:
-Go to Integrations (in the top of the sidebar).
+Go to Integrations (at the bottom of the sidebar, under Account).
 
 You can search apps and filter by All apps, Available now, Connected or Coming soon. Integrations available now include WhatsApp Business API, Meta Commerce Catalog, Razorpay, Google Sheets, Excel and CSV import, AllChat Forms, Google Forms, Typeform, Jotform, AllChat AI Agent, Zapier, Make, Pabbly Connect, n8n, Outgoing Webhooks, the AllChat REST API, Slack and Microsoft Teams. Apps such as Shopify, WooCommerce, HubSpot, Zoho CRM, Instagram and Stripe are coming soon, and you can request them from the page.
 
 Some integrations, such as Google Sheets, can be turned off for your account by your administrator.
+
+GOOGLE BUSINESS:
+The Google Business section manages your business on Google Search and Maps. Press Connect with Google once. It contains:
+- Overview & Tips: your rating, how many people found you, and key points to improve
+- Google Profile: description, phone, website, WhatsApp button, opening hours, holidays, categories and services
+- Google Reviews: read and answer reviews
+- Google Posts: news, offers and events
+- Google Photos: add and delete photos
+- Nearby Comparison: your stars and reviews against similar businesses within 1 to 20 km
 
 SHEET SYNC:
 The Sheets section works with Google Sheets. It contains:

@@ -15,7 +15,7 @@ export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
  * If the user is a sub-user (has parentTenantId), return the Parent Tenant.
  * Otherwise, return the user themselves.
  */
-async function getPayer(userId: string) {
+export async function getPayer(userId: string) {
   await connectDB();
   const user = await User.findById(userId);
   if (!user) return null;

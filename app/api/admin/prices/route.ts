@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Admin Panel → Prices (AllChat admin only): what a message costs in every country. */
 import { connectDB } from "@/lib/mongodb";
+import BillingProfile from "@/models/BillingProfile";
 import { CARDS, cardAt, COUNTRIES, OTHER, type Price } from "@/lib/meta-rates";
 import { adminAccess, adminDenied } from "@/lib/platform-admin-server";
 import { fullList, savePrices } from "@/lib/price-list";
+import { cleanSearchPrice, searchPriceForAll } from "@/lib/nearby-price";
 import { liftCustomerPrices } from "@/lib/reseller-prices";
 
 async function denied() {
@@ -14,18 +16,24 @@ async function denied() {
 }
 const answer = async () => {
   const now = cardAt();
-  return Response.json({ success: true, countries: await fullList(), card: now.from, next: CARDS.find((c) => c.from > now.from)?.from || null });
+  return Response.json({ success: true, countries: await fullList(), nearbySearch: await searchPriceForAll(), card: now.from, next: CARDS.find((c) => c.from > now.from)?.from || null });
 };
 
 export async function GET() {
   return (await denied()) || answer();
 }
 
-/** { prices: { IN: { marketing, utility, authentication } | null } }; null = what Meta charges */
+/** { nearbySearch: 5 } = what one nearby search costs; or { prices: { IN: { marketing, utility, authentication } | null } }; null = what Meta charges */
 export async function POST(req: Request) {
   const no = await denied();
   if (no) return no;
-  const { prices } = await req.json().catch(() => ({}));
+  const { prices, nearbySearch } = await req.json().catch(() => ({}));
+  if (nearbySearch !== undefined) {
+    const price = cleanSearchPrice(nearbySearch);
+    if (price === null) return Response.json({ success: false, message: "Enter a price from ₹0 to ₹10,000" }, { status: 400 });
+    await BillingProfile.updateOne({ _id: "allchat" }, { $set: { nearbySearchPrice: price } }, { upsert: true });
+    return answer();
+  }
   const known = new Map([...COUNTRIES, OTHER].map((c) => [c.iso, c.name]));
   const clean: Record<string, Price | null> = {};
   for (const [iso, p] of Object.entries((prices && typeof prices === "object" ? prices : {}) as Record<string, any>)) {

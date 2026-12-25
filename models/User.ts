@@ -281,6 +281,9 @@ const UserSchema = new mongoose.Schema(
       default: 0,
     },
 
+    /** What one nearby search costs this account. null = the price for everybody (lib/nearby-price.ts) */
+    nearbySearchPrice: { type: Number, default: null },
+
     /** true: every country, also India, costs what the price list says. false: India costs the prices above, as agreed before */
     usesPriceList: { type: Boolean, default: false },
     /** More than 0: only the countries below can be messaged */

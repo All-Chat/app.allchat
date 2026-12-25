@@ -7,9 +7,9 @@ import { BarChart3, IndianRupee, Settings2, Users } from "lucide-react";
 
 const GROUPS = [
   { label: "Users", icon: Users, pages: [["/admin/billing", "Users"]] },
-  { label: "Plans and money", icon: IndianRupee, pages: [["/admin/plans", "Plans"], ["/admin/prices", "Message prices"], ["/admin/bills", "Bills"]] },
+  { label: "Plans and money", icon: IndianRupee, pages: [["/admin/plans", "Plans"], ["/admin/prices", "Prices"], ["/admin/bills", "Bills"]] },
   { label: "Reports", icon: BarChart3, pages: [["/admin/reseller-reports", "Resellers"], ["/admin/campaign-management", "Campaigns"]] },
-  { label: "Setup", icon: Settings2, pages: [["/admin/number-setup", "WhatsApp numbers"], ["/admin/email", "Email"], ["/admin/workers", "Workers"]] },
+  { label: "Setup", icon: Settings2, pages: [["/admin/number-setup", "WhatsApp numbers"], ["/admin/menu", "Menu order"], ["/admin/email", "Email"], ["/admin/workers", "Workers"]] },
 ];
 
 export default function AdminNav() {

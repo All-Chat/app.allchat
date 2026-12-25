@@ -10,6 +10,7 @@ import { ShieldCheck, X, ChevronDown, Search, Lock, Sparkles } from "lucide-reac
 import { useSession } from "next-auth/react";
 import { topLinks, categories, bottomLinks, allNavLinks, type NavLink, type NavCategory } from "./navConfig";
 import { useBrand } from "./BrandProvider";
+import { orderedMenu } from "@/lib/menu-order";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { useHiddenLinks, isLinkDisabled as linkDisabled, isPathDisabled } from "./useHiddenLinks";
 
@@ -37,7 +38,7 @@ export default function Sidebar() {
   const sidebarAppName = brand.appTitle;
 
   // Links the admin disabled for this user (re-read on every navigation so changes apply quickly)
-  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending, canAddUsers, canChangePlan } = useHiddenLinks(pathname);
+  const { hiddenLinks: adminHidden, removedLinks, blockedLinks: adminBlocked, isReseller, termsPending, canAddUsers, canChangePlan, menuOrder } = useHiddenLinks(pathname);
   // Until the Terms are accepted, every page except Settings is locked
   const termsLocked = termsPending ? allNavLinks.map((l) => l.href).filter((h) => h !== "/settings") : [];
   const hiddenLinks = termsLocked.length ? [...adminHidden, ...termsLocked] : adminHidden;
@@ -46,10 +47,11 @@ export default function Sidebar() {
 
   // Hidden (removed) links and sections disappear from the sidebar completely.
   const isRemoved = (href: string, catTitle?: string) => linkDisabled(removedLinks, href, catTitle);
-  const visibleTopLinks = topLinks.filter((l) => !isRemoved(l.href));
-  const visibleBottomLinks = bottomLinks.filter((l) => !isRemoved(l.href));
+  const menu = orderedMenu({ top: topLinks, categories, bottom: bottomLinks }, menuOrder);
+  const visibleTopLinks = menu.top.filter((l) => !isRemoved(l.href));
+  const visibleBottomLinks = menu.bottom.filter((l) => !isRemoved(l.href));
 
-  const visibleCategories = categories
+  const visibleCategories = menu.categories
     .map((cat) => {
       if (cat.title === "Team" && !hasTeamAccess) return null;
       if (removedLinks.includes(`category:${cat.title}`)) return null;

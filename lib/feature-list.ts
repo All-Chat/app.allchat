@@ -1,6 +1,6 @@
 /** Every feature of AllChat in plain words, with its menu pages and limits, for the Features page of the admin and reseller panels. Safe for the browser. */
 import { categories } from "@/components/navConfig";
-import { firstLimit, type LimitResource } from "@/lib/limitResources";
+import { firstLimit, openLimit, type LimitResource } from "@/lib/limitResources";
 
 export type Feature = { id: string; label: string; what: string; links: string[]; limits: LimitResource[] };
 export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
@@ -55,9 +55,13 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
   ] },
   { label: "Facebook and Instagram", features: [
     { id: "social", label: "Social media", what: "Posts, messages and comments", links: ["/social/accounts", "/social/publish", "/social/calendar", "/social/inbox", "/social/comments", "/social/insights"], limits: ["socialAccounts", "socialPosts", "socialReplies", "commentWorkflows"] },
-    { id: "greviews", label: "Google reviews", what: "Read and answer Google reviews", links: ["/google-reviews"], limits: ["googleReplies"] },
     { id: "ads", label: "Meta ads", what: "Make and follow ads", links: ["/meta-ads", "/meta-ads/create", "/meta-ads/performance", "/meta-ads/results", "/meta-ads/billing"], limits: ["metaAdCampaigns"] },
     { id: "leadads", label: "Lead ads", what: "Leads from Facebook and Instagram forms", links: ["/lead-ads", "/lead-ads/forms", "/lead-ads/settings"], limits: ["leadWhatsApp"] },
+  ] },
+  { label: "Google Business", features: [
+    { id: "gbusiness", label: "Google Business", what: "Profile, posts, photos and tips for a better rating", links: ["/google-business", "/google-business/profile", "/google-business/posts", "/google-business/photos"], limits: ["googleAccounts", "googleChanges", "googlePosts", "googlePhotos"] },
+    { id: "greviews", label: "Google reviews", what: "Read and answer Google reviews", links: ["/google-reviews"], limits: ["googleReplies"] },
+    { id: "gcompare", label: "Nearby comparison", what: "Stars and reviews of others in the same area", links: ["/google-business/compare"], limits: ["googleCompare"] },
   ] },
   { label: "Account", features: [
     { id: "numbers", label: "WhatsApp numbers", what: "How many numbers, and alerts about them", links: [], limits: ["whatsappNumbers", "whatsappAlerts"] },
@@ -87,7 +91,7 @@ export function switchFeature(f: Feature, a: Access, on: boolean, most: (key: st
   const limits = { ...a.limits };
   for (const k of f.limits) {
     if (!on) limits[k] = { max: 0, period: "total" };
-    else if (none(limits[k] || firstLimit(k))) limits[k] = most(k) || { max: -1, period: "unlimited" };
+    else if (none(limits[k] || firstLimit(k))) limits[k] = most(k) || openLimit(k);
   }
   const rest = (list: string[]) => writtenOut(list).filter((l) => !f.links.includes(l));
   return { limits, removed: rest(a.removed), disabled: on ? rest(a.disabled) : [...rest(a.disabled), ...f.links] };

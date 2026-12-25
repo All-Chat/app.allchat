@@ -579,9 +579,9 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
               </div>
               {!(gInfo.clientId && gInfo.secretSet) && saved.brandUrl && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                  <p className="font-bold">Using AllChat&apos;s Google app? Add this redirect URI to AllChat&apos;s Google Cloud app once</p>
+                  <p className="font-bold">Using AllChat&apos;s Google app? Add these redirect URIs to AllChat&apos;s Google Cloud app once</p>
                   <p className="mt-0.5">console.cloud.google.com → APIs &amp; Services → Credentials → AllChat&apos;s OAuth client → Authorized redirect URIs:</p>
-                  <div className="mt-1.5"><CopyText value={`https://${saved.brandUrl}/api/google-sheets/callback`} /></div>
+                  <div className="mt-1.5 space-y-1.5"><CopyText value={`https://${saved.brandUrl}/api/google-sheets/callback`} /><CopyText value={`https://${saved.brandUrl}/api/google-business/callback`} /></div>
                 </div>
               )}
               <details className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
@@ -594,8 +594,10 @@ export default function WhiteLabelTab({ userId, onClose }: { userId: string; onC
                 <div className="mt-2 space-y-1.5 pl-5">
                   <p>Authorized JavaScript origin:</p>
                   <CopyText value={saved.brandUrl ? `https://${saved.brandUrl}` : "https://(save the domain first)"} />
-                  <p className="pt-1">Authorized redirect URI:</p>
+                  <p className="pt-1">Authorized redirect URIs:</p>
                   <CopyText value={saved.brandUrl ? `https://${saved.brandUrl}/api/google-sheets/callback` : "https://(save the domain first)/api/google-sheets/callback"} />
+                  <CopyText value={saved.brandUrl ? `https://${saved.brandUrl}/api/google-business/callback` : "https://(save the domain first)/api/google-business/callback"} />
+                  <p>The second one is for Google Business. For that, Google must also approve the client&apos;s own project for the Business Profile APIs.</p>
                 </div>
                 <p className="mt-2 pl-5">4. Paste the Client ID and Client Secret below.</p>
               </details>

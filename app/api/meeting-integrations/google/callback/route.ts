@@ -9,7 +9,7 @@ import { requestOrigin } from "@/lib/request-origin";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const back = (status: string, message?: string, feature?: string) => {
-    const to = new URL(feature === "reviews" ? "/google-reviews" : "/integrations", requestOrigin(req));
+    const to = new URL("/integrations", requestOrigin(req));
     to.searchParams.set("google", status);
     if (feature) to.searchParams.set("feature", feature);
     if (message) to.searchParams.set("message", message.slice(0, 200));
