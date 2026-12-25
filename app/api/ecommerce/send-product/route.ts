@@ -8,6 +8,7 @@
    - catalog      : "View catalog" message with a product thumbnail
    ============================================================================ */
 
+import { chargeNormalMessage } from "@/lib/normal-messages";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 
@@ -136,6 +137,7 @@ export async function POST(request: NextRequest) {
       sentBy: String((session?.user as any)?.originalId || userId),
     }).catch((e: any) => console.warn("Message save failed:", e?.message));
 
+    await chargeNormalMessage(userId, phone, "Live Chat Product Message Charge", { from: "chat" });
     return NextResponse.json({ success: true, wamid, message: "Sent." });
   } catch (error: any) {
     console.error("send-product error:", error?.meta || error);

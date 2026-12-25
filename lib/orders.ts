@@ -20,6 +20,10 @@ import mongoose from "mongoose";
 import Order from "@/models/Order";
 import Product from "@/models/Product";
 import Message from "@/models/Message";
+import Template from "@/models/Template";
+import Transaction from "@/models/Transaction";
+import { deductBalance, hasSufficientBalanceForCategory } from "@/lib/billing";
+import { chargeNormalMessage } from "@/lib/normal-messages";
 import User from "@/models/User";
 import CommerceSettings from "@/models/CommerceSettings";
 import { COMMERCE_GRAPH_VERSION, resolveWhatsAppCredentials } from "@/lib/commerce";
@@ -596,6 +600,7 @@ export async function notifyStatus(order: any): Promise<{ notified: boolean; via
   try {
     if (await insideServiceWindow(String(order.userId), order.phone)) {
       await sendOrderText(ctx, order.phone, builder(order));
+      await chargeNormalMessage(ctx.userId, order.phone, "Order Update Message Charge", { from: "orders", orderNumber: order.orderNumber });
       return { notified: true, via: "chat" };
     }
     const settings = await getCommerceSettings(String(order.userId));
@@ -608,7 +613,23 @@ export async function notifyStatus(order: any): Promise<{ notified: boolean; via
     }
     const params = [order.customerName || "there", `#${order.orderNumber}`];
     if (order.status === "SHIPPED") params.push(order.trackingUrl || order.trackingNumber || "We'll share tracking soon");
-    await sendOrderTemplate(ctx, order.phone, template, settings.templateLanguage || "en", params);
+    const language = settings.templateLanguage || "en";
+    // The template price of the customer's country, like every other template
+    const saved: any = await Template.findOne({ userId: order.userId, name: template }).sort({ updatedAt: -1 }).select("category").lean();
+    const category = String(saved?.category || "UTILITY").toUpperCase();
+    const cost = await hasSufficientBalanceForCategory(ctx.userId, category, order.phone);
+    if (!cost.sufficient) return { notified: false, error: "The balance is too low for this message. Please add balance, then send the update again." };
+    const wamid = await sendOrderTemplate(ctx, order.phone, template, language, params);
+    if (cost.price > 0) {
+      await deductBalance(ctx.userId, cost.price);
+      const owner: any = await User.findById(ctx.userId).select("parentTenantId").lean();
+      const payer: any = owner?.parentTenantId ? await User.findOne({ tenantId: owner.parentTenantId }).select("_id").lean() : null;
+      await Transaction.create({
+        userId: payer?._id || ctx.userId, type: "campaign", amount: cost.price, status: "success",
+        description: `Order update: #${order.orderNumber} ${String(order.status).toLowerCase()}`,
+        metadata: { phone: order.phone, templateName: template, category, wamid, source: "orders" },
+      }).catch((e: any) => console.warn("[orders] transaction:", e?.message));
+    }
     return { notified: true, via: "template" };
   } catch (error: any) {
     return { notified: false, error: error.message };

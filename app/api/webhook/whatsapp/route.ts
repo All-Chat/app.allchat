@@ -22,6 +22,7 @@ import { captureAdReferral } from "@/lib/ad-referrals";
 import { getAgentResponse } from "@/lib/ai-agent";
 import { whatsAppVoiceText } from "@/lib/voice-notes";
 import { HEALTH_FIELDS } from "@/lib/number-health";
+import { chargeNormalMessage } from "@/lib/normal-messages";
 import { handOver } from "@/lib/work/hand-over";
 import {
   startAppointmentBooking,
@@ -88,118 +89,7 @@ async function upsertSession(phone: string, userId: string, updateData: any) {
 // ===========================================================================
 // CHARGE OUTGOING MESSAGE — WITH FREE QUOTA SUPPORT
 // ===========================================================================
-async function chargeOutgoingMessage(
-  userId: string,
-  phone: string,
-  description: string = "Outgoing Message Charge"
-) {
-  try {
-    const user = await User.findById(userId).select(
-      "name balance outgoingMessageBillingEnabled pricePerOutgoingMessage freeOutgoingMessages outgoingMessagesSent parentTenantId tenantId isTenant"
-    );
-
-    if (!user) return;
-
-    let enabled = user.outgoingMessageBillingEnabled;
-    let price = Number(user.pricePerOutgoingMessage || 0);
-    let payerId: any = user._id;
-    let source = "self";
-
-    if (user.parentTenantId) {
-      const parent = await User.findOne({
-        tenantId: user.parentTenantId,
-      }).select(
-        "name balance outgoingMessageBillingEnabled pricePerOutgoingMessage"
-      );
-
-      if (parent) {
-        payerId = parent._id;
-
-        if (!enabled) {
-          enabled = parent.outgoingMessageBillingEnabled;
-          price = Number(parent.pricePerOutgoingMessage || 0);
-          source = "parent (fallback)";
-        } else {
-          source = "self (sub-user own)";
-        }
-      }
-    }
-
-    if (!enabled) {
-      await User.updateOne(
-        { _id: user._id },
-        { $inc: { outgoingMessagesSent: 1 } }
-      );
-      return;
-    }
-
-    const freeQuota = Number(user.freeOutgoingMessages || 0);
-    const alreadySent = Number(user.outgoingMessagesSent || 0);
-
-    if (freeQuota > 0 && alreadySent < freeQuota) {
-      await User.updateOne(
-        { _id: user._id },
-        { $inc: { outgoingMessagesSent: 1 } }
-      );
-
-      await Transaction.create({
-        userId: payerId,
-        type: "debit",
-        amount: 0,
-        description: `${description} (FREE — quota ${alreadySent + 1}/${freeQuota})`,
-        status: "success",
-        createdAt: new Date(),
-        metadata: {
-          phone,
-          source,
-          free: true,
-          quotaUsed: alreadySent + 1,
-          quotaTotal: freeQuota,
-        },
-      });
-
-      await Cache.deleteOne({ key: `billing:${payerId}` }).catch(() => {});
-      await Cache.deleteOne({ key: `dashboard:${payerId}` }).catch(() => {});
-      return;
-    }
-
-    if (price <= 0) {
-      await User.updateOne(
-        { _id: user._id },
-        { $inc: { outgoingMessagesSent: 1 } }
-      );
-      return;
-    }
-
-    await User.updateOne({ _id: payerId }, { $inc: { balance: -price } });
-
-    await User.updateOne(
-      { _id: user._id },
-      { $inc: { outgoingMessagesSent: 1 } }
-    );
-
-    await Transaction.create({
-      userId: payerId,
-      type: "debit",
-      amount: price,
-      description,
-      status: "success",
-      createdAt: new Date(),
-      metadata: {
-        phone,
-        source,
-        paid: true,
-        quotaUsed: alreadySent + 1,
-        quotaTotal: freeQuota,
-      },
-    });
-
-    await Cache.deleteOne({ key: `billing:${payerId}` }).catch(() => {});
-    await Cache.deleteOne({ key: `dashboard:${payerId}` }).catch(() => {});
-  } catch (err) {
-    console.error("Error charging outgoing message:", err);
-  }
-}
+const chargeOutgoingMessage = chargeNormalMessage;
 
 // ===========================================================================
 // OUTGOING MESSAGE PAYLOAD BUILDER
