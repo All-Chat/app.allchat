@@ -273,7 +273,7 @@ export async function GET() {
       leadTypes: normalizedLeadTypes,
       // Has the admin given this account new lead alerts, and does it get alerts on WhatsApp?
       leadAlerts: await leadAlertsAllowed(context.user),
-      alertPhone: !!(context.user as any).alerts?.phone,
+      alertPhone: !!(context.user as any).alerts?.phone && (context.user as any).alerts.whatsapp !== false,
     });
   } catch (error: any) {
     console.error("GET Lead Types Error:", error);

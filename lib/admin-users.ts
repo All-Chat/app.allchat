@@ -62,7 +62,7 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "integrations": return body.hideIntegrations ? "Integrations hidden" : "Integrations shown";
     case "integrationApps": return `Integration apps changed (${(body.disabledIntegrations || []).length} blocked)`;
     case "msgBilling": return `Message billing ${body.outgoingMessageBillingEnabled ? `on at ₹${body.pricePerOutgoingMessage}` : "off"}, ${body.freeOutgoingMessages || 0} free`;
-    case "nearbySearchPrice": return `Nearby search: ${body.nearbySearchPrice === null ? "usual price" : `₹${body.nearbySearchPrice} each`}`;
+    case "nearbySearchPrice": return `Google Business search: ${body.nearbySearchPrice === null ? "usual price" : `₹${body.nearbySearchPrice} each`}`;
     case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
     case "disconnectGoogle": return "Google account disconnected";
     case "panelPassword": return body.panelPassword ? "Panel password set" : "Panel password removed";

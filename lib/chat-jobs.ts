@@ -114,7 +114,7 @@ export async function dailySummaries(): Promise<number> {
     const main = (await teamOf(a.key)).find((m) => m.main), user: any = main && (await User.findById(main.id).select(USER_FIELDS).lean());
     if (!user || !(await checkLimit(main!.id, "dailySummaries")).allowed) continue;
     const text = dayText(await dayNumbers(a.key));
-    const result = user.alerts?.phone ? await sendAlertMessage(user, text) : "Write your WhatsApp number in Settings → Alerts first";
+    const result = user.alerts?.whatsapp === false ? "Alerts to your WhatsApp are switched off in Settings → Alerts" : user.alerts?.phone ? await sendAlertMessage(user, text) : "Write your WhatsApp number in Settings → Alerts first";
     await ChatOptions.updateOne({ _id: a._id }, { $set: { dailyNote: result === "sent" ? "" : result } });
     await pushTo([main!.id], { title: "Your day in AllChat", body: text, url: "/tenant/report", tag: "daily" }).catch(() => {});
     await incrementUsage(main!.id, "dailySummaries");

@@ -48,7 +48,7 @@ export async function paidSearch<T>(userId: string, words: string, search: () =>
   if (done.empty) await giveBack(payer._id, price);
   if (done.empty || !price) return { data: done.data, paid: 0 };
   // The money is taken and the answer is here: a problem with the list of payments must not lose it
-  await Transaction.create({ userId: payer._id, type: "debit", amount: price, description: "Nearby Search", status: "success", createdAt: new Date(), metadata: { source: "nearby-search", query: words, by: String(userId) } }).catch((e) => console.error("[nearby] payment list:", e?.message));
+  await Transaction.create({ userId: payer._id, type: "debit", amount: price, description: "Google Business Search", status: "success", createdAt: new Date(), metadata: { source: "nearby-search", query: words, by: String(userId) } }).catch((e) => console.error("[nearby] payment list:", e?.message));
   await Cache.deleteMany({ key: { $in: [`billing:${payer._id}`, `dashboard:${payer._id}`] } }).catch(() => {});
   return { data: done.data, paid: price };
 }

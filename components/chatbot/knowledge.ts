@@ -990,13 +990,13 @@ You can search apps and filter by All apps, Available now, Connected or Coming s
 Some integrations, such as Google Sheets, can be turned off for your account by your administrator.
 
 GOOGLE BUSINESS:
-The Google Business section manages your business on Google Search and Maps. Press Connect with Google once. It contains:
-- Overview & Tips: your rating, how many people found you, and key points to improve
-- Google Profile: description, phone, website, WhatsApp button, opening hours, holidays, categories and services
-- Google Reviews: read and answer reviews
-- Google Posts: news, offers and events
-- Google Photos: add and delete photos
+The Google Business section shows how your business does on Google Maps. You do not sign in to Google: write the name and city of your business once and choose it. It contains:
+- Overview & Tips: your rating, others near you, and key points to improve
+- Google Reviews: read your reviews. Press Update now to get the newest ones. To answer a review, press Answer on Google
+- Improve My Rating: your next goal, key points, a to-do list whose ticks are saved, and messages to copy. It uses no searches
 - Nearby Comparison: your stars and reviews against similar businesses within 1 to 20 km
+
+Your business and its loaded reviews stay saved, so you find it only once. Finding your business, loading or updating reviews and comparing use 1 search each. Your profile, opening hours, posts and photos are changed on Google itself.
 
 SHEET SYNC:
 The Sheets section works with Google Sheets. It contains:

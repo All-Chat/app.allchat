@@ -157,15 +157,14 @@ export function verifyState(state: string): { userId: string; feature: string } 
 }
 
 /** Ask for the given features' permissions, keeping the ones already granted. */
-export function googleAuthUrl(c: GoogleCreds, redirectUri: string, state: string, scopes: string[], chooseAccount = false) {
+export function googleAuthUrl(c: GoogleCreds, redirectUri: string, state: string, scopes: string[]) {
   const p = new URLSearchParams({
     client_id: c.clientId,
     redirect_uri: redirectUri,
     response_type: "code",
     scope: Array.from(new Set(["openid", "email", ...scopes])).join(" "),
     access_type: "offline",
-    // To add a second Google account, Google must ask which one
-    prompt: chooseAccount ? "select_account consent" : "consent",
+    prompt: "consent",
     include_granted_scopes: "true",
     state,
   });

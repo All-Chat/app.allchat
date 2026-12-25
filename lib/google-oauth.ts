@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Which Google Cloud app (OAuth client) to use for Google Sheets and Google Business.
+ * Which Google Cloud app (OAuth client) to use for Google Sheets.
  *
  *   - On a white label domain whose owner added their own Google app (White Label tab),
  *     use theirs: Google's consent screen then shows the client's name, and the user
@@ -18,7 +18,6 @@ import { decryptSecret } from "@/lib/totp";
 export type GoogleApp = { clientId: string; clientSecret: string; redirectUri: string; ownerId: string | null; host: string | null };
 
 const CALLBACK_PATH = "/api/google-sheets/callback";
-export const BUSINESS_CALLBACK = "/api/google-business/callback";
 
 function allchatApp(): GoogleApp {
   return {
@@ -49,11 +48,7 @@ function ownerApp(owner: any): GoogleApp | null {
 }
 
 /** For the connect flow: the app for the domain the user is on. */
-export async function googleAppForHost(host: string, path = CALLBACK_PATH): Promise<GoogleApp> {
-  const app = await appForHost(host);
-  return { ...app, redirectUri: app.redirectUri.replace(CALLBACK_PATH, path) };
-}
-async function appForHost(host: string): Promise<GoogleApp> {
+export async function googleAppForHost(host: string): Promise<GoogleApp> {
   // Loaded only here (web requests), so background workers don't pull in the white label code
   const { findBrandOwnerByHost } = await import("@/lib/whitelabel");
   const owner = await findBrandOwnerByHost(host).catch(() => null);

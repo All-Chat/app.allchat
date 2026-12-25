@@ -250,8 +250,8 @@ export async function GET(req: Request) {
       });
 
       const nearby = (await Transaction.find({ userId: { $in: userIdsToQuery }, "metadata.source": "nearby-search", status: "success" }).select("amount createdAt metadata.query").sort({ createdAt: -1 }).limit(500).lean()).map((t: any) => ({
-        _id: t._id, type: "usage", amount: t.amount, description: "Nearby Search", status: "success", createdAt: t.createdAt,
-        metadata: { campaignName: `Nearby search: ${t.metadata?.query || ""}`, templateName: "", phone: "1 search" },
+        _id: t._id, type: "usage", amount: t.amount, description: "Google Business Search", status: "success", createdAt: t.createdAt,
+        metadata: { campaignName: `Google Business: ${t.metadata?.query || ""}`, templateName: "", phone: "1 search" },
       }));
 
       let combined = [...nearby, ...testUsages, ...campaignUsages, ...dripUsages, ...apptUsages];

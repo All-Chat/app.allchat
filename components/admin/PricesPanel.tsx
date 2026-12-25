@@ -76,10 +76,10 @@ export default function PricesPanel() {
   return (
     <div className="space-y-5">
       <form onSubmit={saveSearch} className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-sm">
-        <h2 className="text-base font-bold text-slate-900">Nearby search (Google Business)</h2>
-        <p className="mt-1">What one search costs. It is taken from the customer&apos;s balance. A search that fails or finds nobody costs nothing. 0 = free.</p>
+        <h2 className="text-base font-bold text-slate-900">Google Business search</h2>
+        <p className="mt-1">What one search costs: loading reviews, comparing with others, or finding the business. It is taken from the customer&apos;s balance. A search that fails or finds nobody costs nothing. 0 = free.</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 font-semibold text-slate-700">₹ <input required inputMode="decimal" aria-label="Price of one nearby search" value={search1 ?? d.nearbySearch.toFixed(2)} onChange={(e) => setSearch1(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-right font-semibold text-slate-900 outline-none focus:border-emerald-400" /></label>
+          <label className="flex items-center gap-1.5 font-semibold text-slate-700">₹ <input required inputMode="decimal" aria-label="Price of one Google Business search" value={search1 ?? d.nearbySearch.toFixed(2)} onChange={(e) => setSearch1(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-right font-semibold text-slate-900 outline-none focus:border-emerald-400" /></label>
           <button disabled={busy || search1 === null} className="rounded-lg bg-emerald-600 px-5 py-2 font-bold text-white hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500">Save</button>
           <span>For one account only: open it under Users, then Balance and prices, then Normal messages &amp; searches.</span>
         </div>
