@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import Agent from "@/models/Agent";
+import AgentSource from "@/models/AgentSource";
 import { pickAgentFields } from "@/lib/agentFields";
 
 async function currentUserId() {
@@ -48,6 +49,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     if (!deletedAgent) return NextResponse.json({ success: false, error: "Agent not found" }, { status: 404 });
 
+    await AgentSource.deleteMany({ agentId: id, userId });
     return NextResponse.json({ success: true, message: "Agent deleted successfully" });
   } catch (error) {
     return NextResponse.json({ success: false, error: (error as Error).message }, { status: 500 });

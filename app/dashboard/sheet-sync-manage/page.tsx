@@ -6,6 +6,7 @@
 import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Play, Pause, RefreshCw, Clock, Database, Loader2, 
@@ -20,6 +21,13 @@ function ManageContent() {
   const configId = searchParams.get("id");
 
   const [config, setConfig] = useState<any>(null);
+  const { countries } = useCountries();
+  const saveCountry = async (countryCode: string) => {
+    const d = await fetch("/api/sheet-importer/toggle-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ configId, countryCode }) }).then((r) => r.json()).catch(() => ({}));
+    if (!d.success) return toast.error(d.error || "Could not save the country. Please try again.");
+    setConfig((c: any) => ({ ...c, countryCode }));
+    toast.success("Country saved");
+  };
   const [loading, setLoading] = useState(true);
   
   const [rows, setRows] = useState<string[][]>([]);
@@ -244,6 +252,11 @@ function ManageContent() {
                 </button>
               </div>
             </div>
+
+            <label className="block border-t border-slate-100 pt-4 text-xs font-semibold text-slate-600">
+              Which country are numbers without a country code from?
+              <CountrySelect value={config?.countryCode || "91"} onChange={saveCountry} countries={countries} className="mt-1.5 block w-full sm:w-80 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900" />
+            </label>
 
             <div className="flex flex-col sm:flex-row justify-between items-center pt-4 border-t border-slate-100 gap-2">
               <div className="flex items-center gap-2">

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import CountrySelect from "@/components/CountryCode";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { RefreshCcw, Save, Kanban, BookUser, Tag, Users, Zap, Webhook, CheckCircle2, AlertTriangle, ArrowRight, MessageCircle, Send, Lock } from "lucide-react";
@@ -183,16 +184,10 @@ export default function LeadSyncSettingsPage() {
                     </select>
                   </div>
                   <div>
-                    <p className="mb-1 text-xs font-semibold text-slate-600">Country code for 10-digit numbers</p>
+                    <p className="mb-1 text-xs font-semibold text-slate-600">Country of numbers without a code</p>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm text-slate-500">+</span>
-                      <input
-                        value={wa.defaultCountryCode ?? "91"}
-                        onChange={(e) => setWa({ defaultCountryCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                        disabled={!canEditWa}
-                        className={`${input} w-24`}
-                      />
-                      <span className="text-[11px] text-slate-400">used when a lead types only 10 digits</span>
+                      <CountrySelect value={wa.defaultCountryCode || "91"} onChange={(c) => setWa({ defaultCountryCode: c })} disabled={!canEditWa} className={`${input} w-52`} />
+                      <span className="text-[11px] text-slate-400">used when a lead types no country code</span>
                     </div>
                   </div>
                 </div>

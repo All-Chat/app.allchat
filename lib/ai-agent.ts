@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { pipeline } from '@huggingface/transformers';
+import { withSources } from '@/lib/agent-sources';
 import { getEnabledProvider, providerReply } from '@/lib/ai-providers';
 
 /**
@@ -29,6 +30,8 @@ export interface AgentProfile {
   businessHours?: string;
   tone?: AgentTone | string;
   greeting?: string;
+  /** The saved agent whose PDFs and websites count, while a draft is tested */
+  sourcesFrom?: string;
 }
 
 export type AgentReplySource = 'smalltalk' | 'profile' | 'faq' | 'knowledge' | 'none';
@@ -489,7 +492,8 @@ const FAQ_MEANING = 0.6; // …if the questions also mean the same thing (embedd
 const SENTENCE_THRESHOLD = 0.48; // at or above this, a single matching sentence is sent as written
 const EXCERPT_THRESHOLD = 0.42; // if the model can't write a grounded reply, still answer with an excerpt above this
 
-export async function answerAgentMessage(userMessage: string, agent: AgentProfile): Promise<AgentAnswer> {
+export async function answerAgentMessage(userMessage: string, given: AgentProfile): Promise<AgentAnswer> {
+  let agent = given;
   const startedAt = Date.now();
   const message = (userMessage || '').trim();
   if (!message) return { reply: null, source: 'none' };
@@ -500,6 +504,8 @@ export async function answerAgentMessage(userMessage: string, agent: AgentProfil
   const profile = profileReply(message, agent);
   if (profile) return { reply: profile, source: 'profile' };
 
+  // Also what it learned from PDF files and websites
+  agent = await withSources(agent, message, 'own');
   const details = (agent.details || '').trim();
   if (!details) return { reply: null, source: 'none' };
 

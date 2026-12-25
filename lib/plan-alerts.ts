@@ -5,6 +5,7 @@ import { addAlert } from "@/lib/alerts";
 import AutoPay from "@/models/AutoPay";
 import { planOver } from "@/lib/plan-over";
 import { TRIAL_ID } from "@/lib/plan-features";
+import { askWhom } from "@/lib/ask-whom";
 import { planAccessOf } from "@/lib/plans";
 
 const DAY = 24 * 3600_000;
@@ -46,7 +47,7 @@ export async function checkPlans(): Promise<number> {
     const left = Math.ceil((end.getTime() - now) / DAY);
     const on = end.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
     const canPay = planAccessOf(u) === "show";
-    const how = canPay ? (step === "end" ? (demo ? "Log in and choose a plan to go on." : "Log in with your password to renew it.") : demo ? "Choose a plan in Settings → Plan." : "Renew it in Settings → Plan.") : "Please ask your admin to renew it.";
+    const how = canPay ? (step === "end" ? (demo ? "Log in and choose a plan to go on." : "Log in with your password to renew it.") : demo ? "Choose a plan in Settings → Plan." : "Renew it in Settings → Plan.") : `Please ask ${askWhom(u)} to renew it.`;
     // The key is per end date, so each reminder is told once and a renewed plan starts again
     await addAlert([u._id], {
       key: `plan:${end.toISOString()}:${step}`,

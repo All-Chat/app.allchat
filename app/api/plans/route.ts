@@ -2,6 +2,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { billingProfile, sellerReady } from "@/lib/bills";
+import { askWhom } from "@/lib/ask-whom";
 import { connectDB } from "@/lib/mongodb";
 import { agreementOk, autoPayOf, autoPayPrice, FREE_LIMIT, resumeOf, startAutoPay, stopAutoPay, syncAutoPay } from "@/lib/autopay";
 import { planOver } from "@/lib/plan-over";
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
     success: true,
     access,
     // autoPay: is it used for new payments; auto: the one of this account
-    autoPay: rules.autopay, freeLimit: FREE_LIMIT, trialDays: rules.days, trialWaiting: !!user.trialWaiting,
+    ask: askWhom(user), autoPay: rules.autopay, freeLimit: FREE_LIMIT, trialDays: rules.days, trialWaiting: !!user.trialWaiting,
     // Auto-pay is off and can be turned on for the running plan
     resume: auto || access !== "show" ? null : await resumeOf(user),
     auto: auto && { plan: auto.def.name, months: auto.months, total: auto.total, nextAt: auto.nextAt, problem: auto.status === "problem", asks: auto.total > FREE_LIMIT },
@@ -62,7 +63,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await me(req);
   if (!user) return fail("Please log in again", 401);
-  if (planAccessOf(user) !== "show" || user.accountStatus === "suspended") return fail("You can't buy a plan here. Please ask your admin.", 403);
+  if (planAccessOf(user) !== "show" || user.accountStatus === "suspended") return fail(`You can't buy a plan here. Please ask ${askWhom(user)}.`, 403);
   if (!rechargeReady() || !sellerReady(await billingProfile())) return fail("Paying for a plan is not ready yet. Please ask your admin.", 503);
   const body = await req.json().catch(() => ({}));
   if (body.resume === true) {

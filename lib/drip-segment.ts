@@ -12,14 +12,14 @@ import Segment from "@/models/Segment";
 import { computeNextRunAt, getOptOutSet, isOptedOut, normalizePhone } from "@/lib/drip";
 import { evaluateSegment, getScopeUserIds, sanitizeDefinition } from "@/lib/segments";
 
-async function members(userIds: mongoose.Types.ObjectId[], ids: string[]) {
+async function members(userIds: mongoose.Types.ObjectId[], ids: string[], code: string) {
   const out = new Map<string, { phone: string; name: string }>();
   for (const id of ids) {
     if (!mongoose.isValidObjectId(id)) continue;
     const seg: any = await Segment.findOne({ _id: id, userId: { $in: userIds } }).lean();
     if (!seg) continue;
     for (const m of await evaluateSegment(userIds, sanitizeDefinition(seg), id)) {
-      const phone = normalizePhone(m.phone, "91");
+      const phone = normalizePhone(m.phone, code);
       if (phone && !out.has(phone)) out.set(phone, { phone, name: m.name || "" });
     }
   }
@@ -32,10 +32,11 @@ export async function syncDripSegment(campaignId: any): Promise<number> {
   const src = campaign?.segmentSource;
   if (!campaign || !src?.segmentIds?.length || !campaign.steps?.length) return 0;
   const now = new Date();
+  const code = src.countryCode || "91";
   try {
     const userIds = await getScopeUserIds(String(campaign.userId));
-    const include = await members(userIds, src.segmentIds);
-    const exclude = await members(userIds, src.excludeSegmentIds || []);
+    const include = await members(userIds, src.segmentIds, code);
+    const exclude = await members(userIds, src.excludeSegmentIds || [], code);
     const existing = new Set<string>(
       (await DripEnrollment.find({ campaignId: campaign._id }).select("phone -_id").lean<any[]>()).map((e) => e.phone)
     );
@@ -43,7 +44,7 @@ export async function syncDripSegment(campaignId: any): Promise<number> {
     const excludedByTag = new Set<string>();
     if (campaign.excludeTags?.length) {
       (await Contact.find({ userId: { $in: userIds }, tags: { $in: campaign.excludeTags } }).select("phone").lean<any[]>())
-        .forEach((c) => excludedByTag.add(normalizePhone(c.phone, "91")));
+        .forEach((c) => excludedByTag.add(normalizePhone(c.phone, code)));
     }
 
     const base = campaign.startAt && new Date(campaign.startAt) > now ? new Date(campaign.startAt) : now;

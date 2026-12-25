@@ -6,6 +6,7 @@
 // save them encrypted. All Google cards share one Google connection, and each asks Google
 // for its own permission.
 
+import CountrySelect from "@/components/CountryCode";
 import { useCallback, useEffect, useState } from "react";
 import { X, Loader2, Eye, EyeOff, CheckCircle2, AlertTriangle, ExternalLink, Trash2, Copy, Check, RefreshCw, LogIn, Users, HardDrive } from "lucide-react";
 import type { Integration } from "@/components/integrations/catalog";
@@ -455,8 +456,8 @@ export default function MeetingSetupPanel({
                           <input value={tag} onChange={(e) => setTag(e.target.value)} className={inputCls} placeholder="Google Contacts" />
                         </div>
                         <div>
-                          <label className="mb-1.5 block text-xs font-bold text-slate-600">Default country code</label>
-                          <input value={cc} onChange={(e) => setCc(e.target.value.replace(/\D/g, ""))} className={inputCls} placeholder="91" />
+                          <label className="mb-1.5 block text-xs font-bold text-slate-600">Country of numbers without a code</label>
+                          <CountrySelect value={cc || "91"} onChange={setCc} className={inputCls} />
                         </div>
                       </div>
                       <p className="-mt-2 text-[11px] text-slate-400">The country code is added to numbers saved without one (e.g. 98765 43210 becomes 91 98765 43210).</p>

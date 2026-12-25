@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { numberOk } from "@/lib/phone";
 import MetaLead from "@/models/MetaLead";
 import { metaRoute, MetaError, requirePage, requireCan } from "@/lib/meta-social";
 import { pullFormLeads, pushLeadToCrm, sendLeadWhatsApp, sendLeadWhatsAppTest, waPhone } from "@/lib/meta-leads";
@@ -95,7 +96,7 @@ export const POST = metaRoute(async (actor, req: Request) => {
     const wa = conn?.leadSync?.whatsapp || {};
     if (!wa.template?.name) throw new MetaError("Choose a WhatsApp template in Lead Ads → Lead Sync Settings first.");
     const leads = await MetaLead.find({ _id: { $in: ids.slice(0, 200) }, userId: actor.ownerId }).select("phone").lean();
-    const withPhone = leads.filter((l) => waPhone(l.phone, wa.defaultCountryCode || "91").length >= 11);
+    const withPhone = leads.filter((l) => numberOk(waPhone(l.phone, wa.defaultCountryCode || "91")));
     if (b.action === "whatsapp-quote") {
       const c = withPhone.length ? await templateCost(actor.ownerId, wa.template, waPhone(withPhone[0].phone, wa.defaultCountryCode || "91")) : { price: 0, affordable: true };
       return Response.json({ count: withPhone.length, skipped: leads.length - withPhone.length, price: c.price, total: c.price * withPhone.length, template: wa.template.name });

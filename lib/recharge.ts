@@ -13,6 +13,7 @@ import User from "@/models/User";
 import { logActivity } from "@/lib/activity";
 import { givePlan, type PlanChoice } from "@/lib/plans";
 import { TERM_NAME } from "@/lib/plan-features";
+import { underReseller } from "@/lib/ask-whom";
 import { englishOnly, gstinOk, stateName } from "@/lib/gst";
 import { billingProfile, makeBill, makeMissingBills } from "@/lib/bills";
 
@@ -29,11 +30,11 @@ export const rechargeReady = () => !!(keys().id && keys().secret);
 export type Buyer = { name: string; gstin: string; state: string; address: string };
 
 /**
- * What the admin chose for this account. When nothing was chosen, a reseller's customer doesn't see it: that money
- * would go to AllChat instead of the reseller.
+ * What the admin chose for this account. When nothing was chosen, resellers and their customers don't see it: customers
+ * pay the reseller, and the reseller pays AllChat in advance.
  */
 export function chosenAccess(user: any): RechargeAccess {
-  return RECHARGE_ACCESS.includes(user?.rechargeAccess) ? user.rechargeAccess : user?.resellerId ? "hide" : "show";
+  return RECHARGE_ACCESS.includes(user?.rechargeAccess) ? user.rechargeAccess : underReseller(user) ? "hide" : "show";
 }
 /** What the account sees. Sub-users use the main account's wallet, so only the main account can fill it. */
 export const accessOf = (user: any): RechargeAccess => (!rechargeReady() || user?.parentTenantId ? "hide" : chosenAccess(user));

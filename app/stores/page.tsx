@@ -10,6 +10,8 @@ import {
   ShoppingBag, Plus, X, Eye, EyeOff, Loader2, CheckCircle2, AlertTriangle, RefreshCw, Trash2, Settings2, Send, ExternalLink, Power,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 import MessageContactButton from "@/components/MessageContactButton";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
@@ -356,6 +358,7 @@ function StoreSettings({ store, data, reload, show }: { store: any; data: any; r
   const [events, setEvents] = useState<Record<string, any>>(() => JSON.parse(JSON.stringify(store.events || {})));
   const [delay, setDelay] = useState(String(store.cartDelayMinutes || 60));
   const [cc, setCc] = useState(store.defaultCountryCode || "91");
+  const { countries } = useCountries();
   const [saving, setSaving] = useState(false);
   const [testPhone, setTestPhone] = useState("");
   const [testing, setTesting] = useState<string | null>(null);
@@ -393,7 +396,7 @@ function StoreSettings({ store, data, reload, show }: { store: any; data: any; r
     setTesting(event);
     try {
       await api(`/api/stores/${store._id}`, { method: "PATCH", json: { events } });
-      const r = await api(`/api/stores/${store._id}/test`, { method: "POST", json: { event, phone: testPhone } });
+      const r = await api(`/api/stores/${store._id}/test`, { method: "POST", json: { event, phone: `+${fullNumber(testPhone, cc)}` } });
       show(`Test sent with “${r.template}”.`);
     } catch (e: any) {
       show(e.message, false);
@@ -412,11 +415,11 @@ function StoreSettings({ store, data, reload, show }: { store: any; data: any; r
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label className="mb-1 block text-xs font-bold text-slate-600">Send a test to (your WhatsApp)</label>
-          <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="919876543210" className={input} />
+          <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="Your number" className={input} />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-bold text-slate-600">Country code for numbers without one</label>
-          <input value={cc} onChange={(e) => setCc(e.target.value.replace(/\D/g, ""))} className={input} />
+          <label className="mb-1 block text-xs font-bold text-slate-600">Country of numbers without a code</label>
+          <CountrySelect value={cc} onChange={setCc} countries={countries} className={input} />
         </div>
         <div>
           <label className="mb-1 block text-xs font-bold text-slate-600">Cart reminder after (minutes)</label>

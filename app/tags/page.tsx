@@ -4,6 +4,8 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import { useSession } from "next-auth/react";
@@ -47,6 +49,7 @@ export default function TagsPage() {
   
   // Manual Add State
   const [newPhone, setNewPhone] = useState("");
+  const { countries, code, setCode } = useCountries();
   const [newName, setNewName] = useState("");
   const [addingToTag, setAddingToTag] = useState(false);
 
@@ -153,7 +156,7 @@ export default function TagsPage() {
       const res = await fetch("/api/tags/manage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "add", tagName: activeTag.name, phone: newPhone.trim(), name: newName.trim() || "Unknown" })
+        body: JSON.stringify({ action: "add", tagName: activeTag.name, phone: fullNumber(newPhone, code), name: newName.trim() || "Unknown" })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -364,9 +367,10 @@ export default function TagsPage() {
             {/* Add Number Form */}
             <div className="p-4 border-b border-slate-200 bg-slate-50 shrink-0">
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1"><UserPlus size={12} /> Add Number Manually</h3>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Name (Optional)" className="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
-                <input type="text" value={newPhone} onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, ""))} placeholder="Phone Number" className="w-40 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                <CountrySelect value={code} onChange={setCode} countries={countries} className="px-3 py-2 border border-slate-200 bg-white rounded-lg text-sm sm:w-40" />
+                <input type="text" value={newPhone} onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, ""))} placeholder="Phone Number" className="sm:w-40 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
                 <button onClick={handleAddToTag} disabled={addingToTag || !newPhone.trim()} className="px-4 py-2 bg-emerald-500 text-white rounded-lg text-sm font-bold hover:bg-emerald-600 disabled:opacity-50 flex items-center gap-1">
                   {addingToTag ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add
                 </button>

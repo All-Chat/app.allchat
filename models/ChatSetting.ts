@@ -12,6 +12,8 @@ const ChatSettingSchema = new mongoose.Schema(
     /** Done since then; a newer message from the customer makes it open again (lib/chat-state.ts) */
     doneAt: { type: Date, default: null },
     doneByName: { type: String, default: "" },
+    /** Pinned to the top of the list */
+    pinnedAt: { type: Date, default: null },
     /** Blocked at WhatsApp */
     blockedAt: { type: Date, default: null },
     blockedByName: { type: String, default: "" },

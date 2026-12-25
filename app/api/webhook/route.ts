@@ -333,7 +333,7 @@ async function processAndSaveMessage(msg: any, num: any) {
     return;
   }
   const { text, messageType, mediaId } = parseMessage(msg);
-  await Message.create({ userId: num.userId, phone: msg.from, text, direction: "in", messageType, mediaUrl: mediaId, whatsappMessageId: msg.id, status: "delivered", whatsappPhoneNumberId: num.phoneNumberId, senderNumber: msg.from, createdAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000) : new Date() });
+  await Message.create({ userId: num.userId, phone: msg.from, text, direction: "in", messageType, mediaUrl: mediaId, whatsappMessageId: msg.id, status: "delivered", whatsappPhoneNumberId: num.phoneNumberId, senderNumber: msg.from, ...(msg.context?.id ? { replyToId: String(msg.context.id) } : {}), createdAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000) : new Date() });
 }
 
 async function uploadMediaToMetaFromUrl(phoneNumberId: string, accessToken: string, mediaUrl: string): Promise<string | null> {
@@ -1027,6 +1027,9 @@ export async function POST(req: NextRequest) {
         }
 
         for (const msg of value.messages || []) {
+          // An emoji on a message; without one it was taken away
+          if (msg.type === "reaction" && msg.reaction?.message_id)
+            await Message.collection.updateMany({ whatsappMessageId: String(msg.reaction.message_id), whatsappPhoneNumberId: phoneNumberId }, { $set: { reactionIn: String(msg.reaction.emoji || "").slice(0, 16) } }).catch((e: any) => console.error("[WEBHOOK] reaction:", e?.message));
           if (msg.type === "reaction" || msg.type === "system") continue;
           await processAndSaveMessage(msg, num);
           await captureAdReferral(msg, num, contactInfo?.profile?.name || "");

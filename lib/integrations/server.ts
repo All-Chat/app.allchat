@@ -23,7 +23,8 @@ import Message from "@/models/Message";
 import Template from "@/models/Template";
 import User from "@/models/User";
 import { withTrackedButtons } from "@/lib/link-tracking";
-import { resolveWhatsAppCredentials, sampleHeaderParam, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
+import { resolveWhatsAppCredentials, sampleHeaderParam, uploadComponentMedia, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
+import { fullNumber } from "@/lib/phone";
 import { hasSufficientBalanceForCategory, deductBalance } from "@/lib/billing";
 import { handOver } from "@/lib/work/hand-over";
 import { setupKindFor, type EventType } from "@/lib/integrations/definitions";
@@ -109,12 +110,7 @@ function isPrivateIp(host: string) {
 
 /** Digits only, with the default country code added to bare local numbers. */
 export function normalizePhone(raw: any, defaultCountryCode = "91"): string {
-  let digits = String(raw ?? "").replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("00")) digits = digits.slice(2);
-  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
-  const cc = String(defaultCountryCode || "").replace(/\D/g, "");
-  if (cc && digits.length === 10) digits = cc + digits;
+  const digits = fullNumber(raw, defaultCountryCode);
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
@@ -288,6 +284,33 @@ async function graphSend(phoneNumberId: string, token: string, payload: any) {
   return String(wamid);
 }
 
+/**
+ * The photo, video or file saved with the template, uploaded to WhatsApp first. Meta's link to it ends after some weeks,
+ * and a message with an old link is accepted and then not delivered. An old link is asked for again.
+ */
+async function savedHeader(template: any, phoneNumberId: string, token: string): Promise<any | null> {
+  const saved = sampleHeaderParam(template);
+  if (!saved) return null;
+  const upload = async (t: any) => (await uploadComponentMedia([sampleHeaderParam(t)], phoneNumberId, token))[0];
+  try {
+    return await upload(template);
+  } catch {
+    try {
+      if (!template.metaTemplateId) throw new Error("no Meta id");
+      const r = await fetch(`https://graph.facebook.com/${COMMERCE_GRAPH_VERSION}/${template.metaTemplateId}?fields=components`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
+      const now: any = await r.json();
+      const header = await upload(now);
+      const at = (template.components || []).findIndex((c: any) => String(c.type).toUpperCase() === "HEADER");
+      const example = now.components.find((c: any) => String(c.type).toUpperCase() === "HEADER")?.example;
+      if (at >= 0 && example) await Template.updateOne({ _id: template._id }, { $set: { [`components.${at}.example`]: example } }).catch(() => {});
+      return header;
+    } catch (e: any) {
+      console.warn(`[templates] saved file of ${template.name}:`, e?.message);
+      throw new Error("The photo or file saved with this template can't be loaded any more. Please choose a new one.");
+    }
+  }
+}
+
 /** Text in a template's body, to count its {{n}} placeholders. */
 function templateBody(template: any): string {
   const comps: any[] = Array.isArray(template?.components) ? template.components : [];
@@ -309,6 +332,8 @@ export async function sendTemplateForUser(opts: {
   phoneNumberId?: string;
   sentBy?: string;
   source: string;
+  /** A picture, video or file uploaded to WhatsApp for the header, in place of the one saved with the template */
+  headerMedia?: { id: string; type: "image" | "video" | "document"; filename?: string };
   /** Optional button parameters: quick-reply payloads, or a URL button's {{1}} suffix. */
   buttons?: ({ index: number; type: "quick_reply"; payload: string } | { index: number; type: "url"; text: string })[];
 }) {
@@ -329,10 +354,11 @@ export async function sendTemplateForUser(opts: {
     .sort((a, b) => Number(a) - Number(b))
     .map((_, i) => ({ type: "text", text: String(vars[i] ?? (i === 0 ? opts.contactName : "") ?? "").trim() || "-" }));
 
-  // Photo / video / document header: use the file saved with the template.
-  const header = sampleHeaderParam(template);
-
   const { phoneNumberId, token } = await credentialsFor(opts.userId, opts.phoneNumberId);
+  const header = opts.headerMedia
+    ? { type: "header", parameters: [{ type: opts.headerMedia.type, [opts.headerMedia.type]: { id: opts.headerMedia.id, ...(opts.headerMedia.type === "document" ? { filename: opts.headerMedia.filename || "document.pdf" } : {}) } }] }
+    : await savedHeader(template, phoneNumberId, token);
+  const media = header?.parameters[0] as any;
   const language = template.language || opts.language || "en_US";
   const wamid = await graphSend(phoneNumberId, token, {
     to: opts.to,
@@ -364,6 +390,7 @@ export async function sendTemplateForUser(opts: {
     templateName: template.name,
     templateLanguage: language,
     templateBodyText: filled,
+    ...(media ? { mediaUrl: String(media[media.type].id), templateHeaderType: media.type } : {}),
     whatsappMessageId: wamid,
     status: "sent",
     whatsappPhoneNumberId: phoneNumberId,

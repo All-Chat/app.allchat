@@ -6,6 +6,8 @@
  */
 import CampaignReport from "@/models/CampaignReport";
 import User from "@/models/User";
+import { askWhom } from "@/lib/ask-whom";
+import { chosenAccess } from "@/lib/recharge";
 import { priceListReady } from "@/lib/price-list";
 import { formatINR, getPriceForRecipient } from "@/lib/billing";
 
@@ -20,7 +22,7 @@ export async function missingBalance(payer: any, campaign: { _id: unknown; templ
   const finished = new Set((await CampaignReport.find({ campaignId: campaign._id, status: { $nin: ["pending", "queued"] } }).select("phone").lean<any[]>()).map((r) => String(r.phone)));
   const cost = costOf(payer, campaign.templateCategory || "MARKETING", (campaign.phoneNumbers || []).filter((p) => !finished.has(String(p))));
   const have = Number(payer.balance) || 0;
-  return cost > have ? `This campaign costs ${formatINR(cost)} and your balance is ${formatINR(have)}. Add ${formatINR(cents(cost - have))} in Settings → Billing, then start it again.` : "";
+  return cost > have ? `This campaign costs ${formatINR(cost)} and your balance is ${formatINR(have)}. ${chosenAccess(payer) === "show" ? `Add ${formatINR(cents(cost - have))} in Settings → Billing` : `Ask ${askWhom(payer)} to add ${formatINR(cents(cost - have))}`}, then start it again.` : "";
 }
 
 /** Takes the price of a batch before it is sent. false = not enough balance, nothing was taken. */

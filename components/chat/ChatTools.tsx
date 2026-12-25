@@ -4,7 +4,7 @@
 import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate } from "@/components/chat/fill";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Clock3, FileText, IndianRupee, Loader2, Lock, Megaphone, Pause, Pencil, Play, Plus, Search, Sparkles, StickyNote, Trash2, X, Zap } from "lucide-react";
+import { Bot, Clock3, FileText, IndianRupee, Loader2, Lock, Megaphone, Pause, Pencil, Play, Plus, Search, Sparkles, StickyNote, Trash2, Upload, X, Zap } from "lucide-react";
 import { toast } from "react-toastify";
 
 export type ChatNote = { _id: string; text: string; authorName: string; mine: boolean; createdAt: string };
@@ -32,7 +32,7 @@ export async function call<T extends Answer>(url: string, method = "GET", body?:
   const res = await fetch(url, {
     method,
     cache: "no-store",
-    ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+    ...(body instanceof FormData ? { body } : body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
   });
   const data = await res.json().catch(() => ({ success: false, message: "Something went wrong. Please try again." }));
   if (!data.success) throw new Error(data.message || "Something went wrong. Please try again.");
@@ -261,8 +261,9 @@ export function ComposerTools({
     const before = text;
     try {
       const r = await call<Answer & { text: string }>("/api/chat/assist", "POST", { phone, number, mode });
+      if (typeof r.from === "string" && textRef.current === before) toast.info(r.from);
       if (mode === "summary") setSummary(r.text);
-      else if (textRef.current !== before) toast.info("You started typing, so the AI suggestion was not added.");
+      else if (textRef.current !== before) toast.info("You started typing, so the suggested reply was not added.");
       else {
         setNoteMode(false);
         setText(r.text);
@@ -346,7 +347,7 @@ export function ComposerTools({
       <div className="scrollbar-hide flex gap-1.5 overflow-x-auto">
         <button onClick={() => setOpen((v) => !v)} className={`${chip} ${open ? "border-emerald-400 bg-emerald-50 text-emerald-700" : plain}`}><Zap size={13} /> Quick replies</button>
         <button onClick={() => setNoteMode(!noteMode)} aria-pressed={noteMode} className={`${chip} ${noteMode ? "border-yellow-400 bg-yellow-100 text-yellow-800" : plain}`}><StickyNote size={13} /> Private note</button>
-        <button onClick={() => assist("reply")} disabled={!!busy || !context?.hasReplied} title="AI writes a reply for you to check. It is not sent." className={`${chip} ${plain}`}>{busy === "reply" ? spin : <Sparkles size={13} />} Suggest reply</button>
+        <button onClick={() => assist("reply")} disabled={!!busy || !context?.hasReplied} title="Writes a reply for you to check. It is not sent." className={`${chip} ${plain}`}>{busy === "reply" ? spin : <Sparkles size={13} />} Suggest reply</button>
         <button onClick={() => assist("summary")} disabled={!!busy || !context} title="Short summary of this chat" className={`${chip} ${plain}`}>{busy === "summary" ? spin : <FileText size={13} />} Summary</button>
         <button onClick={onTemplate} className={`${chip} ${plain}`}><Megaphone size={13} /> Template</button>
         <button onClick={onLater} title="Send a message at a time you choose" className={`${chip} ${plain}`}><Clock3 size={13} /> Send later</button>
@@ -358,7 +359,14 @@ export function ComposerTools({
 
 /* ------------------------------------------------------- template picker */
 
-type Tpl = { name: string; language: string; category: string; body: string; header: string; footer: string; buttons: string[] };
+/** What WhatsApp takes for the photo, video or file of a template */
+const FILES: Record<string, { accept: string; most: number; button: string; hint: string }> = {
+  image: { accept: "image/jpeg,image/png", most: 5, button: "Choose a photo", hint: "JPG or PNG, up to 5 MB" },
+  video: { accept: "video/mp4,video/3gpp", most: 16, button: "Choose a video", hint: "MP4, up to 16 MB" },
+  document: { accept: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt", most: 50, button: "Choose a file", hint: "PDF, Word, Excel or PowerPoint, up to 50 MB" },
+};
+
+type Tpl = { media?: string; saved?: boolean; savedUrl?: string; name: string; language: string; category: string; body: string; header: string; footer: string; buttons: string[] };
 
 export function TemplateModal({ phone, number, contactName, onClose, onSent }: { phone: string; number: string; contactName: string; onClose: () => void; onSent: () => void }) {
   const [list, setList] = useState<Tpl[] | null>(null);
@@ -368,6 +376,20 @@ export function TemplateModal({ phone, number, contactName, onClose, onSent }: {
   const [picked, setPicked] = useState<Tpl | null>(null);
   const [values, setValues] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileUrl, setFileUrl] = useState("");
+  /** Send the photo that was saved when the template was made; only when it is ticked */
+  const [useSaved, setUseSaved] = useState(false);
+  useEffect(() => () => { if (fileUrl) URL.revokeObjectURL(fileUrl); }, [fileUrl]);
+  const choose = (f?: File) => {
+    setError("");
+    const rule = picked?.media ? FILES[picked.media] : null;
+    if (f && rule && f.size > rule.most * 1024 * 1024) return setError(`This file is too big. ${rule.hint}.`);
+    if (f && picked?.media === "image" && !/^image\/(jpeg|png)$/.test(f.type)) return setError("WhatsApp only takes JPG and PNG photos.");
+    setFile(f || null);
+    if (f) setUseSaved(false);
+    setFileUrl(f && picked?.media !== "document" ? URL.createObjectURL(f) : "");
+  };
 
   useEffect(() => {
     let stop = false;
@@ -386,6 +408,9 @@ export function TemplateModal({ phone, number, contactName, onClose, onSent }: {
   const boxes = (t: Tpl) => [...new Set((t.body.match(/\{\{\s*\d+\s*\}\}/g) || []).map((m) => Number(m.replace(/\D/g, ""))))].sort((a, b) => a - b);
   const pick = (t: Tpl) => {
     setPicked(t);
+    setFile(null);
+    setUseSaved(false);
+    setFileUrl("");
     setError("");
     setValues(boxes(t).map((_, i) => (i === 0 ? contactName : "")));
   };
@@ -397,7 +422,11 @@ export function TemplateModal({ phone, number, contactName, onClose, onSent }: {
     setSending(true);
     setError("");
     try {
-      await call("/api/chat/send-template", "POST", { phone, number, templateName: picked.name, language: picked.language, variables: values });
+      const data = { phone, number, templateName: picked.name, language: picked.language, variables: values, useSaved: useSaved && !file };
+      const form = new FormData();
+      form.append("data", JSON.stringify(data));
+      if (file) form.append("file", file);
+      await call("/api/chat/send-template", "POST", file ? form : data);
       onSent();
       onClose();
     } catch (e) {
@@ -444,6 +473,22 @@ export function TemplateModal({ phone, number, contactName, onClose, onSent }: {
           {picked && (
             <div className="space-y-3">
               <button onClick={() => setPicked(null)} className="text-xs font-bold text-emerald-700 hover:underline">← Choose another template</button>
+              {picked.media && (
+                <div className="rounded-xl border border-gray-200 p-3">
+                  <p className="text-xs font-semibold text-gray-600">{({ image: "Photo", video: "Video", document: "File" } as Record<string, string>)[picked.media]}</p>
+                  <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-emerald-300 bg-emerald-50/50 px-3 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 focus-within:ring-2 focus-within:ring-emerald-500">
+                    <Upload size={16} /> <span className="min-w-0 truncate">{file ? file.name : FILES[picked.media].button}</span>
+                    <input type="file" accept={FILES[picked.media].accept} className="sr-only" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} />
+                  </label>
+                  <p className="mt-1.5 text-xs text-gray-500">{FILES[picked.media].hint}</p>
+                  {picked.saved && (
+                    <label className="mt-2 flex items-start gap-2 text-sm text-gray-700">
+                      <input type="checkbox" checked={useSaved} onChange={(e) => { setUseSaved(e.target.checked); if (e.target.checked) choose(); }} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" />
+                      Use the old {picked.media === "image" ? "photo" : picked.media === "video" ? "video" : "file"} from when this template was made
+                    </label>
+                  )}
+                </div>
+              )}
               {nums.map((n, i) => (
                 <label key={n} className="block text-xs font-semibold text-gray-600">
                   Box {n}
@@ -451,7 +496,14 @@ export function TemplateModal({ phone, number, contactName, onClose, onSent }: {
                 </label>
               ))}
               <div className="rounded-xl bg-[#D9FDD3] p-3 text-sm text-gray-800">
-                {picked.header && <p className="mb-1 font-bold">{["IMAGE", "VIDEO", "DOCUMENT"].includes(picked.header) ? `[${picked.header.toLowerCase()} from the template]` : picked.header}</p>}
+                {picked.media && !file && !useSaved ? (
+                  <p className="mb-2 rounded-lg border-2 border-dashed border-emerald-700/30 px-3 py-6 text-center text-sm text-gray-600">Your {picked.media === "image" ? "photo" : picked.media === "video" ? "video" : "file"} comes here. Please choose it above.</p>
+                ) : picked.media === "image" && (fileUrl || picked.savedUrl) ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- the chosen photo, or the one at Meta
+                  <img src={fileUrl || picked.savedUrl} alt="The photo the customer gets" className="mb-2 max-h-56 w-full rounded-lg object-contain" />
+                ) : picked.media === "video" && (fileUrl || picked.savedUrl) ? (
+                  <video src={fileUrl || picked.savedUrl} controls className="mb-2 max-h-56 w-full rounded-lg" />
+                ) : picked.header && <p className="mb-1 font-bold">{picked.media ? `[${file?.name || `${picked.media} saved with the template`}]` : picked.header}</p>}
                 <p className="whitespace-pre-wrap break-words">{renderWhatsApp(preview)}</p>
                 {picked.footer && <p className="mt-1 text-xs text-gray-500">{picked.footer}</p>}
                 {picked.buttons.map((b, i) => <p key={i} className="mt-1.5 border-t border-emerald-200 pt-1.5 text-center text-xs font-semibold text-sky-700">{b}</p>)}
@@ -462,7 +514,7 @@ export function TemplateModal({ phone, number, contactName, onClose, onSent }: {
 
         {picked && (
           <div className="border-t border-gray-100 p-4">
-            <button onClick={send} disabled={sending || nums.some((_, i) => !values[i]?.trim())} className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white hover:bg-emerald-700 disabled:bg-gray-300">
+            <button onClick={send} disabled={sending || nums.some((_, i) => !values[i]?.trim()) || (!!picked.media && !file && !useSaved)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 font-semibold text-white hover:bg-emerald-700 disabled:bg-gray-300">
               {sending && <Loader2 size={16} className="animate-spin" />} Send template
             </button>
           </div>

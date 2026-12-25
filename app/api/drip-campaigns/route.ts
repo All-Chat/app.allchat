@@ -123,7 +123,7 @@ function parseSegmentSource(v: any) {
   const ids = (x: any) => (Array.isArray(x) ? x.map(String).filter((s: string) => /^[a-f0-9]{24}$/i.test(s)).slice(0, 20) : []);
   const segmentIds = ids(v?.segmentIds);
   if (!segmentIds.length) return null;
-  return { segmentIds, excludeSegmentIds: ids(v?.excludeSegmentIds), autoAdd: !!v?.autoAdd, intervalMinutes: 10 };
+  return { segmentIds, excludeSegmentIds: ids(v?.excludeSegmentIds), autoAdd: !!v?.autoAdd, countryCode: String(v?.countryCode || "91").replace(/\D/g, "").slice(0, 4) || "91", intervalMinutes: 10 };
 }
 
 function bad(message: string) {

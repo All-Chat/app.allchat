@@ -10,6 +10,7 @@ import { connectDB } from "@/lib/mongodb";
 import { chatMatch } from "@/lib/number-owners";
 import Message from "@/models/Message";
 import User from "@/models/User";
+import ChatStar from "@/models/ChatStar";
 import ChatTransfer from "@/models/ChatTransfer";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -134,6 +135,7 @@ export async function GET(req: Request) {
     });
 
     const values = await sentVariables(messages);
+    const stars = new Set((await ChatStar.find({ tenantId: String(tenantIdToSearch || currentUser._id), phone: phone.replace(/\D/g, "") }).select("key").lean<{ key: string }[]>()).map((s) => s.key));
 
     const mapped = messages.map((m) => ({
       _id: m._id,
@@ -147,6 +149,10 @@ export async function GET(req: Request) {
       timestamp: m.createdAt,
       whatsappMessageId: m.whatsappMessageId,
       status: m.status,
+      replyToId: m.replyToId || undefined,
+      reactionIn: m.reactionIn || undefined,
+      reactionOut: m.reactionOut || undefined,
+      starred: stars.has(String(m.whatsappMessageId || m._id)) || undefined,
       error: m.error || undefined,
       templateName: m.templateName || undefined,
       templateHeaderType: m.templateHeaderType || undefined,

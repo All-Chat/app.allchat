@@ -10,6 +10,7 @@ import User from "@/models/User";
 import { CONTROLLED_APP_IDS } from "@/lib/integration-apps";
 import { TERMS_VERSION } from "@/lib/legal";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
+import { fullNumber, numberOk } from "@/lib/phone";
 import { findBrandOwnerByHost, hostFromHeaders } from "@/lib/whitelabel";
 import { type Plan, PLAN_FEATURES, planLimits, type SignupRules, TRIAL_ID } from "@/lib/plan-features";
 
@@ -84,13 +85,12 @@ export type SignupForm = { name: string; business: string; phone: string; passwo
 export function readForm(raw: any): SignupForm | string {
   const name = String(raw?.name ?? "").trim().toLowerCase();
   const business = String(raw?.business ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
-  let phone = String(raw?.phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
-  if (phone.length === 10) phone = `91${phone}`;
+  let phone = fullNumber(raw?.phone);
   // +91 098… is the same number as +91 98…
   phone = phone.replace(/^910(?=\d{10}$)/, "91");
   if (!business) return "Enter your business name";
   if (!/^[a-z\d][a-z\d._-]{2,29}$/.test(name)) return "The username needs 3 to 30 letters or numbers, without spaces";
-  if (phone.length < 11 || phone.length > 15) return "Enter your mobile number with 10 digits";
+  if (!numberOk(phone)) return "Please check your mobile number and its country";
   const weak = passwordProblem(String(raw?.password ?? ""));
   if (weak) return weak;
   if (raw?.terms !== true) return "Please accept the Terms to continue";

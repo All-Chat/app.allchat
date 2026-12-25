@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { askWhom, underReseller } from "@/lib/ask-whom";
 import { connectDB } from "@/lib/mongodb";
 import { billingProfile, sellerReady } from "@/lib/bills";
 import { accessOf, lastBuyer, MAX_RECHARGE, minOf, payerOf, readBuyer, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
@@ -13,7 +14,7 @@ async function me(): Promise<any | null> {
   const session: any = await getServerSession(authOptions);
   if (!session?.user?.id) return null;
   await connectDB();
-  return User.findById(session.user.id).select("name parentTenantId resellerId rechargeAccess minRecharge accountStatus balance billTo kyc loginEmail").lean();
+  return User.findById(session.user.id).select("name parentTenantId resellerId isReseller rechargeAccess minRecharge accountStatus balance billTo kyc loginEmail").lean();
 }
 
 const BILLS = 10;
@@ -32,14 +33,14 @@ export async function GET(req: Request) {
   const profile = await billingProfile();
   // Without AllChat's company details there can be no bill, so nobody can pay yet
   const access = sellerReady(profile) ? accessOf(user) : "hide";
-  return Response.json({ success: true, access, min: minOf(user), max: MAX_RECHARGE, gstPercent: profile?.gstPercent ?? 18, buyer: lastBuyer(user), ...(await billsOf(String(user._id), 0)) });
+  return Response.json({ success: true, access, ask: access === "hide" && !user.parentTenantId && underReseller(user) ? askWhom(user) : "", min: minOf(user), max: MAX_RECHARGE, gstPercent: profile?.gstPercent ?? 18, buyer: lastBuyer(user), ...(await billsOf(String(user._id), 0)) });
 }
 
 /** Start a payment: { amount, buyer } */
 export async function POST(req: Request) {
   const user = await me();
   if (!user) return fail("Unauthorized", 401);
-  if (accessOf(user) !== "show" || user.accountStatus === "suspended") return fail("You can't add balance here. Please ask your admin.", 403);
+  if (accessOf(user) !== "show" || user.accountStatus === "suspended") return fail(`You can't add balance here. Please ask ${askWhom(user)}.`, 403);
   if (!sellerReady(await billingProfile())) return fail("Adding balance is not ready yet. Please ask your admin.", 503);
   const { amount: raw, buyer: rawBuyer } = await req.json().catch(() => ({}));
   const amount = Number(raw);

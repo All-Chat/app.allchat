@@ -153,6 +153,7 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
         await nowAndThen("autopay", 2 * 60_000, async () => (await import("@/lib/autopay")).checkAutoPays().catch(quiet));
         await nowAndThen("numbers", 60_000, async () => (await import("@/lib/number-setup")).setUpWaitingNumbers().catch(quiet));
         await nowAndThen("plans", 3600_000, async () => (await import("@/lib/plan-alerts")).checkPlans().catch(quiet));
+        await nowAndThen("reseller-prices", 3600_000, async () => (await import("@/lib/reseller-prices")).liftCustomerPrices().catch(quiet));
         await nowAndThen("health", 3 * 3600_000, async () => (await import("@/lib/number-health")).checkNumberHealth().catch(quiet));
       }
       return n + (lead ? await nowAndThen("contacts", 10 * 60_000, async () => (await import("@/lib/google-workspace")).runDueGoogleContactsSyncs()) : 0);

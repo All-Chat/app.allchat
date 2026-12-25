@@ -22,7 +22,7 @@ import RenewWindow from "@/components/RenewWindow";
 import { useBrand } from "@/components/BrandProvider";
 
 const SUSPENDED = "Your account has been suspended. Contact your administrator.";
-const EXPIRED = "Your plan has ended, or your free trial has not started yet. Choose a plan here, or ask your administrator.";
+const EXPIRED = "Your plan has ended, or your free trial has not started yet.";
 const LOCKED = "Too many wrong tries. Please wait for the timer: even the correct username and password won't work until it ends. Each further wrong try doubles the wait.";
 const WRONG_DOMAIN = "This account can't sign in on this website. Use the website your provider gave you.";
 

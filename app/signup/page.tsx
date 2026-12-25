@@ -11,7 +11,9 @@ import { Check, Loader2 } from "lucide-react";
 import { useBrand } from "@/components/BrandProvider";
 import { inr } from "@/components/pay";
 import PlanBox, { boxGrid, type BoxPlan, TermButtons } from "@/components/PlanBox";
+import CountrySelect from "@/components/CountryCode";
 import PlanCard from "@/components/PlanCard";
+import { fullNumber } from "@/lib/phone";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { readDevice } from "@/lib/device-name";
 import { TERM_NAME } from "@/lib/plan-features";
@@ -57,6 +59,7 @@ export default function SignupPage() {
   const [choice, setChoice] = useState<Choice>({ plan: "", months: 12 });
   const [changing, setChanging] = useState(false);
   const [f, setF] = useState({ business: "", name: "", phone: "", password: "", terms: false });
+  const [code, setCode] = useState("91");
   const [made, setMade] = useState<{ name: string; pass: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -163,10 +166,15 @@ export default function SignupPage() {
                   </>
                 )}
                 {step === 2 && (
-                  <form onSubmit={(e) => { e.preventDefault(); send(f); }} className="space-y-4">
+                  <form onSubmit={(e) => { e.preventDefault(); send({ ...f, phone: `+${fullNumber(f.phone, code)}` }); }} className="space-y-4">
                     <div><h1 className="text-xl font-bold text-slate-900">Your account</h1><p className="mt-1 text-sm text-slate-600">Confirmed email: {google!.email}. <a href="/api/signup/google" className="font-semibold text-emerald-700 underline">Use another</a></p></div>
                     <label className={label}>Business name<input value={f.business} maxLength={150} autoComplete="organization" onChange={(e) => setF({ ...f, business: e.target.value })} required className={box} /></label>
-                    <label className={label}>Mobile number<input inputMode="tel" value={f.phone} maxLength={18} autoComplete="tel" placeholder="98765 43210" onChange={(e) => setF({ ...f, phone: e.target.value })} required className={box} /></label>
+                    <div><label className={label} htmlFor="signup-phone">Mobile number</label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <CountrySelect value={code} onChange={setCode} className={`${box} sm:!w-48`} />
+                        <input id="signup-phone" inputMode="tel" value={f.phone} maxLength={18} autoComplete="tel" placeholder={code === "91" ? "98765 43210" : "Your number"} onChange={(e) => setF({ ...f, phone: e.target.value })} required className={box} />
+                      </div>
+                    </div>
                     <label className={label}>Choose a username<input value={f.name} maxLength={30} autoComplete="username" autoCapitalize="none" placeholder="for example ravitraders" onChange={(e) => setF({ ...f, name: e.target.value.toLowerCase().replace(/[^a-z\d._-]/g, "") })} required className={box} /></label>
                     <label className={label}>Password<PasswordInput autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="At least 8 letters or numbers" className={box} /></label>
                     <label className="flex items-start gap-2.5 text-sm text-slate-600">

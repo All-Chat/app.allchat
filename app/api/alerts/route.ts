@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { fullNumber, numberOk } from "@/lib/phone";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
@@ -69,9 +70,8 @@ export async function POST(req: Request) {
   if (!s || typeof s !== "object") return fail("Nothing to save");
   const lowAmount = Math.round(Number(s.lowAmount));
   if (!(lowAmount >= 1 && lowAmount <= 1_000_000)) return fail("Enter an amount between ₹1 and ₹10,00,000");
-  let phone = String(s.phone || "").replace(/\D/g, "").replace(/^0+/, "");
-  if (phone.length === 10) phone = `91${phone}`;
-  if (phone && (phone.length < 11 || phone.length > 15)) return fail("Enter the full WhatsApp number with the country code");
+  const phone = fullNumber(s.phone);
+  if (phone && !numberOk(phone)) return fail("Enter the full WhatsApp number with the country code");
   const u: any = await User.findById(userId).select(USER_FIELDS).lean();
   const sender = pickSender(await alertSenders(u), String(s.from || ""));
   if (phone && !sender) return fail("Connect a WhatsApp number first. Alerts are sent from your own number.");

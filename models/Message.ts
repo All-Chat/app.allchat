@@ -31,6 +31,12 @@ export interface IMessage extends Document {
   // ✅ ADDED: source field to distinguish test messages from campaign messages
   source?: string;  // "test" for test messages, null for campaign/workflow messages
 
+  /** WhatsApp id of the message this one answers */
+  replyToId?: string;
+  /** The emoji the customer put on it, and ours */
+  reactionIn?: string;
+  reactionOut?: string;
+
   /** The person who sent it from Live Chat (user id); empty for campaigns, workflows and the AI Agent */
   sentBy?: string;
 
@@ -84,6 +90,10 @@ const MessageSchema = new Schema<IMessage>(
     // ✅ ADDED: source field
     source: { type: String, default: null },
 
+    replyToId: { type: String, default: undefined },
+    reactionIn: { type: String, default: undefined },
+    reactionOut: { type: String, default: undefined },
+
     // Who sent it from Live Chat, for the Team Report (lib/team-report.ts)
     sentBy: { type: String, default: undefined },
 
@@ -114,7 +124,7 @@ MessageSchema.index({ userId: 1, source: 1, createdAt: -1 });
 MessageSchema.index({ userId: 1, createdAt: -1, sentBy: 1 }, { name: "team_report", partialFilterExpression: { sentBy: { $gt: "" } } });
 
 // Recompile if a long-running process cached the model before `error` existed.
-if (mongoose.models.Message && !mongoose.models.Message.schema.path("sentBy")) {
+if (mongoose.models.Message && !mongoose.models.Message.schema.path("replyToId")) {
   mongoose.deleteModel("Message");
 }
 
