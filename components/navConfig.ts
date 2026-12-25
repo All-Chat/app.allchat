@@ -84,8 +84,8 @@ import {
   Smartphone,
   MapPinned,
   Lightbulb,
-  Images,
   Trophy,
+  TrendingUp,
 } from "lucide-react";
 import { MetaIcon } from "@/components/meta/BrandIcons";
 
@@ -145,10 +145,8 @@ export const categories: NavCategory[] = [
     icon: MapPinned,
     items: [
       { name: "Overview & Tips", icon: Lightbulb, href: "/google-business" },
-      { name: "Google Profile", icon: Store, href: "/google-business/profile" },
       { name: "Google Reviews", icon: Star, href: "/google-reviews" },
-      { name: "Google Posts", icon: PenSquare, href: "/google-business/posts" },
-      { name: "Google Photos", icon: Images, href: "/google-business/photos" },
+      { name: "Improve My Rating", icon: TrendingUp, href: "/google-business/improve" },
       { name: "Nearby Comparison", icon: Trophy, href: "/google-business/compare" },
     ],
   },

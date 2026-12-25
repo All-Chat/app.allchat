@@ -59,9 +59,7 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
     { id: "leadads", label: "Lead ads", what: "Leads from Facebook and Instagram forms", links: ["/lead-ads", "/lead-ads/forms", "/lead-ads/settings"], limits: ["leadWhatsApp"] },
   ] },
   { label: "Google Business", features: [
-    { id: "gbusiness", label: "Google Business", what: "Profile, posts, photos and tips for a better rating", links: ["/google-business", "/google-business/profile", "/google-business/posts", "/google-business/photos"], limits: ["googleAccounts", "googleChanges", "googlePosts", "googlePhotos"] },
-    { id: "greviews", label: "Google reviews", what: "Read and answer Google reviews", links: ["/google-reviews"], limits: ["googleReplies"] },
-    { id: "gcompare", label: "Nearby comparison", what: "Stars and reviews of others in the same area", links: ["/google-business/compare"], limits: ["googleCompare"] },
+    { id: "gbusiness", label: "Google Business", what: "Read Google reviews, tips for a better rating, and a comparison with others nearby", links: ["/google-business", "/google-reviews", "/google-business/improve", "/google-business/compare"], limits: ["googleCompare"] },
   ] },
   { label: "Account", features: [
     { id: "numbers", label: "WhatsApp numbers", what: "How many numbers, and alerts about them", links: [], limits: ["whatsappNumbers", "whatsappAlerts"] },

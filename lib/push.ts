@@ -84,12 +84,13 @@ export async function pushChat(owners: NumberOwner[], phone: string, p: { title:
   for (const key of [...new Set(owners.map(keyOfOwner))]) {
     if (!(await PushDevice.exists({ key }))) continue;
     const [team, given, looking]: any[] = await Promise.all([
-      User.find({ $or: [{ _id: { $in: owners.filter((o) => keyOfOwner(o) === key).map((o) => o.userId) } }, { tenantId: key, isTenant: true }, { parentTenantId: key }], accountStatus: { $ne: "suspended" } }).select("isTenant parentTenantId noRights").lean(),
+      User.find({ $or: [{ _id: { $in: owners.filter((o) => keyOfOwner(o) === key).map((o) => o.userId) } }, { tenantId: key, isTenant: true }, { parentTenantId: key }], accountStatus: { $ne: "suspended" } }).select("isTenant parentTenantId noRights alerts.replyApp").lean(),
       ChatTransfer.findOne({ tenantId: key, phone }).select("transferredTo").lean(),
       // Someone who has this chat on the screen doesn't need it on the phone too
       ChatPresence.find({ key, visible: true, chat: `${number}:${phone}`, at: { $gt: new Date(Date.now() - 25_000) } }).select("_id").lean(),
     ]);
-    const busy = new Set(looking.map((x: any) => String(x._id))), to = given && team.some((u: any) => String(u._id) === String(given.transferredTo)) ? [String(given.transferredTo)] : team.filter((u: any) => !missing(u).includes("allChats")).map((u: any) => String(u._id));
+    // Settings → Alerts: no alerts for messages. A call (it has a tag) always rings
+    const busy = new Set([...looking.map((x: any) => String(x._id)), ...(p.tag ? [] : team.filter((u: any) => u.alerts?.replyApp === false).map((u: any) => String(u._id)))]), to = given && team.some((u: any) => String(u._id) === String(given.transferredTo)) ? [String(given.transferredTo)] : team.filter((u: any) => !missing(u).includes("allChats")).map((u: any) => String(u._id));
     await pushTo(to.filter((id: string) => !busy.has(id)), { title: p.title, body: p.body, tag: p.tag || `${number}:${phone}`, url: `/chat?phone=${phone}&number=${encodeURIComponent(number)}` });
   }
 }

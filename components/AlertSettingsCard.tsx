@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { BellRing, Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
 
-type Settings = { low: boolean; lowAmount: number | string; health: boolean; plan: boolean; phone: string; from: string };
+type Settings = { low: boolean; lowAmount: number | string; health: boolean; plan: boolean; phone: string; whatsapp: boolean; replySite: boolean; replyApp: boolean; from: string };
 
 const APPROVAL: Record<string, [string, string]> = {
   APPROVED: ["Approved. Alerts can be sent on WhatsApp.", "text-emerald-700"],
@@ -111,13 +111,25 @@ export default function AlertSettingsCard() {
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><BellRing size={20} /></span>
         <div>
           <p className="font-bold text-slate-900">Alerts</p>
-          <p className="mt-0.5 text-xs text-slate-500">You see alerts at the top of every page. Add your WhatsApp number to get them there too.</p>
+          <p className="mt-0.5 text-xs text-slate-500">You see alerts at the top of every page. Switch off what you don&apos;t need. It counts only for your own login.</p>
         </div>
       </div>
       {!s ? (
         !error && <Loader2 size={18} className="mt-6 animate-spin text-emerald-600" />
       ) : (
         <div className="mt-5 space-y-5">
+          <fieldset className="space-y-4 rounded-xl border border-slate-200 p-4">
+            <legend className="px-1 text-sm font-bold text-slate-900">When a customer replies</legend>
+              <label className="flex items-start gap-3">
+                <input type="checkbox" checked={s.replySite} onChange={(e) => setS({ ...s, replySite: e.target.checked })} className={tick} />
+                <span className="text-sm"><b className="text-slate-900">On the website</b><span className="mt-0.5 block text-slate-600">Sound and pop-up on every page.</span></span>
+              </label>
+              <label className="flex items-start gap-3">
+                <input type="checkbox" checked={s.replyApp} onChange={(e) => setS({ ...s, replyApp: e.target.checked })} className={tick} />
+                <span className="text-sm"><b className="text-slate-900">On my phones and computers with the AllChat app</b><span className="mt-0.5 block text-slate-600">Alerts that come also when AllChat is closed. WhatsApp calls still ring.</span></span>
+              </label>
+            <p className="text-xs text-slate-600">Replies are never sent to your WhatsApp. You always see them in Live Chat.</p>
+          </fieldset>
           {ownWallet && (
             <label className="flex items-start gap-3">
               <input type="checkbox" checked={s.low} onChange={(e) => setS({ ...s, low: e.target.checked })} className={tick} />
@@ -146,6 +158,10 @@ export default function AlertSettingsCard() {
               </span>
             </label>
           )}
+          <label className="flex items-start gap-3">
+            <input type="checkbox" checked={s.whatsapp} onChange={(e) => setS({ ...s, whatsapp: e.target.checked })} className={tick} />
+            <span className="text-sm"><b className="text-slate-900">Send alerts to my WhatsApp too</b><span className="mt-0.5 block text-slate-600">Low balance, problems, end of the plan and new leads. Off: nothing is sent, and your number stays saved.</span></span>
+          </label>
           <label className="block">
             <span className="text-xs font-semibold text-slate-600">Send alerts to this WhatsApp number (optional)</span>
             <input inputMode="tel" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} placeholder="WhatsApp number" className={`${box} mt-1.5 block w-full sm:max-w-xs`} />

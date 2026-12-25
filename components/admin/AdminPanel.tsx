@@ -100,7 +100,7 @@ const AREAS: { id: AreaId; label: string; hint: string; icon: any }[] = [
 type Section = { id: EditTab; area: AreaId; label: string; hint: string; adminOnly?: boolean };
 const SECTIONS: Section[] = [
   { id: "billing", area: "money", label: "Balance and prices", hint: "Add balance and set the price of a message." },
-  { id: "msgBilling", area: "money", label: "Normal messages & searches", hint: "Charge for messages that are not templates, or give free ones. Price of a nearby search." },
+  { id: "msgBilling", area: "money", label: "Normal messages & searches", hint: "Charge for messages that are not templates, or give free ones. Price of a Google Business search." },
   { id: "logs", area: "money", label: "History", hint: "When balance was added, and how much." },
   { id: "plan", area: "plan", label: "Plan", hint: "How long they can use the account." },
   { id: "features", area: "features", label: "Features and limits", hint: "Green is on. Open “Limits” to set how much they can use." },

@@ -30,7 +30,7 @@ export async function GET(req: Request) {
       success: true,
       numbers: senders.map((n) => ({ id: n.phoneNumberId, name: n.display ? `${n.name} (${n.display})` : n.name })),
       template: sender ? await alertTemplateStatus(sender).catch(() => "UNKNOWN") : "",
-      settings: { low: u.alerts?.low !== false, lowAmount: u.alerts?.lowAmount ?? DEFAULT_LOW_AMOUNT, health: u.alerts?.health !== false, plan: u.alerts?.plan !== false, phone: u.alerts?.phone || "", from: sender?.phoneNumberId || "" },
+      settings: { low: u.alerts?.low !== false, lowAmount: u.alerts?.lowAmount ?? DEFAULT_LOW_AMOUNT, health: u.alerts?.health !== false, plan: u.alerts?.plan !== false, phone: u.alerts?.phone || "", whatsapp: u.alerts?.whatsapp !== false, replySite: u.alerts?.replySite !== false, replyApp: u.alerts?.replyApp !== false, from: sender?.phoneNumberId || "" },
       ownWallet: !u.parentTenantId,
       lastWhatsApp: last ? { result: last.whatsapp, at: last.createdAt } : null,
     });
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
   return Response.json({ success: true, alerts });
 }
 
-/** { dismiss: id | "all" }, { settings: { low, lowAmount, health, plan, phone, from } }, { createTemplate: true, from } or { test: true } */
+/** { dismiss: id | "all" }, { settings: { low, lowAmount, health, plan, phone, whatsapp, replySite, replyApp, from } }, { createTemplate: true, from } or { test: true } */
 export async function POST(req: Request) {
   const userId = await me();
   if (!userId) return fail("Unauthorized", 401);
@@ -76,6 +76,6 @@ export async function POST(req: Request) {
   const sender = pickSender(await alertSenders(u), String(s.from || ""));
   if (phone && !sender) return fail("Connect a WhatsApp number first. Alerts are sent from your own number.");
   if (phone && sender!.display.replace(/\D/g, "") === phone) return fail("This is the number that sends the alerts. Please give another WhatsApp number to receive them.");
-  await User.updateOne({ _id: userId }, { $set: { "alerts.from": sender?.phoneNumberId || "", "alerts.low": s.low !== false, "alerts.lowAmount": lowAmount, "alerts.health": s.health !== false, "alerts.plan": s.plan !== false, "alerts.phone": phone } });
+  await User.updateOne({ _id: userId }, { $set: { "alerts.from": sender?.phoneNumberId || "", "alerts.low": s.low !== false, "alerts.lowAmount": lowAmount, "alerts.health": s.health !== false, "alerts.plan": s.plan !== false, "alerts.phone": phone, "alerts.whatsapp": s.whatsapp !== false, "alerts.replySite": s.replySite !== false, "alerts.replyApp": s.replyApp !== false } });
   return Response.json({ success: true, phone });
 }

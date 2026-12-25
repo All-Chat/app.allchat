@@ -395,6 +395,11 @@ const UserSchema = new mongoose.Schema(
       health: { type: Boolean, default: true },
       plan: { type: Boolean, default: true },
       phone: { type: String, default: "" },
+      /** false: nothing goes to `phone`, the number stays saved */
+      whatsapp: { type: Boolean, default: true },
+      /** A customer writes: sound and pop-up on the website, and alerts on phones and computers (lib/push.ts) */
+      replySite: { type: Boolean, default: true },
+      replyApp: { type: Boolean, default: true },
       /** Which of their own WhatsApp numbers sends the alerts; "" = the first one */
       from: { type: String, default: "" },
       lowState: { type: String, default: "" },

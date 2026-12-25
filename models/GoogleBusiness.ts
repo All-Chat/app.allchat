@@ -1,16 +1,11 @@
 import mongoose from "mongoose";
 import { dropOldModel } from "../lib/fresh-model";
 
-/** The Google businesses of one AllChat user: the connected Google accounts, and the comparisons with others nearby. */
+/** The Google businesses of one AllChat user: loaded reviews and comparisons with others nearby. Nobody signs in to Google for this. */
 const GoogleBusinessSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, unique: true },
-    /**
-     * The connected Google accounts. refreshEnc: Google's lasting key, encrypted (lib/totp).
-     * appOwnerId: the white label owner whose Google app was used; null: AllChat's own app.
-     */
-    logins: { type: [{ _id: false, id: String, email: { type: String, default: "" }, refreshEnc: String, appOwnerId: { type: String, default: null } }], default: [], select: false },
-    /** The own businesses on Google Maps with their last comparison and the older results: SavedHome in lib/nearby. Works without the sign-in. */
+    /** The own businesses on Google Maps with their reviews, last comparison and the older results: SavedHome in lib/nearby */
     homes: { type: [mongoose.Schema.Types.Mixed], default: [] },
   },
   { timestamps: true },

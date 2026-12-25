@@ -1,11 +1,11 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { fail } from "@/lib/chat-scope";
-import { businessFail } from "@/lib/google-business";
-import { against, type Comparison } from "@/lib/google-business-logic";
+import { against, type Comparison, joinReviews } from "@/lib/google-business-logic";
 import { checkLimit, incrementUsage, limitGuard } from "@/lib/limits";
 import { connectDB } from "@/lib/mongodb";
-import { cleanHome, compareNearby, findBusiness, nearbyReady, type SavedHome } from "@/lib/nearby";
+import { businessFail, cleanHome, compareNearby, findBusiness, loadReviews, nearbyReady, type SavedHome } from "@/lib/nearby";
+import { STEP_IDS } from "@/lib/rating-steps";
 import { paidSearch, searchPrice } from "@/lib/nearby-price";
 import GoogleBusiness from "@/models/GoogleBusiness";
 
@@ -24,7 +24,7 @@ export async function GET() {
   return userId ? Response.json(await state(userId)) : fail("Unauthorized", 401);
 }
 
-/** { do: "find", q } | { do: "add", home } | { do: "remove", id } | { do: "compare", id, query, km } */
+/** { do: "tick", id, step, on } | { do: "reviews", id, more } | { do: "find", q } | { do: "add", home } | { do: "remove", id } | { do: "compare", id, query, km } */
 export async function POST(req: Request) {
   const userId = (await getServerSession(authOptions))?.user?.id;
   if (!userId) return fail("Unauthorized", 401);
@@ -36,13 +36,31 @@ export async function POST(req: Request) {
       if (!home) return fail("Choose your business from the list.");
       if (!homes.some((h) => h.id === home.id)) {
         if (homes.length >= MOST_HOMES) return fail(`You can have ${MOST_HOMES} businesses here. Remove one first.`);
-        await GoogleBusiness.updateOne({ userId }, { $push: { homes: { ...home, last: null, history: [] } } }, { upsert: true });
+        await GoogleBusiness.updateOne({ userId }, { $push: { homes: { ...home, last: null, history: [], latest: null } } }, { upsert: true });
       }
       return Response.json(await state(userId));
     }
     if (b.do === "remove") {
       await GoogleBusiness.updateOne({ userId }, { $pull: { homes: { id } } });
       return Response.json(await state(userId));
+    }
+    if (b.do === "tick") {
+      if (!STEP_IDS.includes(b.step)) return fail("Not found", 404);
+      await GoogleBusiness.updateOne({ userId, "homes.id": id }, b.on === true ? { $addToSet: { "homes.$.done": b.step } } : { $pull: { "homes.$.done": b.step } });
+      return Response.json(await state(userId));
+    }
+    if (b.do === "reviews") {
+      const home = (await homesOf(userId)).find((h) => h.id === id), old = home?.latest || null, more = b.more === true;
+      if (!home) return fail("Choose your own business first.");
+      if (more && !old?.next) return fail("There are no older reviews to load.");
+      const blocked = await limitGuard(userId, "googleCompare");
+      if (blocked) return blocked;
+      const r = await paidSearch(userId, `reviews of ${home.name}`, async () => { const data = await loadReviews(id, more ? old!.next : ""); return { data, empty: !data.list.length }; });
+      if (typeof r === "string") return fail(r, 402);
+      const { data } = r;
+      await GoogleBusiness.updateOne({ userId, "homes.id": id }, { $set: { "homes.$.latest": joinReviews(old, data, more), ...(data.reviews ? { "homes.$.stars": data.stars, "homes.$.reviews": data.reviews } : {}), ...(data.name ? { "homes.$.name": data.name } : {}), ...(data.address ? { "homes.$.address": data.address } : {}) } });
+      await incrementUsage(userId, "googleCompare");
+      return Response.json({ ...(await state(userId)), paid: r.paid });
     }
     if (b.do !== "find" && b.do !== "compare") return fail("Not found", 404);
     const words = String((b.do === "find" ? b.q : b.query) || "").trim().slice(0, 120), km = Number(b.km);

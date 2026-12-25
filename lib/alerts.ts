@@ -119,7 +119,7 @@ export async function addAlert(userIds: unknown[], alert: NewAlert, opts: { what
       throw e;
     }
     const phone = String(user.alerts?.phone || "");
-    if (opts.whatsapp === false || !phone || told.has(phone)) continue;
+    if (opts.whatsapp === false || user.alerts?.whatsapp === false || !phone || told.has(phone)) continue;
     told.add(phone);
     const result = await sendAlertMessage(user, `${alert.title}. ${alert.text}`);
     await AccountAlert.updateOne({ _id: saved._id }, { $set: { whatsapp: result } });

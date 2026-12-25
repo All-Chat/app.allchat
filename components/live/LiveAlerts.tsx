@@ -9,7 +9,7 @@ import CallWindow, { type Ringing } from "@/components/calls/CallWindow";
 import { play, readChoice } from "@/components/live/sound";
 
 type Item = { phone: string; number: string; name: string; text: string; at: number };
-type Live = { success: boolean; now: number; allowed: boolean; items: Item[]; more: number; calls: Ringing[]; everyMs: number; here?: { name: string; typing: boolean }[] };
+type Live = { success: boolean; now: number; allowed: boolean; /** switched off in Settings → Alerts */ off?: boolean; items: Item[]; more: number; calls: Ringing[]; everyMs: number; here?: { name: string; typing: boolean }[] };
 const PLAIN = /^\/($|signup|download|f\/|s\/|privacy|terms|acceptable-use|reseller-agreement|meta-data-deletion)/;
 const SEEN = "ac-alert-seen";
 
@@ -61,6 +61,7 @@ export default function LiveAlerts() {
         const d: Live = await r.json();
         if (stop) return;
         if (d.success) {
+          document.body.dataset.replyAlerts = d.off ? "off" : "on";
           if (since.current) tell(d);
           since.current = d.now;
           setCalls(d.calls);
