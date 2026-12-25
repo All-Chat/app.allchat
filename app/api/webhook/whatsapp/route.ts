@@ -1329,7 +1329,7 @@ function buildBookingCtx(num: any, customerNumber: string, baseUrl: string): Boo
     accessToken: num.accessToken,
     phoneNumberId: num.phoneNumberId,
     customerPhone: customerNumber,
-    onCharge: (description) => chargeOutgoingMessage(userId, customerNumber, description),
+    onCharge: async (description) => { await chargeOutgoingMessage(userId, customerNumber, description); },
     continueWith: async (nextStepId) => {
       const session: any = await Session.findOne({ phone: customerNumber }).lean();
       const wf: any =
