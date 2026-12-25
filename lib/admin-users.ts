@@ -17,6 +17,7 @@ import User from "@/models/User";
 import { chosenAccess, MAX_RECHARGE, RECHARGE_ACCESS } from "@/lib/recharge";
 import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
 import { countriesFor, getPriceForCategory } from "@/lib/billing";
+import { cleanSearchPrice, priceFrom, searchPriceForAll } from "@/lib/nearby-price";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
 import { maskToken } from "@/lib/mask";
@@ -61,6 +62,7 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "integrations": return body.hideIntegrations ? "Integrations hidden" : "Integrations shown";
     case "integrationApps": return `Integration apps changed (${(body.disabledIntegrations || []).length} blocked)`;
     case "msgBilling": return `Message billing ${body.outgoingMessageBillingEnabled ? `on at ₹${body.pricePerOutgoingMessage}` : "off"}, ${body.freeOutgoingMessages || 0} free`;
+    case "nearbySearchPrice": return `Nearby search: ${body.nearbySearchPrice === null ? "usual price" : `₹${body.nearbySearchPrice} each`}`;
     case "reseller": return body.isReseller ? `Made a reseller (max ${body.maxResellerCustomers} customers)` : "Reseller turned off";
     case "disconnectGoogle": return "Google account disconnected";
     case "panelPassword": return body.panelPassword ? "Panel password set" : "Panel password removed";
@@ -247,6 +249,7 @@ export async function listUsers(scope: Scope) {
       outgoingMessageBillingEnabled: u.outgoingMessageBillingEnabled === true,
       pricePerOutgoingMessage: Number(u.pricePerOutgoingMessage ?? 0.5),
       freeOutgoingMessages: Number(u.freeOutgoingMessages ?? 0),
+      nearbySearchPrice: u.nearbySearchPrice ?? null,
       outgoingMessagesSent: Number(u.outgoingMessagesSent ?? 0),
       accountStatus: u.accountStatus || "active",
       planExpiry: u.planExpiry,
@@ -303,8 +306,11 @@ export async function listUsers(scope: Scope) {
     });
   }
 
+  const searchForAll = await searchPriceForAll();
   return {
     users: mapped,
+    // What one nearby search costs an account without an own price; for a reseller also the lowest it may ask
+    nearbySearchPrice: scope.kind === "reseller" ? priceFrom(scope.reseller, null, searchForAll) : searchForAll,
     ...(scope.kind === "reseller"
       ? { reseller: { ...resellerAllowances(scope.reseller), countryPrices: await countriesFor(scope.reseller), customers: await User.countDocuments({ resellerId: String(scope.reseller._id) }) } }
       : {}),
@@ -577,6 +583,18 @@ export async function updateUser(scope: Scope, body: any) {
     const min = Number(body.minRecharge);
     if (!Number.isInteger(min) || min < 0 || min > MAX_RECHARGE) fail(`Enter a full amount up to ₹${MAX_RECHARGE.toLocaleString("en-IN")}.`);
     user.minRecharge = min;
+  }
+
+  // -------------------- Price of one nearby search: null = the usual price --------------------
+  if (action === "nearbySearchPrice") {
+    if (user.parentTenantId) fail("This is a sub-user: the main account pays. Set the price there.");
+    const price = body.nearbySearchPrice === null ? null : cleanSearchPrice(body.nearbySearchPrice);
+    if (price === null && body.nearbySearchPrice !== null) fail("Enter a price from ₹0 to ₹10,000.");
+    if (reseller && price !== null) {
+      const floor = priceFrom(reseller, null, await searchPriceForAll());
+      if (price < floor) fail(`The price of a search can't be lower than your price of ₹${floor.toFixed(2)}.`);
+    }
+    user.nearbySearchPrice = price;
   }
 
   // -------------------- New lead alerts --------------------

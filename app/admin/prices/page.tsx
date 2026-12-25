@@ -17,7 +17,7 @@ export default function PricesPage() {
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white"><Globe2 size={22} /></span>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Prices</h1>
-              <p className="mt-0.5 text-sm text-slate-500">What your clients pay for one message, country by country.</p>
+              <p className="mt-0.5 text-sm text-slate-500">What your clients pay for one nearby search, and for one message in every country.</p>
             </div>
           </header>
           <PricesPanel />

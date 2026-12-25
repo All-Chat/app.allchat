@@ -5,6 +5,7 @@ import { publicNumber } from "@/lib/mask";
 import { termsNeeded } from "@/lib/terms-status";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { connectDB } from "@/lib/mongodb";
+import BillingProfile from "@/models/BillingProfile";
 import User from "@/models/User";
 import { isManager } from "@/lib/team-levels";
 import { countriesFor } from "@/lib/billing";
@@ -66,6 +67,8 @@ export async function GET() {
           const n = termsNeeded(me);
           return n.terms || n.reseller;
         })(),
+        // The order of the menu, chosen by the AllChat admin for everybody
+        menuOrder: (await BillingProfile.findById("allchat").select("menuOrder").lean<any>())?.menuOrder || null,
         ...effectiveSidebar(user, user.parentTenantId ? billingUser : null),
       },
     });

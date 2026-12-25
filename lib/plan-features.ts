@@ -2,7 +2,7 @@
  * The yearly plans (Basic, Growth, Pro) and what each one includes. Client-safe (no DB imports).
  * The admin can change prices and contents in Admin Panel → Plans; these are the starting values.
  */
-import type { LimitResource, LimitValue } from "@/lib/limitResources";
+import { openLimit, type LimitResource, type LimitValue } from "@/lib/limitResources";
 
 type Feature = { id: string; label: string; category?: string; links: string[]; limits: LimitResource[]; reports?: string[] };
 
@@ -24,6 +24,7 @@ export const PLAN_FEATURES: Feature[] = [
   { id: "tickets", label: "Tickets", links: ["/tickets"], limits: ["tickets"] },
   { id: "quotes", label: "Quotations", links: ["/quotations"], limits: ["quotations"] },
   { id: "greviews", label: "Google reviews", links: ["/google-reviews"], limits: ["googleReplies"] },
+  { id: "gbusiness", label: "Google Business", links: ["/google-business", "/google-business/profile", "/google-business/posts", "/google-business/photos", "/google-business/compare"], limits: ["googleAccounts", "googleChanges", "googlePosts", "googlePhotos", "googleCompare"] },
   { id: "abtest", label: "Campaign test (A/B)", links: ["/campaigns/ab-test"], limits: ["abTests"] },
   { id: "waforms", label: "Forms inside WhatsApp", links: [], limits: ["whatsappForms"] },
   { id: "autoshare", label: "Share chats in the team", links: [], limits: ["autoShare"] },
@@ -119,7 +120,7 @@ const total = (n: number): LimitValue => (n < 0 ? FREE : { max: n, period: "tota
 /** Every limit a plan decides about. The others stay as the admin set them. */
 export function planLimits(p: Plan): Partial<Record<LimitResource, LimitValue>> {
   const out: Partial<Record<LimitResource, LimitValue>> = { workflows: total(p.workflows), tags: total(p.tags), whatsappNumbers: total(p.numbers) };
-  for (const f of PLAN_FEATURES) for (const l of f.limits) out[l] = p.features.includes(f.id) ? FREE : NONE;
+  for (const f of PLAN_FEATURES) for (const l of f.limits) out[l] = p.features.includes(f.id) ? openLimit(l) : NONE;
   return out;
 }
 

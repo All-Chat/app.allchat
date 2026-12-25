@@ -82,6 +82,10 @@ import {
   WandSparkles,
   CalendarSync,
   Smartphone,
+  MapPinned,
+  Lightbulb,
+  Images,
+  Trophy,
 } from "lucide-react";
 import { MetaIcon } from "@/components/meta/BrandIcons";
 
@@ -101,7 +105,6 @@ export interface NavCategory {
 
 export const topLinks: NavLink[] = [
   { name: "Overview", icon: LayoutGrid, href: "/dashboard" },
-  { name: "Integrations", icon: Blocks, href: "/integrations" },
 ];
 
 export const categories: NavCategory[] = [
@@ -135,7 +138,18 @@ export const categories: NavCategory[] = [
     items: [
       { name: "Quotations", icon: ReceiptText, href: "/quotations" },
       { name: "Loyalty Points", icon: Gift, href: "/loyalty" },
+    ],
+  },
+  {
+    title: "Google Business",
+    icon: MapPinned,
+    items: [
+      { name: "Overview & Tips", icon: Lightbulb, href: "/google-business" },
+      { name: "Google Profile", icon: Store, href: "/google-business/profile" },
       { name: "Google Reviews", icon: Star, href: "/google-reviews" },
+      { name: "Google Posts", icon: PenSquare, href: "/google-business/posts" },
+      { name: "Google Photos", icon: Images, href: "/google-business/photos" },
+      { name: "Nearby Comparison", icon: Trophy, href: "/google-business/compare" },
     ],
   },
   {
@@ -293,6 +307,7 @@ export const categories: NavCategory[] = [
 ];
 
 export const bottomLinks: NavLink[] = [
+  { name: "Integrations", icon: Blocks, href: "/integrations" },
   { name: "Transactions", icon: ReceiptText, href: "/billing/history" },
   { name: "Settings", icon: Cog, href: "/settings" },
 ];
@@ -313,6 +328,7 @@ export const extraTitles: Record<string, { name: string; category?: string }> = 
   "/ecommerce/products": { name: "Product", category: "E-commerce" },
   "/admin/billing": { name: "Admin Panel", category: "Admin" },
   "/reseller": { name: "Admin Panel", category: "Admin" },
+  "/admin/menu": { name: "Menu order", category: "Admin" },
   "/admin/workers": { name: "Workers", category: "Admin" },
   "/admin/number-setup": { name: "Number Setup", category: "Admin" },
   "/admin/reseller-reports": { name: "Reseller Reports", category: "Admin" },

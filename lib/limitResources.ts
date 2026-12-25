@@ -71,7 +71,12 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "outgoingCalls", label: "Calls to Customers", group: "Live Chat", description: "WhatsApp calls that your side starts. Meta charges these by the minute, so they are off until you allow them" },
   { key: "whatsappForms", label: "WhatsApp Forms", group: "Contacts", description: "Forms sent that open inside WhatsApp" },
   { key: "abTests", label: "Campaign Tests (A/B)", group: "Campaigns", description: "Tests with two versions of a campaign" },
-  { key: "googleReplies", label: "Answers to Google Reviews", group: "Social & Meta Ads", description: "Answers written to Google reviews" },
+  { key: "googleReplies", label: "Answers to Google Reviews", group: "Google Business", description: "Answers written to Google reviews" },
+  { key: "googleAccounts", label: "Google Accounts", group: "Google Business", description: "Google accounts connected at the same time for Google Business (use Total). One is always possible" },
+  { key: "googleChanges", label: "Changes to the Google Profile", group: "Google Business", description: "Opening hours, description and other changes saved to Google" },
+  { key: "googlePosts", label: "Google Posts", group: "Google Business", description: "News, offers and events posted on Google" },
+  { key: "googlePhotos", label: "Google Photos", group: "Google Business", description: "Photos put on the Google profile" },
+  { key: "googleCompare", label: "Nearby Comparisons", group: "Google Business", description: "Searches for other businesses nearby. All accounts share the free searches of the search service" },
   { key: "autoShare", label: "Chats Shared by Themselves", group: "Live Chat", description: "New chats given to a team member by AllChat" },
   { key: "chatButtons", label: "Messages with Buttons", group: "Live Chat", description: "Messages with buttons, and asking for a location" },
   { key: "chatForwards", label: "Forwarded Messages", group: "Live Chat", description: "Messages sent on to other chats" },
@@ -95,8 +100,10 @@ export type LimitValue = { max: number; period: string };
 
 /** Costs money at Meta, so an account has it only after the admin (or its reseller) sets a limit. */
 const OFF_AT_FIRST: string[] = ["outgoingCalls"];
+/** All accounts share a small number of free searches, so everybody starts with a few. */
+const FEW_AT_FIRST: Record<string, LimitValue> = { googleCompare: { max: 10, period: "month" } };
 /** The limit of an account that nobody set one for. */
-export const firstLimit = (key: string): LimitValue => (OFF_AT_FIRST.includes(key) ? { max: 0, period: "total" } : { max: -1, period: "unlimited" });
+export const firstLimit = (key: string): LimitValue => FEW_AT_FIRST[key] || (OFF_AT_FIRST.includes(key) ? { max: 0, period: "total" } : { max: -1, period: "unlimited" });
 
 export function defaultLimits(): Record<LimitResource, LimitValue> {
   return Object.fromEntries(LIMIT_RESOURCES.map((k) => [k, firstLimit(k)])) as Record<
@@ -111,6 +118,9 @@ export function defaultUsage(): Record<LimitResource, { count: number; resetAt: 
     { count: number; resetAt: null }
   >;
 }
+
+/** What an account gets when a feature is switched on or is part of its plan. */
+export const openLimit = (key: string): LimitValue => FEW_AT_FIRST[key] || { max: -1, period: "unlimited" };
 
 /** Next reset date for periodic usage limits (null for total/unlimited). */
 export function getNextResetDate(period: string): Date | null {

@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { MenuOrder } from "@/lib/menu-order";
 import { allNavLinks, extraTitles } from "./navConfig";
+
+/** The last known order of the menu, so it does not jump on every page */
+const ORDER_KEY = "ac:menu-order";
+const lastOrder = (): MenuOrder | null => {
+  try { return JSON.parse(localStorage.getItem(ORDER_KEY) || "null"); } catch { return null; }
+};
 
 /**
  * Links the admin turned off for this user, as plain hrefs ("/tags") or whole sections ("category:Sheets").
@@ -19,6 +26,14 @@ export function useHiddenLinks(refreshKey?: string) {
   const [canAddUsers, setCanAddUsers] = useState(false);
   /** The account has one of the yearly plans and can change it itself */
   const [canChangePlan, setCanChangePlan] = useState(false);
+  const [menuOrder, setMenuOrder] = useState<MenuOrder | null>(() => (typeof window === "undefined" ? null : lastOrder()));
+
+  // The admin saved another order on this very page
+  useEffect(() => {
+    const changed = (e: Event) => { const o = (e as CustomEvent<MenuOrder | null>).detail; setMenuOrder(o); try { localStorage.setItem(ORDER_KEY, JSON.stringify(o)); } catch { /* private window */ } };
+    window.addEventListener("ac:menu-order", changed);
+    return () => window.removeEventListener("ac:menu-order", changed);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -32,6 +47,10 @@ export function useHiddenLinks(refreshKey?: string) {
         setTermsPending(data?.settings?.termsPending === true);
         setCanAddUsers(data?.settings?.canAddUsers === true);
         setCanChangePlan(data?.settings?.canChangePlan === true);
+        if (data?.settings) {
+          setMenuOrder(data.settings.menuOrder || null);
+          try { localStorage.setItem(ORDER_KEY, JSON.stringify(data.settings.menuOrder || null)); } catch { /* private window */ }
+        }
         setLoaded(true);
       })
       .catch(() => alive && setLoaded(true));
@@ -40,7 +59,7 @@ export function useHiddenLinks(refreshKey?: string) {
     };
   }, [refreshKey]);
 
-  return { hiddenLinks, removedLinks, blockedLinks: [...hiddenLinks, ...removedLinks], loaded, isReseller, termsPending, canAddUsers, canChangePlan };
+  return { hiddenLinks, removedLinks, blockedLinks: [...hiddenLinks, ...removedLinks], loaded, isReseller, termsPending, canAddUsers, canChangePlan, menuOrder };
 }
 
 /** Pages outside the sidebar that belong to a sidebar link (create/edit/detail screens). */

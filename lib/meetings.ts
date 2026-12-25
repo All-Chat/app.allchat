@@ -128,7 +128,6 @@ export const GOOGLE_FEATURE_SCOPES = {
   calendar: "https://www.googleapis.com/auth/calendar.events",
   contacts: "https://www.googleapis.com/auth/contacts.readonly",
   drive: "https://www.googleapis.com/auth/drive.readonly",
-  reviews: "https://www.googleapis.com/auth/business.manage",
 } as const;
 export type GoogleFeature = keyof typeof GOOGLE_FEATURE_SCOPES;
 
@@ -158,14 +157,15 @@ export function verifyState(state: string): { userId: string; feature: string } 
 }
 
 /** Ask for the given features' permissions, keeping the ones already granted. */
-export function googleAuthUrl(c: GoogleCreds, redirectUri: string, state: string, scopes: string[]) {
+export function googleAuthUrl(c: GoogleCreds, redirectUri: string, state: string, scopes: string[], chooseAccount = false) {
   const p = new URLSearchParams({
     client_id: c.clientId,
     redirect_uri: redirectUri,
     response_type: "code",
     scope: Array.from(new Set(["openid", "email", ...scopes])).join(" "),
     access_type: "offline",
-    prompt: "consent",
+    // To add a second Google account, Google must ask which one
+    prompt: chooseAccount ? "select_account consent" : "consent",
     include_granted_scopes: "true",
     state,
   });
