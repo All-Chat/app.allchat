@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
+import { isTemplateLanguage } from "@/lib/template-languages";
 import { tokenAppId } from "@/lib/meta-app";
 import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
@@ -196,6 +198,8 @@ async function downloadSampleFromUrl(
 // ==========================================
 
 async function handlePOST(req: Request) {
+  const forbidden = await rightGuard("templates");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
 
@@ -218,6 +222,9 @@ async function handlePOST(req: Request) {
     const name = String(formData.get("name") || "").trim();
     const category = String(formData.get("category") || "MARKETING").toUpperCase();
     const language = String(formData.get("language") || "en");
+
+    if (!isTemplateLanguage(language) && !formData.get("editId"))
+      return NextResponse.json({ success: false, message: "WhatsApp has no templates in this language. Please choose another one." }, { status: 400 });
 
     const componentsStr = formData.get("components");
     const sampleFile = formData.get("sampleFile");

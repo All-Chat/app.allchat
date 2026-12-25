@@ -10,8 +10,9 @@ import { useEffect, useState } from "react";
 import { Handle, Position, useReactFlow, Node } from "reactflow";
 import {
   Split, Clock3, Shuffle, CornerDownRight, LayoutTemplate, Droplets, TagIcon as TagX,
-  Kanban, FileSpreadsheet, Webhook, Trash2, Plus, X,
+  Kanban, FileSpreadsheet, Webhook, Trash2, Plus, X, TicketCheck,
 } from "lucide-react";
+import { MOST_QUESTIONS, TICKET_DEFAULTS } from "@/lib/workflow-logic";
 
 type Output = { handle: string; label: string; color: string };
 export type ActionNodeDef = {
@@ -88,6 +89,11 @@ export const ACTION_NODE_DEFS: ActionNodeDef[] = [
     type: "webhook_node", label: "Webhook / API", sub: "Call a URL", icon: Webhook, color: "#ea580c",
     outputs: [{ handle: "success", label: "✅ Success", color: "#16a34a" }, { handle: "failed", label: "❌ Failed", color: "#f43f5e" }],
     defaultConfig: () => ({ method: "POST", url: "", headers: [], body: "", saveField: "", responsePath: "" }),
+  },
+  {
+    type: "ticket_node", label: "Raise a Ticket", sub: "Ask, then make it", icon: TicketCheck, color: "#6d28d9",
+    outputs: [{ handle: "next", label: "✅ Ticket made", color: "#16a34a" }, { handle: "failed", label: "❌ Not possible", color: "#f43f5e" }],
+    defaultConfig: () => ({ ...TICKET_DEFAULTS, questions: TICKET_DEFAULTS.questions.map((q) => ({ ...q })) }),
   },
 ];
 
@@ -515,6 +521,66 @@ function WebhookNode({ id, data }: any) {
   );
 }
 
+function TicketNode({ id, data }: any) {
+  const def = actionDef("ticket_node")!;
+  const [cfg, set] = useConfig(id, data, def);
+  const forms = useList("/api/forms", (d) => d.forms || []);
+  const team = useList("/api/tickets?status=mine", (d) => d.team || []);
+  const questions: any[] = cfg.questions || [];
+  const setQ = (i: number, patch: any) => set({ questions: questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) });
+  return (
+    <Shell def={def} id={id}>
+      <Hint>Asks the customer in the chat. The answers become a ticket on your Tickets page.</Hint>
+      <Select value={cfg.mode} onChange={(v: string) => set({ mode: v })}>
+        <option value="ask">Ask my questions, one by one</option>
+        <option value="form">Use one of my forms</option>
+        <option value="now">Ask nothing, make the ticket at once</option>
+      </Select>
+      {cfg.mode === "form" && (
+        <div>
+          <Select value={cfg.formId} onChange={(v: string) => set({ formId: v })}>
+            <option value="">{forms ? "Select form…" : "Loading…"}</option>
+            {(forms || []).map((f: any) => <option key={f._id} value={f._id}>{f.name}{f.native ? " (opens inside WhatsApp)" : ""}</option>)}
+          </Select>
+          {forms && !forms.length && <Hint>You have no forms yet. Make one under Contacts → Create Form.</Hint>}
+        </div>
+      )}
+      {cfg.mode === "ask" && (
+        <>
+          {questions.map((q, i) => (
+            <div key={i} className="rounded-lg border border-violet-100 bg-violet-50/40 p-2 space-y-1">
+              <div className="flex gap-1">
+                <input value={q.text || ""} maxLength={300} onChange={(e) => setQ(i, { text: e.target.value })} placeholder={`Question ${i + 1}`} aria-label={`Question ${i + 1}`} className={input} />
+                <button onClick={() => set({ questions: questions.filter((_, j) => j !== i) })} disabled={questions.length === 1} className="text-gray-400 hover:text-red-500 disabled:opacity-30 nodrag" aria-label={`Remove question ${i + 1}`}><X size={12} /></button>
+              </div>
+              <textarea value={q.choices || ""} onChange={(e) => setQ(i, { choices: e.target.value })} rows={2} placeholder={"Choices, one on each line\n(empty = they write the answer)"} aria-label={`Choices for question ${i + 1}`} className={`${input} resize-none`} />
+            </div>
+          ))}
+          {questions.length < MOST_QUESTIONS && <button onClick={() => set({ questions: [...questions, { text: "", choices: "" }] })} className="flex items-center gap-1 text-[10px] font-semibold text-violet-700 nodrag"><Plus size={11} /> Add question</button>}
+        </>
+      )}
+      <div>
+        <span className={label}>Title of the ticket (empty = the first answer)</span>
+        <input value={cfg.title || ""} maxLength={200} onChange={(e) => set({ title: e.target.value })} placeholder="Repair: {{answer1}}" className={input} />
+        <Hint>{"{{answer1}}"}, {"{{answer2}}"} are the answers. {"{{name}}"} is the customer.</Hint>
+      </div>
+      <div>
+        <span className={label}>Who takes care of it?</span>
+        <Select value={cfg.assignedTo} onChange={(v: string) => set({ assignedTo: v })}>
+          <option value="">Nobody yet</option>
+          {(team || []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </Select>
+      </div>
+      <label className="flex items-center gap-1.5 text-[10px] text-gray-600 nodrag"><input type="checkbox" checked={!!cfg.urgent} onChange={(e) => set({ urgent: e.target.checked })} /> Mark as urgent</label>
+      <div>
+        <span className={label}>Message with the ticket number (empty = send nothing)</span>
+        <textarea value={cfg.reply ?? ""} maxLength={1000} onChange={(e) => set({ reply: e.target.value })} rows={3} className={`${input} resize-none`} />
+        <Hint>{"{{ticket}}"} is the number.</Hint>
+      </div>
+    </Shell>
+  );
+}
+
 export const actionNodeTypes: Record<string, any> = {
   condition_node: ConditionNode,
   business_hours_node: BusinessHoursNode,
@@ -526,4 +592,5 @@ export const actionNodeTypes: Record<string, any> = {
   pipeline_node: PipelineNode,
   sheet_node: SheetNode,
   webhook_node: WebhookNode,
+  ticket_node: TicketNode,
 };

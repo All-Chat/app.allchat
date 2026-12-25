@@ -84,7 +84,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       return [...recentItems, ...pages, ...actions];
     }
     return [...pages, ...actions].filter(
-      (i) => i.name.toLowerCase().includes(term) || i.group.toLowerCase().includes(term)
+      (i) => `${i.name} ${i.group}`.toLowerCase().includes(term)
     );
   }, [q, recent, router, onClose, hiddenLinks, removedLinks]);
 

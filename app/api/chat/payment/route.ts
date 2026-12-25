@@ -1,3 +1,4 @@
+import { rightGuard } from "@/lib/rights";
 import ChatPayment from "@/models/ChatPayment";
 import User from "@/models/User";
 import { cancelChatPayment, MAX_AMOUNT, refreshChatPayment, sendPaymentLink } from "@/lib/chat-payments";
@@ -6,6 +7,8 @@ import { incrementUsage, limitGuard } from "@/lib/limits";
 
 /** Create a Razorpay link and send it in the chat: { phone, number, amount, note, name } */
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("payments");
+  if (forbidden) return forbidden;
   try {
     const scope = await getChatScope();
     if (!scope) return fail("Unauthorized", 401);

@@ -120,6 +120,19 @@ export async function coOwned(teamIds: unknown[], only?: string): Promise<Record
   return out.filter((x) => !!x);
 }
 
+/**
+ * The team's numbers whose data it may see. Someone can type any Phone Number ID in Settings: when another account has
+ * that number too, this team's own access token must really work for it.
+ */
+export async function ownNumbers(scope: { userIds: unknown[]; numbers: { phoneNumberId: string }[] }): Promise<string[]> {
+  const ids = scope.numbers.map((n) => n.phoneNumberId), team = new Set(scope.userIds.map(String));
+  if (!ids.length) return [];
+  const others: any[] = await User.find({ _id: { $nin: [...team] }, $or: [{ whatsappPhoneNumberId: { $in: ids } }, { "whatsappNumbers.whatsappPhoneNumberId": { $in: ids } }] }).select("whatsappPhoneNumberId whatsappNumbers.whatsappPhoneNumberId").lean();
+  const shared = new Set(others.flatMap((u) => [u.whatsappPhoneNumberId, ...(u.whatsappNumbers || []).map((n: any) => n.whatsappPhoneNumberId)]));
+  const ok = await Promise.all(ids.map(async (id) => !shared.has(id) || (await numberOwners(id)).some((o) => team.has(String(o.userId)))));
+  return ids.filter((_, i) => ok[i]);
+}
+
 /** Messages Live Chat may show: the team's own, and those other dashboards saved on a shared number. */
 export async function chatMatch(targetIds: unknown[], teamIds: unknown[], number: string): Promise<Record<string, any>> {
   const all = !number || number === "all";

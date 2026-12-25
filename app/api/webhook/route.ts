@@ -1,4 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { noteUnread } from "@/lib/chat-state";
+import { handleRatingReply } from "@/lib/chat-rating";
+import { handleQuoteReply } from "@/lib/quotes";
+import { handleCallWebhook } from "@/lib/calls";
+import { shareChat } from "@/lib/assign";
+import { pushChat } from "@/lib/push";
+import { handleTicketAnswer, type GoOn } from "@/lib/ticket-step";
+import { handleFormReply, sendWhatsAppForm } from "@/lib/whatsapp-forms";
+import { handleStopWord } from "@/lib/stop-words";
+import { handlePointsWord } from "@/lib/loyalty";
+import { sharedContactText } from "@/lib/shared-card";
 import { isClientVerifyToken } from "@/lib/meta-app";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
@@ -307,14 +318,14 @@ function parseMessage(msg: any) {
   switch (msg.type) {
     case "text": text = msg.text?.body || ""; break;
     case "button": text = msg.button?.text || msg.button?.payload || ""; messageType = "text"; break;
-    case "interactive": text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || msg.interactive?.nfm_reply?.response_json || ""; break;
+    case "interactive": text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || (msg.interactive?.nfm_reply ? "📋 Form filled in" : msg.interactive?.call_permission_reply ? (msg.interactive.call_permission_reply.response === "accept" ? "✅ You may call this customer now" : "❌ The customer does not want calls") : "") || ""; break;
     case "image": text = msg.image?.caption || ""; messageType = "image"; mediaId = msg.image?.id || null; break;
     case "video": text = msg.video?.caption || ""; messageType = "video"; mediaId = msg.video?.id || null; break;
     case "document": text = msg.document?.filename || "Document"; messageType = "document"; mediaId = msg.document?.id || null; break;
     case "audio": messageType = "audio"; mediaId = msg.audio?.id || null; break;
     case "sticker": messageType = "sticker"; mediaId = msg.sticker?.id || null; break;
     case "location": text = `Location: ${msg.location?.latitude ?? ""},${msg.location?.longitude ?? ""}`; break;
-    case "contacts": text = msg.contacts?.[0]?.name?.formatted_name || "Contact"; break;
+    case "contacts": text = sharedContactText(msg); break;
     default: text = `[${msg.type}]`; break;
   }
   return { text, messageType, mediaId };
@@ -334,6 +345,7 @@ async function processAndSaveMessage(msg: any, num: any) {
   }
   const { text, messageType, mediaId } = parseMessage(msg);
   await Message.create({ userId: num.userId, phone: msg.from, text, direction: "in", messageType, mediaUrl: mediaId, whatsappMessageId: msg.id, status: "delivered", whatsappPhoneNumberId: num.phoneNumberId, senderNumber: msg.from, ...(msg.context?.id ? { replyToId: String(msg.context.id) } : {}), createdAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000) : new Date() });
+  await noteUnread(num.phoneNumberId, msg.from);
 }
 
 async function uploadMediaToMetaFromUrl(phoneNumberId: string, accessToken: string, mediaUrl: string): Promise<string | null> {
@@ -355,8 +367,18 @@ async function uploadMediaToMetaFromUrl(phoneNumberId: string, accessToken: stri
   } catch (err) { console.error(`❌ [MEDIA] Upload failed:`, err); return null; }
 }
 
+/** The ticket is made: the workflow goes on after that step. */
+async function goOnWith(next: GoOn, num: any, phone: string, baseUrl: string) {
+  for (const id of next.targets) await processWorkflowStep(id, next.workflow.steps, next.workflow, num.accessToken, num.phoneNumberId, phone, num.userId.toString(), num.tenantId, baseUrl);
+}
+
 async function executeWorkflowsForMessage(msg: any, num: any, baseUrl: string) {
   try {
+    // Someone in the middle of the questions for a ticket; a photo is an answer too
+    const ticket = await handleTicketAnswer(msg, num);
+    if (typeof ticket === "object") await goOnWith(ticket, num, msg.from, baseUrl);
+    if (ticket) return;
+
     if (!["text", "button", "interactive"].includes(msg.type)) return;
     const incomingText = parseMessage(msg).text;
     const buttonPayload = extractButtonPayload(msg);
@@ -607,6 +629,12 @@ async function processWorkflowStep(
     const formData = await Form.findById(step.selectedForm);
 
     if (!formData || !formData.fields.length) return;
+
+    if (formData.native) {
+      const num: any = await findUserByPhoneNumberId(phoneNumberId);
+      const sent = await sendWhatsAppForm(formData.toObject(), { userId, phoneNumberId, token: accessToken, wabaId: num?.wabaId || "" }, customerNumber.replace(/\D/g, ""), { limitUser: userId }).then(() => true, (e: any) => { console.error("[WORKFLOW] whatsapp form:", e?.message); return false; });
+      if (sent) return;
+    }
 
     await Session.findOneAndUpdate(
       { phone: customerNumber, userId },
@@ -1011,6 +1039,7 @@ export async function POST(req: NextRequest) {
 
     for (const entry of body.entry || []) {
       for (const change of entry.changes || []) {
+        if (change.field === "calls") { await handleCallWebhook(change.value).catch((e: any) => console.error("[WEBHOOK] calls:", e?.message)); continue; }
         if (change.field !== "messages") continue;
         const value = change.value; if (!value) continue;
         const phoneNumberId = value.metadata?.phone_number_id; if (!phoneNumberId) continue;
@@ -1033,7 +1062,16 @@ export async function POST(req: NextRequest) {
           if (msg.type === "reaction" || msg.type === "system") continue;
           await processAndSaveMessage(msg, num);
           await captureAdReferral(msg, num, contactInfo?.profile?.name || "");
-          await executeWorkflowsForMessage(msg, num, baseUrl);
+          await shareChat([num as any], msg.from).catch((e: any) => console.error("[WEBHOOK] sharing:", e?.message));
+          await pushChat([num as any], String(msg.from).replace(/\D/g, ""), { title: contactInfo?.profile?.name || `+${msg.from}`, body: parseMessage(msg).text || "New message" }).catch((e: any) => console.error("[WEBHOOK] push:", e?.message));
+          const said = ["text", "button", "interactive"].includes(msg.type) ? parseMessage(msg).text : "";
+          const done = await handleRatingReply(msg, [num as any])
+            .then((yes) => yes || !!msg.interactive?.call_permission_reply || handleFormReply(msg, [num as any]).then(async (r) => { if (typeof r === "object") await goOnWith(r, num, msg.from, baseUrl); return !!r; }))
+            .then((yes) => yes || handleQuoteReply(msg, [num as any]))
+            .then((yes) => yes || (!!said && handleStopWord(msg.from, said, [num as any])))
+            .then((yes) => yes || (!!said && handlePointsWord(msg.from, said, [num as any])))
+            .catch((e: any) => { console.error("[WEBHOOK] words:", e?.message); return false; });
+          if (!done) await executeWorkflowsForMessage(msg, num, baseUrl);
           await handleCampaignReply(msg, num); // ADDED THIS ONE LINE
         }
 

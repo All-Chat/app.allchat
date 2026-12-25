@@ -4,6 +4,8 @@ import ChatPayment from "@/models/ChatPayment";
 import CommerceSettings from "@/models/CommerceSettings";
 import { chatWindowEnd } from "@/lib/chat-window";
 import { sendTextForUser } from "@/lib/integrations/server";
+import { accessTokenFor } from "@/lib/number-token";
+import { pointsForPayment } from "@/lib/loyalty";
 import { formatMoney } from "@/lib/orders";
 
 export const MAX_AMOUNT = 500_000;
@@ -30,14 +32,14 @@ async function razorpay(keys: { keyId: string; secret: string }, path: string, m
 }
 
 export async function sendPaymentLink(o: {
-  ownerId: string; teamOwnerId: string; phoneNumberId: string; phone: string; amount: number; note: string; name: string; by: { id: string; name: string; personId?: string };
+  ownerId: string; teamOwnerId: string; phoneNumberId: string; phone: string; amount: number; note: string; name: string; by: { id: string; name: string; personId?: string }; quotationId?: string;
 }) {
   const keys = await razorpayFor([o.ownerId, o.teamOwnerId]);
   if (!keys) throw new Error("Razorpay is not connected. Add your keys in E-commerce → Order settings.");
   if (!(await chatWindowEnd(o.phoneNumberId, o.phone))) throw new Error("The customer has not written in the last 24 hours, so WhatsApp won't allow a payment link now.");
   const doc: any = await ChatPayment.create({
     userId: o.ownerId, razorpayUserId: keys.userId, phoneNumberId: o.phoneNumberId, phone: o.phone,
-    amount: o.amount, note: o.note, createdBy: o.by.id, createdByName: o.by.name,
+    amount: o.amount, note: o.note, createdBy: o.by.id, createdByName: o.by.name, ...(o.quotationId ? { quotationId: o.quotationId } : {}),
   });
   let linkId = "";
   try {
@@ -70,12 +72,15 @@ export async function sendPaymentLink(o: {
 export async function markChatPaymentPaid(match: Record<string, unknown>, paymentId: string) {
   const p: any = await ChatPayment.findOneAndUpdate({ ...match, status: { $ne: "PAID" } }, { $set: { status: "PAID", paymentId, paidAt: new Date() } }, { returnDocument: "after" }).lean();
   if (!p) return null;
+  if (p.quotationId) await (await import("@/lib/quotes")).quotePaid(p.quotationId).catch((e: any) => console.error("[quote] paid:", e?.message));
   try {
     if (await chatWindowEnd(p.phoneNumberId, p.phone))
       await sendTextForUser({ userId: p.userId, to: p.phone, phoneNumberId: p.phoneNumberId, source: "chat-payment", text: `✅ We received your payment of *${formatMoney(p.amount)}*${p.note ? ` for ${p.note}` : ""}. Thank you!` });
   } catch (e: any) {
     console.warn("[chat payment] thank-you not sent:", e?.message);
   }
+  const from = { userId: String(p.userId), phoneNumberId: p.phoneNumberId, token: await accessTokenFor(p.userId, p.phoneNumberId) };
+  await pointsForPayment({ from, phone: p.phone, amount: Number(p.amount), kind: "payment", id: p._id, label: p.note || "Payment link" });
   return p;
 }
 

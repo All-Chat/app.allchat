@@ -1,3 +1,5 @@
+import ChatTransfer from "@/models/ChatTransfer";
+import { assignChats } from "@/lib/assign";
 import Contact from "@/models/Contact";
 import Message from "@/models/Message";
 import { digits, fail, getChatScope, phoneForms } from "@/lib/chat-scope";
@@ -11,6 +13,11 @@ export async function GET(req: Request) {
     const phone = digits(q.get("phone"));
     if (phone.length < 8 || phone.length > 15) return fail("A valid phone number is required");
 
+    if (scope.only && !scope.only.has(phone)) {
+      // A new customer nobody takes care of: it becomes this person's chat
+      if ((await ChatTransfer.exists({ tenantId: scope.tenantId, phone })) || (await Message.exists({ phone: { $in: phoneForms(phone) }, userId: { $in: scope.userIds } }))) return fail("This chat belongs to another person of your team.", 403);
+      await assignChats(scope.tenantId, [phone], scope.userId, scope.userId);
+    }
     const ids = scope.numbers.map((n) => n.phoneNumberId);
     const wanted = q.get("number") || "";
     const base = { phone: { $in: phoneForms(phone) }, whatsappPhoneNumberId: { $in: ids } };

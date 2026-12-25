@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   {
     const blocked = await blockedApps(String(userId));
     const needs = feature === "contacts" ? ["google-contacts"] : feature === "drive" ? ["google-drive"] : ["google-calendar", "google-meet"];
-    if (needs.every((a) => blocked.has(a))) return NextResponse.json({ success: false, error: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
+    if (feature !== "reviews" && needs.every((a) => blocked.has(a))) return NextResponse.json({ success: false, error: "This app isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
   }
   const scopes = Array.from(new Set([...((conn.scopes as string[]) || []), GOOGLE_FEATURE_SCOPES[feature]]));
 

@@ -14,6 +14,7 @@ import PageLoader from "@/components/ui/PageLoader";
 import ReactFlow, {
   Background,
   Controls,
+  ControlButton,
   MiniMap,
   useNodesState,
   useEdgesState,
@@ -28,7 +29,7 @@ import ReactFlow, {
 } from "reactflow";
 import "reactflow/dist/style.css";
 
-import {
+import { Copy as CopyIcon,
   Zap,
   MessageSquare,
   Plus,
@@ -63,9 +64,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  CalendarClock, GitBranch, Pencil } from "lucide-react";
+  CalendarClock, GitBranch, Pencil, FlaskConical, Lock, LockOpen, TicketCheck } from "lucide-react";
 
 import { useSession } from "next-auth/react";
+import { tidy } from "@/lib/workflow-layout";
+import TestPanel from "@/components/workflow/TestPanel";
 import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
 import { TelegramIcon } from "@/components/telegram/TelegramUI";
 import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
@@ -1248,9 +1251,11 @@ function FlowCanvas({
   wabaNumbers,
   selectedWabaNumberId,
   onWabaNumberChange,
+  allWorkflows,
 }: {
   initialData: Workflow;
   editId: string | null;
+  allWorkflows: Workflow[];
   onSave: (wf: any) => void;
   onCancel: () => void;
   wabaNumbers: WabaNumber[];
@@ -1258,6 +1263,7 @@ function FlowCanvas({
   onWabaNumberChange: (id: string | null) => void;
 }) {
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [wfName, setWfName] = useState(initialData.name && initialData.name !== "Untitled Workflow" ? initialData.name : "");
 
   // Full-screen editor: Esc exits, and the page behind it stops scrolling.
@@ -1277,7 +1283,7 @@ function FlowCanvas({
     };
   }, [isFullScreen]);
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
 
@@ -1636,29 +1642,33 @@ function FlowCanvas({
     setNodes((nds) => nds.concat({ id: uid(), type, position, data: newData }));
   };
 
+  /** Puts all steps in order from left to right and shows the whole workflow */
   const formatLayout = () => {
-    const newNodes = [...nodes];
-    const triggerNode = newNodes.find((n) => n.id === "trigger-node");
-    if (triggerNode) triggerNode.position = { x: 0, y: 0 };
-    const rootEdge = edges.find((e) => e.source === "trigger-node" && e.style?.stroke === "#10b981");
-    if (!rootEdge) return;
-    const visited = new Set<string>();
-    const layoutStep = (nodeId: string, x: number, y: number) => {
-      if (visited.has(nodeId)) return;
-      visited.add(nodeId);
-      const node = newNodes.find((n) => n.id === nodeId);
-      if (!node) return;
-      node.position = { x, y };
-      const childEdges = edges.filter((e) => e.source === nodeId);
-      const spacingY = 300;
-      const startY = y - ((childEdges.length - 1) * spacingY) / 2;
-      childEdges.forEach((edge, i) => layoutStep(edge.target, x + 350, startY + i * spacingY));
-    };
-    layoutStep(rootEdge.target, 350, 0);
-    setNodes(newNodes);
+    if (locked) return;
+    const at = tidy(
+      nodes.map((n) => ({ id: n.id, width: n.width || 280, height: n.height || 220 })),
+      edges, "trigger-node",
+      (id) => (nodes.find((n) => n.id === id)?.data?.buttons || []).map((b: Button) => b.id),
+    );
+    setNodes((nds) => nds.map((n) => (at[n.id] ? { ...n, position: at[n.id] } : n)));
+    // After the new places are drawn
+    setTimeout(() => fitView({ padding: 0.15, duration: 300, maxZoom: 1 }), 60);
   };
 
-  const handleSave = () => {
+  /** Locked: look, move around and test, but change nothing. Remembered for each saved workflow on this computer. */
+  const lockKey = editId ? `ac-flow-lock:${editId}` : "";
+  const [locked, setLocked] = useState(() => { try { return !!lockKey && localStorage.getItem(lockKey) === "1"; } catch { return false; } });
+  // Mouse and keyboard don't reach the boxes of a locked workflow
+  useEffect(() => { reactFlowWrapper.current?.querySelectorAll<HTMLElement>(".react-flow__node > *").forEach((el) => { if (el.inert !== locked) el.inert = locked; }); }, [locked, nodes]);
+  const toggleLock = () => {
+    const next = !locked;
+    setLocked(next);
+    if (next) setNodes((nds) => nds.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    try { if (lockKey) { if (next) localStorage.setItem(lockKey, "1"); else localStorage.removeItem(lockKey); } } catch {}
+  };
+
+  /** The workflow as it is on the canvas now: for saving and for the test panel */
+  const collect = () => {
     const triggers = nodes.find((n) => n.id === "trigger-node")?.data?.triggers || [];
     const cleanTriggers = triggers.filter((t: Trigger) => t.keyword.trim());
     const steps: Record<string, Step> = {};
@@ -1782,15 +1792,31 @@ function FlowCanvas({
         steps[n.id] = stepData;
       });
 
-    if (!cleanTriggers.length || !rootStepId) {
+    const start = nodes.find((n) => n.type === "trigger")?.data || {};
+    const social = isSocialChannel(selectedWabaNumberId);
+    return { triggers: cleanTriggers, rootStepId, steps, triggerType: social ? start.triggerType || "message" : "message", comment: social ? start.comment : undefined };
+  };
+
+  const handleSave = () => {
+    const { rootStepId, ...wf } = collect();
+    if (!wf.triggers.length || !rootStepId) {
       alert("Need at least one trigger and a valid main flow step (Message, URL, Call, Form, Delay, Book Appointment or a Logic/Action step).");
       return;
     }
-
-    const start = nodes.find((n) => n.type === "trigger")?.data || {};
-    const social = isSocialChannel(selectedWabaNumberId);
-    onSave({ _id: editId || "", name: wfName.trim(), triggers: cleanTriggers, triggerType: social ? start.triggerType || "message" : "message", comment: social ? start.comment : undefined, steps, rootStepId, wabaPhoneNumberId: selectedWabaNumberId });
+    onSave({ _id: editId || "", name: wfName.trim(), ...wf, rootStepId, wabaPhoneNumberId: selectedWabaNumberId });
   };
+
+  const flowForTest = () => {
+    const { rootStepId, ...wf } = collect();
+    if (!wf.triggers.length) return "Write a word in the Triggers box first, or choose Any Msg.";
+    if (!rootStepId) return "Connect the Triggers box to the first step.";
+    return { _id: editId || "", name: wfName, ...wf, rootStepId };
+  };
+  /** Marks the step the test is at */
+  const markStep = useCallback((id: string) => {
+    setNodes((nds) => nds.map((n) => { const className = n.id === id ? "ac-testing" : ""; return (n.className || "") === className ? n : { ...n, className }; }));
+    if (id) fitView({ nodes: [{ id }], maxZoom: 0.8, padding: 0.3, duration: 250 });
+  }, [setNodes, fitView]);
 
   return (
     <div
@@ -1798,8 +1824,8 @@ function FlowCanvas({
         isFullScreen ? "fixed inset-0 z-[100] bg-white h-screen w-screen" : "bg-white rounded-2xl border border-gray-200 shadow-sm relative h-[80vh]"
       }`}
     >
-      <div className="p-3 border-b border-gray-100 bg-white z-30 flex items-center justify-between shadow-sm shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="p-3 border-b border-gray-100 bg-white z-30 flex flex-wrap items-center justify-between gap-2 shadow-sm shrink-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${editId ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"}`}>
             <WorkflowIcon size={16} />
           </div>
@@ -1870,10 +1896,27 @@ function FlowCanvas({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => { if (testing) markStep(""); setTesting(!testing); }}
+            aria-pressed={testing}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${testing ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}`}
+          >
+            <FlaskConical size={14} /> Test
+          </button>
+          <button
+            onClick={toggleLock}
+            aria-pressed={locked}
+            title={locked ? "Unlock to make changes" : "Lock, so nothing is changed by mistake"}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${locked ? "border-amber-500 bg-amber-100 text-amber-900" : "border-gray-200 text-gray-700 hover:bg-gray-100"}`}
+          >
+            {locked ? <Lock size={14} /> : <LockOpen size={14} />} {locked ? "Locked" : "Lock"}
+          </button>
           <button
             onClick={formatLayout}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors border border-gray-200"
+            disabled={locked}
+            title="Put all steps in order"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors border border-gray-200 disabled:opacity-50"
           >
             <Layout size={14} /> Format
           </button>
@@ -1897,8 +1940,10 @@ function FlowCanvas({
         </p>
       )}
 
-      <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
-        <div className="w-full md:w-48 border-b md:border-b-0 md:border-r border-gray-200 bg-gray-50 p-3 flex md:block space-x-2 md:space-x-0 md:space-y-3 overflow-x-auto md:overflow-y-auto shrink-0">
+      {locked && <p className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">This workflow is locked. You can look around and test it. Click “Locked” to change it.</p>}
+
+      <div className="relative flex flex-col md:flex-row flex-1 overflow-hidden">
+        <div className={`${testing || locked ? "hidden" : "flex md:block"} w-full md:w-48 border-b md:border-b-0 md:border-r border-gray-200 bg-gray-50 p-3 space-x-2 md:space-x-0 md:space-y-3 overflow-x-auto md:overflow-y-auto shrink-0`}>
           <div className="flex md:flex-col gap-2 pb-2 md:pb-0 w-full md:w-auto">
             <h3 className="hidden md:block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Nodes</h3>
             {[
@@ -1949,7 +1994,10 @@ function FlowCanvas({
           </div>
         </div>
 
-        <div ref={reactFlowWrapper} className="flex-1 h-full w-full bg-gray-50/80 bg-dots">
+        <div
+          ref={reactFlowWrapper}
+          className="flex-1 h-full w-full min-w-0 bg-gray-50/80 bg-dots"
+        >
           <ChannelContext.Provider value={selectedWabaNumberId}>
           <ReactFlow
             nodes={nodes}
@@ -1957,15 +2005,24 @@ function FlowCanvas({
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
-            onDrop={onDrop}
+            nodesDraggable={!locked}
+            nodesConnectable={!locked}
+            elementsSelectable={!locked}
+            nodesFocusable={!locked}
+            edgesFocusable={!locked}
+            edgesUpdatable={!locked}
+            onDrop={locked ? undefined : onDrop}
             onDragOver={onDragOver}
             nodeTypes={nodeTypes}
-            onEdgeDoubleClick={onEdgeDoubleClick}
+            onEdgeDoubleClick={locked ? undefined : onEdgeDoubleClick}
             fitView
-            deleteKeyCode={["Backspace", "Delete"]}
+            minZoom={0.1}
+            deleteKeyCode={locked ? null : ["Backspace", "Delete"]}
           >
             <Background gap={16} size={1} color="#e5e7eb" />
-            <Controls className="!bg-white !border !border-gray-200 !shadow-lg !rounded-lg" />
+            <Controls showInteractive={false} fitViewOptions={{ padding: 0.15, duration: 300, maxZoom: 1 }} className="!bg-white !border !border-gray-200 !shadow-lg !rounded-lg">
+              <ControlButton onClick={toggleLock} title={locked ? "Unlock" : "Lock"} aria-label={locked ? "Unlock the workflow" : "Lock the workflow"}>{locked ? <Lock /> : <LockOpen />}</ControlButton>
+            </Controls>
             <MiniMap
               className="!bg-white !border !border-gray-200"
               nodeColor={(n) =>
@@ -1995,9 +2052,10 @@ function FlowCanvas({
           </ReactFlow>
           </ChannelContext.Provider>
         </div>
+        {testing && <TestPanel getFlow={flowForTest} others={allWorkflows} onStep={markStep} onClose={() => { markStep(""); setTesting(false); }} />}
       </div>
 
-      <div className="absolute bottom-4 right-4 z-30">
+      <div className={`absolute bottom-4 z-30 ${testing ? "hidden md:block md:right-[356px]" : "right-4"}`}>
         <button
           onClick={handleSave}
           className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold text-white bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 transition-all shadow-lg shadow-emerald-200 hover:shadow-xl hover:scale-105"
@@ -2021,8 +2079,10 @@ function WorkflowForm({
   wabaNumbers,
   selectedWabaNumberId,
   onWabaNumberChange,
+  allWorkflows,
 }: {
   editId: string | null;
+  allWorkflows: Workflow[];
   initialData: Workflow;
   onSave: (wf: Workflow) => void;
   onCancel: () => void;
@@ -2040,6 +2100,7 @@ function WorkflowForm({
         wabaNumbers={wabaNumbers}
         selectedWabaNumberId={selectedWabaNumberId}
         onWabaNumberChange={onWabaNumberChange}
+        allWorkflows={allWorkflows}
       />
     </ReactFlowProvider>
   );
@@ -2051,6 +2112,7 @@ function WorkflowCard({
   onDelete,
   onToggleActive,
   onExport,
+  onCopy,
   onRename,
 }: {
   wf: Workflow;
@@ -2058,9 +2120,11 @@ function WorkflowCard({
   onDelete: (id: string) => void;
   onToggleActive: (id: string, currentActive: boolean) => void;
   onExport: (wf: Workflow) => void;
+  onCopy: (wf: Workflow) => Promise<void>;
   onRename: (id: string, name: string) => Promise<boolean>;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState("");
   const untitled = !wf.name || wf.name === "Untitled Workflow";
@@ -2209,6 +2273,15 @@ function WorkflowCard({
                   {isActive ? <Pause size={14} /> : <Zap size={14} />}
                 </button>
                 <button
+                  onClick={async () => { setCopying(true); await onCopy(wf); setCopying(false); }}
+                  disabled={copying}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                  title="Copy this workflow"
+                  aria-label="Copy this workflow"
+                >
+                  {copying ? <Loader2 size={14} className="animate-spin" /> : <CopyIcon size={14} />}
+                </button>
+                <button
                   onClick={() => onExport(wf)}
                   className="w-8 h-8 rounded-xl flex items-center justify-center text-gray-400 hover:text-sky-600 hover:bg-sky-50 transition-colors"
                   title="Download as JSON"
@@ -2241,6 +2314,7 @@ export default function Home() {
   const [wabaNumbers, setWabaNumbers] = useState<WabaNumber[]>([]);
   const [selectedWabaNumberId, setSelectedWabaNumberId] = useState<string | null>(null);
 
+  const [loaded, setLoaded] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 6;
 
@@ -2339,23 +2413,50 @@ export default function Home() {
   };
 
   useEffect(() => {
-    if (status === "authenticated") load();
+    if (status === "authenticated") load().finally(() => setLoaded(true));
     else if (status === "unauthenticated") window.location.href = "/";
   }, [status]);
 
-  const startCreating = () => {
+  /** Ready to use: the customer writes "complaint" or "help", answers two questions, and gets a ticket number */
+  const ticketWorkflow = (): Workflow => {
+    const id = uid();
+    return {
+      _id: "new", name: "Raise a ticket", rootStepId: id,
+      triggers: ["complaint", "problem", "ticket", "help"].map((keyword) => ({ keyword, matchMode: "contains" as const })),
+      steps: {
+        [id]: {
+          id, stepType: "ticket_node", position: { x: 160, y: 60 }, outputs: {},
+          config: { ...actionDef("ticket_node")!.defaultConfig(), title: "{{answer1}}: {{answer2}}", questions: [{ text: "What do you need help with?", choices: "Repair\nMy order\nPayment\nSomething else" }, { text: "Please tell us what happened. You can also send a photo.", choices: "" }] },
+        } as any,
+      },
+    };
+  };
+
+  const startCreating = (ready?: Workflow) => {
     if (isAtLimit) {
       showToast("Workflow limit reached.", "error");
       return;
     }
     setEditId("new");
-    setEditData(getEmptyWorkflow());
+    setEditData(ready || getEmptyWorkflow());
     if (wabaNumbers.length > 0) {
       const defaultNum = firstNumber(wabaNumbers);
       setSelectedWabaNumberId(defaultNum.phoneNumberId);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  const readyDone = useRef(false);
+  useEffect(() => {
+    if (!loaded || readyDone.current || new URLSearchParams(window.location.search).get("new") !== "ticket") return;
+    const t = setTimeout(() => {
+      readyDone.current = true;
+      window.history.replaceState(null, "", "/workflows");
+      startCreating(ticketWorkflow());
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page is loaded
+  }, [loaded]);
 
   const save = async (wfData: any) => {
     try {
@@ -2482,6 +2583,20 @@ export default function Home() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const copyWorkflow = async (wf: Workflow) => {
+    if (isAtLimit) return showToast("Workflow limit reached.", "error");
+    try {
+      const res = await fetch("/api/workflow/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ copyOf: wf._id }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.message || "The workflow could not be copied");
+      showToast("Copied. The copy is switched off until you activate it.");
+      setCurrentPage(1);
+      await load();
+    } catch (err: any) {
+      showToast(err.message, "error");
+    }
   };
 
   const importWorkflow = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2658,7 +2773,15 @@ export default function Home() {
                   {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Import JSON
                 </button>
                 <button
-                  onClick={startCreating}
+                  onClick={() => startCreating(ticketWorkflow())}
+                  disabled={isAtLimit}
+                  title="Opens a ready workflow that asks the customer and makes a ticket"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-white px-4 py-2.5 text-sm font-semibold text-violet-800 hover:bg-violet-50 disabled:opacity-50"
+                >
+                  <TicketCheck size={16} /> Ticket workflow
+                </button>
+                <button
+                  onClick={() => startCreating()}
                   disabled={isAtLimit}
                   className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 shadow-sm whitespace-nowrap ${
                     isAtLimit ? "bg-slate-400 text-white cursor-not-allowed" : "bg-emerald-500 text-white hover:bg-emerald-600"
@@ -2721,6 +2844,7 @@ export default function Home() {
               wabaNumbers={wabaNumbers}
               selectedWabaNumberId={selectedWabaNumberId}
               onWabaNumberChange={setSelectedWabaNumberId}
+              allWorkflows={workflows}
             />
           )}
 
@@ -2747,7 +2871,7 @@ export default function Home() {
 
           <div className="grid gap-4">
             {paginatedWorkflows.map((wf) => (
-              <WorkflowCard key={wf._id} wf={wf} onEdit={edit} onDelete={remove} onToggleActive={toggleActive} onExport={exportWorkflow} onRename={rename} />
+              <WorkflowCard key={wf._id} wf={wf} onEdit={edit} onDelete={remove} onToggleActive={toggleActive} onExport={exportWorkflow} onCopy={copyWorkflow} onRename={rename} />
             ))}
           </div>
 

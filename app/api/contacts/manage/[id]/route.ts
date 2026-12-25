@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
@@ -12,6 +13,8 @@ type Ctx = { params: Promise<{ id: string }> };
 
 // Edit one contact: name, email, notes, tags and custom field values
 export async function PUT(req: NextRequest, { params }: Ctx) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const session = await getServerSession(authOptions);
@@ -48,6 +51,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const session = await getServerSession(authOptions);

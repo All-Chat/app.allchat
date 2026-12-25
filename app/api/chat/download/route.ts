@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import ExcelJS from "exceljs";
 import { chatTarget, fail, getChatScope, phoneForms } from "@/lib/chat-scope";
 import { incrementUsage, limitGuard } from "@/lib/limits";
@@ -19,6 +20,8 @@ const textOf = (m: any) => {
 
 /** One chat as a file: ?phone=&number=&type=text|excel. Photos and files are named, not included. */
 export async function GET(req: Request) {
+  const forbidden = await rightGuard("export");
+  if (forbidden) return forbidden;
   try {
     const scope = await getChatScope();
     if (!scope) return fail("Unauthorized", 401);

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import SheetCampaign from "@/models/SheetCampaign";
@@ -6,6 +7,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("campaigns");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const session = await getServerSession(authOptions);

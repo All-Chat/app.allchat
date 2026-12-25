@@ -16,9 +16,12 @@ import { removeAccount } from "@/lib/user-deletion";
 import { panelLocked } from "@/lib/panel-password";
 import { applyRule, cleanMode, giveByRule, ruleOf, setFromPanel, teamRules } from "@/lib/number-rule";
 import { canGoDeeper, capTeamOf, capToManager, fillPaths, freeSlots, isManager, levelOf, managedBy } from "@/lib/team-levels";
-import { LIMIT_RESOURCES, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
+import { LIMIT_RESOURCES, firstLimit, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
 import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
+import { checkLimit } from "@/lib/limits";
+import { missing } from "@/lib/rights";
+import { cleanRights } from "@/lib/rights-list";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 
 type Limit = { max: number; period: string };
@@ -69,7 +72,7 @@ const isUnlimited = (l: any) => !l || l.period === "unlimited" || Number(l.max) 
 function checkLimits(requested: any, tenantLimits: any): { limits?: Record<string, Limit>; error?: string } {
   const out: Record<string, Limit> = {};
   for (const key of LIMIT_RESOURCES) {
-    const req = requested?.[key] || { max: -1, period: "unlimited" };
+    const req = requested?.[key] || firstLimit(key);
     const period = (LIMIT_PERIODS as readonly string[]).includes(req.period) ? req.period : "unlimited";
     const max = period === "unlimited" ? -1 : Math.max(0, Math.floor(Number(req.max) || 0));
     const mine = tenantLimits?.[key];
@@ -97,7 +100,7 @@ export async function GET(req: Request) {
     const ruleBy = await teamRules(main, tenantKey);
 
     const subUsers: any[] = await User.find(mine)
-      .select("name accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt managerId managerPath userSlots numberMode numberModeBy")
+      .select("name accountStatus suspendedReason limits usage whatsappNumbers whatsappPhoneNumberId tenantHiddenSidebarLinks tenantRemovedSidebarLinks hiddenSidebarLinks removedSidebarLinks planExpiry hideIntegrations hiddenReportActions createdAt managerId managerPath userSlots numberMode numberModeBy noRights")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -130,6 +133,7 @@ export async function GET(req: Request) {
         planExpiry: s.planExpiry || null,
         hideIntegrations: !!s.hideIntegrations,
         hiddenReportActions: Array.isArray(s.hiddenReportActions) ? s.hiddenReportActions : [],
+        noRights: s.noRights || [],
         createdAt: s.createdAt || null,
       })),
       // Your own numbers, to give to users
@@ -200,6 +204,7 @@ export async function POST(req: Request) {
       planExpiry: tenant.planExpiry || null,
       hideIntegrations: !!tenant.hideIntegrations,
       hiddenReportActions: Array.isArray(tenant.hiddenReportActions) ? tenant.hiddenReportActions : [],
+      noRights: missing(tenant),
     });
 
     if (!isMain) capToManager(created, tenant);
@@ -253,6 +258,11 @@ export async function PUT(req: Request) {
       subUser.tenantRemovedSidebarLinks = s.removed;
       subUser.markModified("tenantHiddenSidebarLinks");
       subUser.markModified("tenantRemovedSidebarLinks");
+    } else if (action === "rights") {
+      if (!(await checkLimit(String(main._id), "teamRights")).allowed) return NextResponse.json({ error: "Your plan does not include rights for team members. Contact your admin to add it." }, { status: 403 });
+      // Nobody can give a right they don't have themselves
+      subUser.noRights = [...new Set([...cleanRights(body.noRights), ...missing(tenant)])];
+      subUser.markModified("noRights");
     } else if (action === "status") {
       if (body.suspend) {
         subUser.accountStatus = "suspended";

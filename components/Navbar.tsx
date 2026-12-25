@@ -18,6 +18,8 @@ import {
   Home,
   Loader2,
   Undo2,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { useSession, signOut } from "next-auth/react";
@@ -38,7 +40,7 @@ export default function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
   const { data: session, status } = useSession();
-  const { resolvedTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const isLoggedIn = status === "authenticated";
 
   const [mounted, setMounted] = useState(false);
@@ -243,6 +245,12 @@ export default function Navbar() {
                 <button className={`hidden md:flex ${iconBtn}`} aria-label="Fullscreen" title="Fullscreen" onClick={toggleFullscreen}>
                   {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                 </button>
+
+                {mounted && (() => {
+                  const dark = resolvedTheme === "dark";
+                  const name = dark ? "Light mode" : "Dark mode";
+                  return <button className={iconBtn} aria-label={name} title={name} onClick={() => setTheme(dark ? "light" : "dark")}>{dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}</button>;
+                })()}
 
                 {/* User menu */}
                 <div className="relative" ref={menuRef}>

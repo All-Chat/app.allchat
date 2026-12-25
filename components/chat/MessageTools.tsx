@@ -2,11 +2,11 @@
 
 /** One message in Live Chat: answer it, react to it, star it; and finding messages. */
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, CornerUpLeft, Loader2, MoreVertical, Search, Star, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, CornerUpLeft, Forward, Info, Loader2, RotateCcw, TicketCheck, Zap, MoreVertical, Search, Star, X } from "lucide-react";
 import { toast } from "react-toastify";
 import { call } from "@/components/chat/ChatTools";
 
-export type ToolMessage = { _id: string; text?: string; templateBodyText?: string; messageType?: string; direction: "in" | "out"; whatsappMessageId?: string; replyToId?: string; reactionIn?: string; reactionOut?: string; starred?: boolean };
+export type ToolMessage = { _id: string; text?: string; templateBodyText?: string; messageType?: string; direction: "in" | "out"; whatsappMessageId?: string; replyToId?: string; reactionIn?: string; reactionOut?: string; starred?: boolean; status?: string };
 const EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 /** Width of the menu (w-64) */
 const WIDE = 256;
@@ -15,7 +15,8 @@ export const shortText = (m: ToolMessage) => (m.text || m.templateBodyText || KI
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
 /** The small button next to a message. `open24`: the customer wrote in the last 24 hours. */
-export function MessageMenu({ msg, phone, number, open24, onReply, onChange }: { msg: ToolMessage; phone: string; number: string; open24: boolean; onReply: () => void; onChange: (change: Pick<ToolMessage, "reactionOut" | "starred">) => void }) {
+export type MessageAction = "forward" | "info" | "ticket" | "quick" | "again";
+export function MessageMenu({ msg, phone, number, open24, onReply, onChange, onAction }: { msg: ToolMessage; phone: string; number: string; open24: boolean; onReply: () => void; onAction: (a: MessageAction) => void; onChange: (change: Pick<ToolMessage, "reactionOut" | "starred">) => void }) {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
   /** Moves the menu sideways when it would leave a small screen */
@@ -46,7 +47,8 @@ export function MessageMenu({ msg, phone, number, open24, onReply, onChange }: {
     setBusy(false);
   };
   const react = (emoji: string) => run("/api/chat/react", { messageId: msg.whatsappMessageId, emoji }, { reactionOut: emoji });
-  const mine = msg.direction === "out";
+  const mine = msg.direction === "out", text = (msg.text || msg.templateBodyText || "").trim(), failed = ["failed", "undelivered", "invalid"].includes(msg.status || "");
+  const act = (a: MessageAction) => { setOpen(false); onAction(a); };
   const item = "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50";
   return (
     <div ref={box} className={`relative self-center ${mine ? "order-first mr-1" : "ml-1"}`}>
@@ -74,6 +76,12 @@ export function MessageMenu({ msg, phone, number, open24, onReply, onChange }: {
             </div>
           ) : <p className="border-b border-gray-100 px-3.5 py-2 text-xs text-gray-500">You can reply and react again when the customer writes.</p>)}
           {known && open24 && <button type="button" onClick={() => { onReply(); setOpen(false); }} className={item}><CornerUpLeft size={15} /> Reply to this message</button>}
+          {!!text && <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(text); toast.success("Copied"); } catch { toast.info(text); } setOpen(false); }} className={item}><Copy size={15} /> Copy the text</button>}
+          {failed && msg.messageType === "text" && <button type="button" onClick={() => act("again")} className={item}><RotateCcw size={15} /> Try to send again</button>}
+          <button type="button" onClick={() => act("forward")} className={item}><Forward size={15} /> Forward</button>
+          {!!text && !mine && <button type="button" onClick={() => act("ticket")} className={item}><TicketCheck size={15} /> Make a ticket from it</button>}
+          {!!text && mine && msg.messageType === "text" && <button type="button" onClick={() => act("quick")} className={item}><Zap size={15} /> Save as quick reply</button>}
+          <button type="button" onClick={() => act("info")} className={item}><Info size={15} /> Details</button>
           <button type="button" disabled={busy} onClick={() => run("/api/chat/star", { id: msg._id, on: !msg.starred }, { starred: !msg.starred })} className={item}>
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Star size={15} className={msg.starred ? "fill-amber-400 text-amber-500" : ""} />} {msg.starred ? "Take the star away" : "Star (only your team sees it)"}
           </button>

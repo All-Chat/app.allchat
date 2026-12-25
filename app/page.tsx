@@ -387,6 +387,8 @@ export default function SignInPage() {
             </p>
           )}
 
+          <p className="mt-3 text-center text-sm text-slate-600"><a href="/download" className="font-semibold underline">Get the phone app</a></p>
+
           <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-slate-400">
             <ShieldCheck className="h-3.5 w-3.5" />
             Secure, encrypted sign-in

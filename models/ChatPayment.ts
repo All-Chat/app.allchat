@@ -16,6 +16,8 @@ const ChatPaymentSchema = new mongoose.Schema(
     status: { type: String, enum: ["PENDING", "PAID", "CANCELLED", "EXPIRED"], default: "PENDING" },
     paymentId: { type: String, default: "" },
     paidAt: { type: Date, default: null },
+    /** Paid for this quotation (lib/quotes.ts) */
+    quotationId: { type: String, default: "" },
     createdBy: { type: String, default: "" },
     createdByName: { type: String, default: "" },
   },

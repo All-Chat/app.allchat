@@ -5,6 +5,9 @@ import AiProvider from "@/models/AiProvider";
 import ChatNote from "@/models/ChatNote";
 import ChatSetting from "@/models/ChatSetting";
 import ChatPayment from "@/models/ChatPayment";
+import Ticket from "@/models/Ticket";
+import { checkLimit } from "@/lib/limits";
+import { chatOptions } from "@/lib/stop-words";
 import Message from "@/models/Message";
 import ScheduledMessage from "@/models/ScheduledMessage";
 import { chatTarget, fail, getChatScope, phoneForms } from "@/lib/chat-scope";
@@ -21,7 +24,7 @@ export async function GET(req: Request) {
     if ("error" in t) return fail(t.error!, t.status);
 
     const chat = { phoneNumberId: t.number.phoneNumberId, phone: t.phone };
-    const [last, setting, notes, ad, agent, provider, scheduled, payments]: any[] = await Promise.all([
+    const [last, setting, notes, ad, agent, provider, scheduled, payments, tickets, opt]: any[] = await Promise.all([
       Message.findOne({ phone: { $in: phoneForms(t.phone) }, whatsappPhoneNumberId: t.number.phoneNumberId, direction: "in" })
         .sort({ createdAt: -1 })
         .select("createdAt")
@@ -33,6 +36,8 @@ export async function GET(req: Request) {
       AiProvider.exists({ userId: t.number.ownerId, enabled: true }),
       ScheduledMessage.find({ ...chat, status: { $in: ["pending", "sending", "failed"] } }).sort({ sendAt: 1 }).limit(25).select("text sendAt status error createdByName").lean(),
       ChatPayment.find({ ...chat, $or: [{ status: "PENDING", linkId: { $ne: "" }, createdAt: { $gt: new Date(Date.now() - 30 * DAY) } }, { status: "PAID", paidAt: { $gt: new Date(Date.now() - DAY) } }] }).sort({ createdAt: -1 }).limit(5).select("amount note url status createdAt paidAt").lean(),
+      Ticket.find({ key: scope.tenantId, phone: t.phone, status: { $ne: "solved" } }).sort({ urgent: -1, updatedAt: -1 }).limit(10).select("no title urgent").lean(),
+      chatOptions(scope.tenantId),
     ]);
 
     const ends = last ? new Date(last.createdAt).getTime() + DAY : 0;
@@ -52,6 +57,10 @@ export async function GET(req: Request) {
       ad: ad || null,
       scheduled,
       payments,
+      tickets,
+      showTyping: !!opt.showTyping,
+      later: setting?.snoozeUntil && +new Date(setting.snoozeUntil) > Date.now() ? { until: setting.snoozeUntil, note: setting.snoozeNote || "" } : null,
+      canCall: !!opt.callNumbers?.includes(t.number.phoneNumberId) && (await checkLimit(scope.userId, "outgoingCalls")).allowed,
       notes: notes.map((n: any) => ({
         _id: String(n._id),
         text: n.text,

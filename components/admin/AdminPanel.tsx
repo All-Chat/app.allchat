@@ -6,22 +6,23 @@ import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
-import { LIMIT_RESOURCE_DEFS, defaultLimits } from "@/lib/limitResources";
+import { LIMIT_RESOURCE_DEFS, defaultLimits, firstLimit } from "@/lib/limitResources";
 import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
 import PanelPasswordButton from "@/components/PanelPasswordButton";
 import AdminNav from "@/components/admin/AdminNav";
-import LimitsEditor from "@/components/admin/LimitsEditor";
+import FeaturesEditor from "@/components/admin/FeaturesEditor";
 import UserList, { Avatar, kindOf, mainNames, statusOf } from "@/components/admin/UserList";
 import UserLoginsTab from "@/components/admin/UserLoginsTab";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
 import {
-  AlertCircle, ArrowDownCircle, ArrowLeft, BadgeCheck, Ban, BarChart3, Boxes, Building2, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ExternalLink, Eye, EyeOff, FileText, Gauge, Gift, History, IndianRupee, KeyRound, LayoutGrid, Loader2, Lock, LogIn, MessageSquare, Phone, Play, RefreshCw, RotateCcw, Save, Search, Shield, Sparkles, Trash2, User, UserCog, UserPlus, Users, Wallet, X, XCircle, Zap,
+  AlertCircle, ArrowDownCircle, ArrowLeft, BadgeCheck, Ban, Building2, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ExternalLink, Eye, EyeOff, FileText, Gauge, Gift, History, IndianRupee, KeyRound, LayoutGrid, Loader2, Lock, Phone, Play, RefreshCw, RotateCcw, Save, Search, Shield, Sparkles, Trash2, User, UserPlus, Users, Wallet, X, XCircle, Zap,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import MetaAdminCard from "@/components/admin/MetaAdminCard";
 import IntegrationAppsEditor from "@/components/admin/IntegrationAppsEditor";
 import { DeletedUsersDialog, DeleteUserDialog } from "@/components/admin/DeletedUsers";
 import ConnectedAppsAdminCard from "@/components/admin/ConnectedAppsAdminCard";
+import { FEATURE_GROUPS, featureState, writtenOut } from "@/lib/feature-list";
 import PasswordInput from "@/components/ui/PasswordInput";
 
 function makePassword() {
@@ -46,15 +47,15 @@ const makePreset = (label: string, values: Record<string, [number, string]>) => 
 });
 
 const LIMIT_PRESETS = [
-  makePreset("Free Tier", { tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], telegramBroadcasts: [2, "month"], telegramReplies: [200, "month"], webWidgets: [1, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"], storeConnections: [1, "total"], storeMessages: [100, "month"] }),
-  makePreset("Basic", { tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], telegramBroadcasts: [10, "month"], telegramReplies: [2000, "month"], webWidgets: [3, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"], storeConnections: [1, "total"], storeMessages: [1000, "month"] }),
-  makePreset("Pro", { tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], telegramBroadcasts: [50, "month"], telegramReplies: [20000, "month"], webWidgets: [10, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"], storeConnections: [3, "total"], storeMessages: [10000, "month"] }),
-  makePreset("Enterprise", {}),
+  makePreset("Free Tier", { autoShare: [50, "month"], chatButtons: [50, "month"], chatForwards: [50, "month"], chatSnoozes: [20, "month"], aiTextFixes: [20, "month"], ticketAlerts: [20, "month"], phoneDevices: [1, "total"], dailySummaries: [5, "month"], repeatCampaigns: [1, "total"], teamRights: [0, "total"], awayMessages: [50, "month"], tickets: [10, "total"], quotations: [10, "month"], whatsappForms: [20, "month"], abTests: [1, "month"], googleReplies: [10, "month"], outgoingCalls: [0, "total"], workflowTests: [20, "month"], shortLinks: [5, "total"], loyaltyMembers: [50, "total"], chatRatings: [50, "month"], chatShares: [50, "month"], tags: [5, "month"], workflows: [2, "total"], templates: [3, "total"], testMessages: [5, "day"], campaigns: [2, "month"], dripCampaigns: [1, "month"], optNumbers: [50, "total"], forms: [2, "total"], whatsappNumbers: [1, "total"], aiAgents: [1, "total"], products: [10, "total"], categories: [3, "total"], catalogues: [1, "total"], sheetSyncs: [1, "total"], sheetCampaigns: [2, "month"], leadTypes: [3, "total"], appointments: [20, "month"], segments: [3, "total"], telegramBroadcasts: [2, "month"], telegramReplies: [200, "month"], webWidgets: [1, "total"], smartQrs: [1, "total"], contacts: [500, "total"], customFields: [3, "total"], storeConnections: [1, "total"], storeMessages: [100, "month"] }),
+  makePreset("Basic", { autoShare: [1000, "month"], chatButtons: [500, "month"], chatForwards: [500, "month"], chatSnoozes: [200, "month"], aiTextFixes: [200, "month"], phoneDevices: [5, "total"], dailySummaries: [31, "month"], repeatCampaigns: [5, "total"], awayMessages: [500, "month"], tickets: [100, "month"], quotations: [100, "month"], whatsappForms: [200, "month"], abTests: [5, "month"], googleReplies: [100, "month"], outgoingCalls: [0, "total"], workflowTests: [100, "month"], shortLinks: [25, "total"], loyaltyMembers: [500, "total"], chatRatings: [500, "month"], chatShares: [500, "month"], tags: [50, "month"], workflows: [5, "total"], templates: [10, "total"], testMessages: [20, "day"], campaigns: [5, "month"], dripCampaigns: [3, "month"], optNumbers: [500, "total"], forms: [5, "total"], whatsappNumbers: [2, "total"], aiAgents: [3, "total"], products: [50, "total"], categories: [10, "total"], catalogues: [3, "total"], sheetSyncs: [3, "total"], sheetCampaigns: [5, "month"], leadTypes: [10, "total"], appointments: [100, "month"], segments: [10, "total"], telegramBroadcasts: [10, "month"], telegramReplies: [2000, "month"], webWidgets: [3, "total"], smartQrs: [3, "total"], contacts: [5000, "total"], customFields: [10, "total"], storeConnections: [1, "total"], storeMessages: [1000, "month"] }),
+  makePreset("Pro", { outgoingCalls: [0, "total"], shortLinks: [500, "total"], loyaltyMembers: [10000, "total"], tags: [200, "month"], workflows: [20, "total"], templates: [50, "total"], testMessages: [100, "day"], campaigns: [20, "month"], dripCampaigns: [10, "month"], optNumbers: [5000, "total"], forms: [20, "total"], whatsappNumbers: [5, "total"], aiAgents: [10, "total"], products: [500, "total"], categories: [50, "total"], catalogues: [10, "total"], sheetSyncs: [10, "total"], sheetCampaigns: [20, "month"], leadTypes: [50, "total"], appointments: [1000, "month"], segments: [50, "total"], telegramBroadcasts: [50, "month"], telegramReplies: [20000, "month"], webWidgets: [10, "total"], smartQrs: [10, "total"], contacts: [50000, "total"], customFields: [30, "total"], storeConnections: [3, "total"], storeMessages: [10000, "month"] }),
+  makePreset("Enterprise", { outgoingCalls: [0, "total"] }),
 ];
 
 
 type LimitValue = { max: number; period: string };
-type EditTab = "overview" | "billing" | "plan" | "account" | "credentials" | "limits" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel" | "reseller" | "logins";
+type EditTab = "overview" | "billing" | "plan" | "account" | "credentials" | "features" | "tenancy" | "integrations" | "sidebar" | "reports" | "logs" | "msgBilling" | "whitelabel" | "reseller" | "logins";
 
 /**
  * The admin panel, in two modes:
@@ -84,25 +85,33 @@ function MinRecharge({ value, busy, onSave }: { value: number; busy: boolean; on
   );
 }
 
-const GROUPS = ["Start", "Money", "Account", "What they can use", "Partner"] as const;
-type Section = { id: EditTab; group: (typeof GROUPS)[number]; label: string; hint: string; icon: any; adminOnly?: boolean };
-/** Everything that can be changed for one user, in plain words. */
+type AreaId = "money" | "plan" | "login" | "business" | "features" | "team" | "partner";
+/** What can be changed for one user, in a few plain groups. A group with more than one section shows them as tabs. */
+const AREAS: { id: AreaId; label: string; hint: string; icon: any }[] = [
+  { id: "money", label: "Balance and prices", hint: "Add balance and set what a message costs.", icon: Wallet },
+  { id: "plan", label: "Plan", hint: "Which plan, and until when.", icon: CalendarDays },
+  { id: "features", label: "Features", hint: "Switch features on or off and set limits.", icon: Gauge },
+  { id: "login", label: "Login and WhatsApp", hint: "Name, password and WhatsApp number.", icon: KeyRound },
+  { id: "business", label: "Business details", hint: "Who they are, and suspending the account.", icon: Building2 },
+  { id: "team", label: "Team", hint: "Let them add their own users.", icon: Users },
+  { id: "partner", label: "Partner", hint: "Own brand, or selling to own customers.", icon: Sparkles },
+];
+type Section = { id: EditTab; area: AreaId; label: string; hint: string; adminOnly?: boolean };
 const SECTIONS: Section[] = [
-  { id: "overview", group: "Start", label: "Overview", hint: "", icon: LayoutGrid },
-  { id: "billing", group: "Money", label: "Balance and prices", hint: "Add balance and set the price of a message.", icon: Wallet },
-  { id: "msgBilling", group: "Money", label: "Normal messages", hint: "Charge for messages that are not templates, or give free ones.", icon: MessageSquare },
-  { id: "logs", group: "Money", label: "Recharge history", hint: "When balance was added, and how much.", icon: History },
-  { id: "plan", group: "Account", label: "Plan", hint: "How long they can use the account.", icon: CalendarDays },
-  { id: "credentials", group: "Account", label: "Login and WhatsApp", hint: "Name, password and their WhatsApp number.", icon: KeyRound },
-  { id: "account", group: "Account", label: "Business details", hint: "Who they are. You can also suspend the account here.", icon: Building2 },
-  { id: "logins", group: "Account", label: "Login history", hint: "Which devices they used. You can log them out.", icon: LogIn, adminOnly: true },
-  { id: "limits", group: "What they can use", label: "Limits", hint: "How much they can use of each feature.", icon: Gauge },
-  { id: "tenancy", group: "What they can use", label: "Team", hint: "Let them add their own users.", icon: Users },
-  { id: "sidebar", group: "What they can use", label: "Menu pages", hint: "Show, lock or hide pages in their menu.", icon: LayoutGrid },
-  { id: "integrations", group: "What they can use", label: "Apps", hint: "Apps they can connect, like Google Sheets or Shopify.", icon: Boxes },
-  { id: "reports", group: "What they can use", label: "Report buttons", hint: "Buttons on their Campaign Reports page.", icon: BarChart3 },
-  { id: "whitelabel", group: "Partner", label: "White label", hint: "Their own name, logo and web address.", icon: Sparkles, adminOnly: true },
-  { id: "reseller", group: "Partner", label: "Reseller", hint: "Let them sell to their own customers.", icon: UserCog, adminOnly: true },
+  { id: "billing", area: "money", label: "Balance and prices", hint: "Add balance and set the price of a message." },
+  { id: "msgBilling", area: "money", label: "Normal messages", hint: "Charge for messages that are not templates, or give free ones." },
+  { id: "logs", area: "money", label: "History", hint: "When balance was added, and how much." },
+  { id: "plan", area: "plan", label: "Plan", hint: "How long they can use the account." },
+  { id: "features", area: "features", label: "Features and limits", hint: "Green is on. Open “Limits” to set how much they can use." },
+  { id: "integrations", area: "features", label: "Apps", hint: "Apps they can connect, like Google Sheets or Shopify." },
+  { id: "sidebar", area: "features", label: "Hide menu pages", hint: "Take single pages out of their menu completely." },
+  { id: "reports", area: "features", label: "Report buttons", hint: "Buttons on their Campaign Reports page." },
+  { id: "credentials", area: "login", label: "Login and WhatsApp", hint: "Name, password and their WhatsApp number." },
+  { id: "logins", area: "login", label: "Login history", hint: "Which devices they used. You can log them out.", adminOnly: true },
+  { id: "account", area: "business", label: "Business details", hint: "Who they are. You can also suspend the account here." },
+  { id: "tenancy", area: "team", label: "Team", hint: "Let them add their own users." },
+  { id: "whitelabel", area: "partner", label: "White label", hint: "Their own name, logo and web address.", adminOnly: true },
+  { id: "reseller", area: "partner", label: "Reseller", hint: "Let them sell to their own customers.", adminOnly: true },
 ];
 
 const ErrorList = ({ items }: { items: string[] }) =>
@@ -405,16 +414,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     return () => window.removeEventListener("popstate", back);
   }, []);
 
-  const updateLimitField = (resource: string, field: "max" | "period", value: number | string) => {
-    setEditLimits(prev => {
-      const current = { ...prev[resource] };
-      if (field === "period") { current.period = value as string; if (value === "unlimited") current.max = -1; else if (current.max === -1) current.max = 0; }
-      else { current.max = value as number; }
-      return { ...prev, [resource]: current };
-    });
-    setSelectedPreset("");
-  };
-
   const applyPreset = (presetLabel: string) => {
     const preset = LIMIT_PRESETS.find(p => p.label === presetLabel);
     if (preset) { setEditLimits({ ...preset.limits }); setSelectedPreset(presetLabel); toast.info(`Applied "${presetLabel}" limits preset`); }
@@ -476,7 +475,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
         if (editAccessToken.trim() !== "") body.whatsappAccessToken = editAccessToken;
         if (editName.trim() !== "") body.name = editName; if (editPassword.trim() !== "") body.password = editPassword;
       }
-      if (action === "limits") body.limits = editLimits;
+      if (action === "features") { body.limits = editLimits; body.hiddenSidebarLinks = editHiddenLinks; body.removedSidebarLinks = editRemovedLinks; }
       if (action === "panelPassword" && !extraData) body.panelPassword = editPanelPassword;
       if (action === "tenancy") { body.numberMode = editNumberMode; body.isTenant = editIsTenant; body.maxSubUsers = Number(editMaxSubUsers); body.maxUserLevels = editMaxLevels.trim() ? Number(editMaxLevels) : 0; body.maxDeepUsers = editMaxDeep.trim() ? Number(editMaxDeep) : -1; }
       if (action === "kyc") { body.kyc = editKyc; }
@@ -609,6 +608,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
   const main = users.filter((u) => u.isTenant || !u.parentTenantId);
   const section = SECTIONS.find((x) => x.id === editTab);
   const menu = SECTIONS.filter((x) => !isReseller || !x.adminOnly);
+  const areas = AREAS.filter((a) => menu.some((x) => x.area === a.id));
+  const area = areas.find((a) => a.id === section?.area);
+  const inArea = menu.filter((x) => x.area === area?.id);
+  const openArea = (id: string) => setEditTab(menu.find((x) => x.area === id)?.id || "overview");
 
   // ==================== ONE USER ====================
   if (user) {
@@ -617,19 +620,15 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     const planLabel = getPlanLabel(user.planDuration);
     const status = statusOf(user);
     /** What each box on the first page says right now */
-    const now: Partial<Record<EditTab, string>> = {
-      billing: formatINR(user.balance || 0),
-      msgBilling: user.outgoingMessageBillingEnabled ? `${formatINR(user.pricePerOutgoingMessage)} a message` : "Not charged",
-      plan: user.planExpiry ? `${user.planName ? `${user.planName}, ` : ""}${isExpired ? "Ended" : "Until"} ${formatDate(user.planExpiry).split(",")[0]}` : user.planDuration ? planLabel : "No plan",
-      account: user.kyc?.verified ? "Verified" : "Not verified",
-      credentials: user.whatsappPhoneNumberId ? "WhatsApp connected" : "No WhatsApp number",
-      limits: getActiveLimitsCount(user.limits) ? `${getActiveLimitsCount(user.limits)} limits set` : "No limits",
-      tenancy: user.isTenant ? `${user.subUsersList?.length || 0} of ${user.maxSubUsers || 0} users` : "No team",
-      sidebar: user.hiddenSidebarLinks?.length || user.removedSidebarLinks?.length ? `${(user.hiddenSidebarLinks?.length || 0) + (user.removedSidebarLinks?.length || 0)} pages off` : "All pages on",
-      integrations: user.disabledIntegrations?.length ? `${user.disabledIntegrations.length} apps blocked` : "All apps on",
-      reports: user.hiddenReportActions?.length ? `${user.hiddenReportActions.length} buttons off` : "All buttons on",
-      whitelabel: user.whiteLabel?.enabled ? user.whiteLabel.appName || "On" : "Off",
-      reseller: user.isReseller ? `On · ${user.resellerCustomers || 0} customers` : "Off",
+    const off = FEATURE_GROUPS.flatMap((g) => g.features).filter((f) => featureState(f, { limits: user.limits || {}, disabled: user.hiddenSidebarLinks || [], removed: user.removedSidebarLinks || [] }) === "off").length;
+    const now: Record<AreaId, string> = {
+      money: formatINR(user.balance || 0),
+      plan: user.planExpiry ? `${user.planName ? `${user.planName}, ` : ""}${isExpired ? "ended" : "until"} ${formatDate(user.planExpiry).split(",")[0]}` : user.planDuration ? planLabel : "No plan",
+      features: [off ? `${off} off` : "All on", getActiveLimitsCount(user.limits) ? `${getActiveLimitsCount(user.limits)} limits` : ""].filter(Boolean).join(", "),
+      login: user.whatsappPhoneNumberId ? "WhatsApp connected" : "No WhatsApp number",
+      business: user.kyc?.verified ? "Verified" : "Not verified",
+      team: user.isTenant ? `${user.subUsersList?.length || 0} of ${user.maxSubUsers || 0} users` : "No team",
+      partner: [user.whiteLabel?.enabled ? "White label" : "", user.isReseller ? `Reseller, ${user.resellerCustomers || 0} customers` : ""].filter(Boolean).join(", ") || "Off",
     };
     return (
       <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -655,49 +654,34 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
               {/* Phone and tablet: one box to choose from. Computer: the menu on the left. */}
               <label className="mb-5 block lg:hidden">
                 <span className="text-sm font-semibold text-slate-700">What do you want to change?</span>
-                <select value={editTab} onChange={(e) => setEditTab(e.target.value as EditTab)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold">
-                  {GROUPS.map((g) => <optgroup key={g} label={g}>{menu.filter((x) => x.group === g).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</optgroup>)}
+                <select value={area?.id || "overview"} onChange={(e) => openArea(e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold">
+                  <option value="overview">Overview</option>
+                  {areas.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
                 </select>
               </label>
               <nav aria-label="Settings of this user" className="sticky top-24 hidden max-h-[calc(100vh-7rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:block">
-                {GROUPS.map((g) => (
-                  <div key={g} className="py-1">
-                    {g !== "Start" && <p className="px-3 pb-1 pt-2 text-xs font-semibold text-slate-400">{g}</p>}
-                    {menu.filter((x) => x.group === g).map((x) => (
-                      <button key={x.id} onClick={() => setEditTab(x.id)} aria-current={editTab === x.id ? "page" : undefined} className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold ${editTab === x.id ? "bg-emerald-50 text-emerald-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
-                        <x.icon size={17} className={editTab === x.id ? "text-emerald-600" : "text-slate-400"} /> {x.label}
-                      </button>
-                    ))}
-                  </div>
-                ))}
+                {[{ id: "overview", label: "Overview", icon: LayoutGrid }, ...areas].map((a) => {
+                  const on = (area?.id || "overview") === a.id;
+                  return <button key={a.id} onClick={() => openArea(a.id)} aria-current={on ? "page" : undefined} className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${on ? "bg-emerald-50 text-emerald-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><a.icon size={17} className={on ? "text-emerald-600" : "text-slate-400"} /> {a.label}</button>;
+                })}
               </nav>
 
               <section className="min-w-0">
-                {section && section.id !== "overview" && (
+                {section && (
                   <div className="mb-4">
-                    <h2 className="text-xl font-bold">{section.label}</h2>
-                    <p className="mt-0.5 text-sm text-slate-500">{section.hint}</p>
+                    <h2 className="text-xl font-bold">{area?.label}</h2>
+                    {inArea.length > 1 && <div role="tablist" aria-label={area?.label} className="mt-3 flex flex-wrap gap-2">{inArea.map((x) => <button key={x.id} role="tab" aria-selected={x.id === editTab} onClick={() => setEditTab(x.id)} className={`rounded-xl border px-4 py-2 text-sm font-semibold ${x.id === editTab ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>{x.label}</button>)}</div>}
+                    <p className="mt-2 text-sm text-slate-600">{section.hint}</p>
                   </div>
                 )}
                 {editTab === "overview" && (
-                  <div className="space-y-6">
-                    {GROUPS.filter((g) => g !== "Start").map((g) => (
-                      <div key={g}>
-                        <h2 className="mb-2.5 text-base font-bold">{g}</h2>
-                        <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-                          {menu.filter((x) => x.group === g).map((x) => (
-                            <button key={x.id} onClick={() => setEditTab(x.id)} className="group flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md">
-                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><x.icon size={19} /></span>
-                              <span className="min-w-0 flex-1">
-                                <b className="block text-sm">{x.label}</b>
-                                {now[x.id] && <span className="block truncate text-sm font-semibold text-emerald-700">{now[x.id]}</span>}
-                                <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{x.hint}</span>
-                              </span>
-                              <ChevronRight size={17} className="mt-0.5 shrink-0 text-slate-300 group-hover:text-emerald-500" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {areas.map((a) => (
+                      <button key={a.id} onClick={() => openArea(a.id)} className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><a.icon size={20} /></span>
+                        <span className="min-w-0 flex-1"><b className="block text-[15px]">{a.label}</b><span className="block text-sm font-semibold text-emerald-700">{now[a.id]}</span><span className="block text-xs text-slate-600">{a.hint}</span></span>
+                        <ChevronRight size={18} className="shrink-0 text-slate-300 group-hover:text-emerald-500" />
+                      </button>
                     ))}
                   </div>
                 )}
@@ -1011,10 +995,19 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                           </div>
                         )}
                         {/* ==================== LIMITS TAB ==================== */}
-                        {editTab === "limits" && (
+                        {editTab === "features" && (
                           <div className="space-y-5 sm:space-y-6 max-w-4xl">
-                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-1.5">Quick choice</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{isReseller && resellerInfo && <button onClick={() => { const own: Record<string, LimitValue> = {}; for (const res of LIMIT_RESOURCES_CONFIG) own[res.key] = { ...(resellerInfo.limits?.[res.key] || { max: -1, period: "unlimited" }) }; setEditLimits(own); setSelectedPreset(""); toast.info("Limits set to your own"); }} className="px-3 py-2.5 rounded-xl text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100">Same as my limits</button>}{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
+                            <div className="p-4 bg-white rounded-xl border border-slate-200"><p className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-1.5">Quick choice for all limits</p><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{isReseller && resellerInfo && <button onClick={() => { const own: Record<string, LimitValue> = {}; for (const res of LIMIT_RESOURCES_CONFIG) own[res.key] = { ...(resellerInfo.limits?.[res.key] || firstLimit(res.key)) }; setEditLimits(own); setSelectedPreset(""); toast.info("Limits set to your own"); }} className="px-3 py-2.5 rounded-xl text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100">Same as my limits</button>}{LIMIT_PRESETS.map(preset => <button key={preset.label} onClick={() => applyPreset(preset.label)} className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all ${selectedPreset === preset.label ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>{preset.label}</button>)}</div></div>
                             <div className="space-y-5">
+                              <FeaturesEditor
+                                access={{ limits: editLimits, disabled: editHiddenLinks, removed: editRemovedLinks }}
+                                usage={user.usage || {}}
+                                most={ownLimit}
+                                notMine={isReseller ? writtenOut([...(resellerInfo?.hiddenSidebarLinks || []), ...(resellerInfo?.removedSidebarLinks || [])]) : []}
+                                onChange={(next) => { setEditLimits(next.limits); setEditHiddenLinks(next.disabled); setEditRemovedLinks(next.removed); setSelectedPreset(""); }}
+                                onReset={(key) => saveUser(user._id, "resetUsage", { resetUsage: { [key]: true } })}
+                                resetting={saving === user._id + "resetUsage"}
+                              />
                               <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
                                 <div>
                                   <p className="text-base font-bold text-slate-900">New lead alerts</p>
@@ -1022,19 +1015,11 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                 </div>
                                 <button type="button" role="switch" aria-checked={user.leadAlerts} aria-label="New lead alerts" disabled={saving === user._id + "leadAlerts"} onClick={() => saveNow(user, "leadAlerts", !user.leadAlerts)} className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${user.leadAlerts ? "bg-emerald-600" : "bg-gray-200"}`}><span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${user.leadAlerts ? "translate-x-6" : "translate-x-1"}`} /></button>
                               </div>
-                              <LimitsEditor
-                                limits={editLimits}
-                                usage={user.usage || {}}
-                                own={ownLimit}
-                                onChange={updateLimitField}
-                                onReset={(key) => saveUser(user._id, "resetUsage", { resetUsage: { [key]: true } })}
-                                resetting={saving === user._id + "resetUsage"}
-                              />
                               <button onClick={() => { if (confirm(`Start all counts of ${user.name} from 0 again?`)) saveUser(user._id, "resetAllUsage"); }} disabled={saving === user._id + "resetAllUsage"} className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800 disabled:opacity-50">{saving === user._id + "resetAllUsage" ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Start all counts from 0 again</button>
                             </div>
                             <div className="sticky bottom-3 z-10 space-y-3 rounded-2xl border border-slate-200 bg-white/95 p-3 pr-20 shadow-lg backdrop-blur">
                               <ErrorList items={limitErrors} />
-                              <SaveButton label="Save limits" busy={saving === user._id + "limits"} disabled={limitErrors.length > 0} onClick={() => saveUser(user._id, "limits")} />
+                              <SaveButton label="Save features" busy={saving === user._id + "features"} disabled={limitErrors.length > 0} onClick={() => saveUser(user._id, "features")} />
                             </div>
                           </div>
                         )}
@@ -1583,8 +1568,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
               { label: "Balance added so far", value: formatINR(main.reduce((n, u) => n + (u.totalRecharged || 0), 0)), icon: IndianRupee, tone: "bg-violet-50 text-violet-600" },
             ].map((c) => (
               <div key={c.label} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:flex ${c.tone}`}><c.icon size={20} /></span>
-                <div className="min-w-0"><p className="text-sm text-slate-500">{c.label}</p><p className="truncate text-xl font-bold tabular-nums">{c.value}</p></div>
+                <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl xl:flex ${c.tone}`}><c.icon size={20} /></span>
+                <div className="min-w-0"><p className="text-sm text-slate-500">{c.label}</p><p className="text-lg font-bold tabular-nums xl:text-xl">{c.value}</p></div>
               </div>
             ))}
           </div>

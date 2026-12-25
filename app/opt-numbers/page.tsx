@@ -12,6 +12,7 @@ import Sidebar from "@/components/Sidebar";
 import CountrySelect, { useCountries } from "@/components/CountryCode";
 import { fullNumber } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
+import StopWordsCard from "@/components/StopWordsCard";
 import PageLoader from "@/components/ui/PageLoader";
 import * as XLSX from "xlsx"; // ✅ Import XLSX for Excel download
 
@@ -346,6 +347,8 @@ export default function OptNumbersPage() {
             </div>
           )}
 
+          <StopWordsCard />
+
           {/* Add Number Form */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-5 sm:p-6">
@@ -499,7 +502,7 @@ export default function OptNumbersPage() {
                 </div>
                 <p className="font-bold text-slate-700">No numbers yet</p>
                 <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
-                  Add numbers manually or connect an opt-out Node in your workflows.
+                  Add numbers manually or let customers write STOP.
                 </p>
               </div>
             ) : (

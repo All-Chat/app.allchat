@@ -18,12 +18,15 @@
    ============================================================================ */
 
 import { createHmac } from "crypto";
+import { offerComponents, type Offer } from "./offers";
 
 export type CommerceKind =
   | "MEDIA_CAROUSEL"
   | "PRODUCT_CAROUSEL"
   | "CATALOG"
-  | "MPM";
+  | "MPM"
+  /** Limited-time offer, made on its own page (app/api/offers) */
+  | "LTO";
 
 export const COMMERCE_KINDS: CommerceKind[] = [
   "MEDIA_CAROUSEL",
@@ -73,6 +76,8 @@ export interface CommerceConfig {
   thumbnailProductId?: string;
   /** MPM: product sections. */
   sections?: CommerceSection[];
+  /** LTO: the countdown, code and photo. */
+  offer?: Offer;
 }
 
 /* ---------------------------------------------------------------------------
@@ -191,6 +196,8 @@ export function buildCommerceSendComponents(
   const bodyVariables = (options.bodyVariables || []).filter(
     (value) => value != null && String(value).trim() !== ""
   );
+
+  if (config.kind === "LTO" && config.offer) return offerComponents(config.offer, bodyVariables);
 
   if (bodyVariables.length) {
     components.push({ type: "body", parameters: textParams(bodyVariables) });

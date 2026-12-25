@@ -13,6 +13,8 @@ import {
   Type, Image, Video, FileText, MousePointerClick, ExternalLink, Phone,
   Trash2, Send, Loader2, Upload, X, Globe, AlertTriangle, CheckCircle2,
   Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces, LayoutTemplate, List, ListOrdered, Quote } from "lucide-react";
+import LanguageSelect from "@/components/LanguageSelect";
+import { languageName, wrongLanguage } from "@/lib/template-languages";
 import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
@@ -22,6 +24,10 @@ type ButtonType = "QUICK_REPLY" | "URL" | "PHONE_NUMBER";
 type SampleSource = "upload" | "url";
 type TemplateButton = { id: string; type: ButtonType; text: string; url?: string; phone?: string; trackClicks?: boolean };
 
+/** The texts of a template in one language. Photo, links and kinds of buttons are the same in all of them. */
+type Version = { headerText: string; bodyText: string; footerText: string; examples: Record<number, string>; labels: Record<string, string> };
+const EMPTY: Version = { headerText: "", bodyText: "", footerText: "", examples: {}, labels: {} };
+
 const uid = () => Math.random().toString(36).substr(2, 9);
 
 export default function TemplatesPage() {
@@ -29,13 +35,14 @@ export default function TemplatesPage() {
   const [name, setName] = useState("");
   const [legalOk, setLegalOk] = useState(false);
   const [category, setCategory] = useState("MARKETING");
+  /** The language on the screen. The others wait in `versions` until they are opened. */
   const [language, setLanguage] = useState("en");
+  const [langs, setLangs] = useState<string[]>(["en"]);
+  const [versions, setVersions] = useState<Record<string, Version>>({});
   const [submitting, setSubmitting] = useState(false);
 
   // ✅ NEW: Live Name Check States
-  const [existingTemplateNames, setExistingTemplateNames] = useState<string[]>([]);
-  const [nameStatus, setNameStatus] = useState<"idle" | "checking" | "taken" | "available">("idle");
-  const nameCheckTimer = useRef<NodeJS.Timeout | null>(null);
+  const [existing, setExisting] = useState<{ name: string; language: string }[]>([]);
 
   const [headerType, setHeaderType] = useState<HeaderType>("none");
   const [headerText, setHeaderText] = useState("");
@@ -71,6 +78,12 @@ export default function TemplatesPage() {
   const usagePercent = isLimitActive ? Math.min(100, Math.round(((templateLimit?.usage?.count || 0) / templateLimit.limit.max) * 100)) : 0;
   // An in-place edit doesn't use up a template, so the limit only blocks new templates.
   const isAtLimit = isLimitActive && !templateLimit.allowed && (!isEditing || willReplace);
+
+  // The same name can be used once in every language
+  const ownName = isEditing && name === editTarget.name && language === editTarget.language;
+  const usedIn = name ? existing.filter((t) => t.name === name).map((t) => t.language) : [];
+  const takenIn = ownName ? [] : langs.filter((l) => usedIn.includes(l));
+  const nameStatus = !name || ownName ? "idle" : takenIn.length ? "taken" : "available";
 
   const isAuthTemplate = category === "AUTHENTICATION";
 
@@ -111,11 +124,11 @@ export default function TemplatesPage() {
         })
         .catch(console.error);
 
-      fetch("/api/campaigns/templates")
+      fetch("/api/campaigns/templates?all=1")
         .then((res) => res.json())
         .then((data) => {
           if (data.success && data.templates) {
-            setExistingTemplateNames(data.templates.map((t: any) => t.name));
+            setExisting(data.templates.map((t: any) => ({ name: t.name, language: t.language })));
           }
         })
         .catch(console.error);
@@ -142,9 +155,10 @@ export default function TemplatesPage() {
 
       setEditTarget(tpl);
       setName(tpl.name);
-      setNameStatus("idle");
       setCategory(cat);
       setLanguage(tpl.language || "en");
+      setLangs([tpl.language || "en"]);
+      setVersions({});
 
       if (header?.format === "TEXT") {
         setHeaderType("text");
@@ -187,32 +201,47 @@ export default function TemplatesPage() {
     if (editId) loadTemplateForEdit(editId);
   }, [status]);
 
-  const handleNameChange = (val: string) => {
-    const formatted = val.toLowerCase().replace(/[^a-z0-9_]/g, "_");
-    setName(formatted);
-    
-    if (nameCheckTimer.current) clearTimeout(nameCheckTimer.current);
-    
-    if (!formatted.trim()) {
-      setNameStatus("idle");
-      return;
-    }
+  const handleNameChange = (val: string) => setName(val.toLowerCase().replace(/[^a-z0-9_]/g, "_"));
 
-    // Keeping the template's own name while editing is fine.
-    if (editTarget && formatted === editTarget.name) {
-      setNameStatus("idle");
-      return;
-    }
-
-    setNameStatus("checking");
-    nameCheckTimer.current = setTimeout(() => {
-      if (existingTemplateNames.includes(formatted)) {
-        setNameStatus("taken");
-      } else {
-        setNameStatus("available");
-      }
-    }, 400);
+  /* ---------- one template in several languages ---------- */
+  const onScreen = (): Version => ({ headerText, bodyText, footerText, examples: bodyExamples, labels: Object.fromEntries(buttons.map((b) => [b.id, b.text])) });
+  const versionOf = (code: string) => (code === language ? onScreen() : versions[code] || EMPTY);
+  const show = (code: string, v: Version) => {
+    setLanguage(code);
+    setHeaderText(v.headerText);
+    setBodyText(v.bodyText);
+    // The minutes of a login code are the same in every language
+    if (!isAuthTemplate) setFooterText(v.footerText);
+    setBodyExamples(v.examples);
+    setButtons((list) => list.map((b) => ({ ...b, text: v.labels[b.id] || "" })));
   };
+  const openLanguage = (code: string) => {
+    if (code === language) return;
+    const next = versionOf(code);
+    setVersions((all) => ({ ...all, [language]: onScreen() }));
+    show(code, next);
+  };
+  const addLanguage = (code: string) => {
+    if (!code || langs.includes(code)) return;
+    setLangs([...langs, code]);
+    openLanguage(code);
+  };
+  const removeLanguage = (code: string) => {
+    const v = versionOf(code);
+    if ((v.bodyText || v.headerText) && !window.confirm(`Take out ${languageName(code)}? The text you wrote for it is lost.`)) return;
+    const left = langs.filter((l) => l !== code);
+    if (code === language) show(left[0], versions[left[0]] || EMPTY);
+    setLangs(left);
+  };
+  /** The language of the open text was chosen wrong: the text stays, only its language changes. */
+  const changeLanguage = (code: string) => {
+    if (!code || (code !== language && langs.includes(code))) return;
+    setLangs(langs.map((l) => (l === language ? code : l)));
+    setLanguage(code);
+  };
+  /** The first other language with a text, to translate from */
+  const source = langs.find((l) => l !== language && versions[l]?.bodyText);
+  const wrong = isAuthTemplate ? null : wrongLanguage([headerType === "text" ? headerText : "", bodyText, footerText, ...buttons.map((b) => b.text)].join(" "), language);
 
   const handleSampleFromDrive = (file: File) => {
     if (file.size > 5 * 1024 * 1024) {
@@ -369,10 +398,11 @@ export default function TemplatesPage() {
   };
 
   const resetForm = () => {
+    setLangs([language]); setVersions({});
     setName(""); setBodyText(""); setHeaderText(""); setFooterText("");
     setHeaderType("none"); setSampleFile(null); setSampleUrl("");
     setSampleSource("upload"); setButtons([]); setBodyExamples({});
-    setMediaPermissionWarning(false); setNameStatus("idle");
+    setMediaPermissionWarning(false);
   };
 
   const createTemplate = async () => {
@@ -384,11 +414,23 @@ export default function TemplatesPage() {
           `"${name}" will be submitted as a new template for review, and "${editTarget.name}" (${editTarget.language}) will be deleted from Meta permanently.\n\nContinue?`
       )
     ) return;
-    if (nameStatus === "taken") { toast.error("Template name already exists. Please use another name."); return; }
+    if (nameStatus === "taken") { toast.error(`You already have "${name}" in ${takenIn.map(languageName).join(", ")}. Use another name or take that language out.`); return; }
     
+    const numbersIn = (text: string) => [...new Set((text.match(/\{\{(\d+)\}\}/g) || []).map((m) => Number(m.replace(/\D/g, ""))))].sort((a, b) => a - b);
+    /** What is missing in the text of one language, or "" */
+    const missing = (v: Version): string => {
+      if (!v.bodyText) return "Body text is required";
+      if (headerType === "text" && !v.headerText) return "Please enter header text";
+      for (const n of numbersIn(v.bodyText)) if (!v.examples[n]?.trim()) return `Please provide a sample value for {{${n}}}`;
+      for (const b of buttons) {
+        const text = v.labels[b.id] || "";
+        if (!text.trim()) return "All buttons must have label text";
+        if (text.length > 25) return `Button "${text.substring(0, 10)}..." exceeds 25 character limit`;
+      }
+      return "";
+    };
+    const all = langs.map((code) => ({ code, v: versionOf(code) }));
     if (!isAuthTemplate) {
-      if (!bodyText) { toast.error("Body text is required"); return; }
-      if (headerType === "text" && !headerText) { toast.error("Please enter header text"); return; }
       // When editing, an empty upload keeps the template's current sample (same media type only).
       const keepsCurrentSample = isEditing && originalMediaHeader === headerType;
       if (isMediaHeader && sampleSource === "upload" && !sampleFile && !keepsCurrentSample) { toast.error("Please upload a sample media file"); return; }
@@ -396,81 +438,85 @@ export default function TemplatesPage() {
       if (isMediaHeader && sampleSource === "url" && sampleUrl.trim()) {
         try { new URL(sampleUrl.trim()); } catch { toast.error("Please enter a valid URL (include https://)"); return; }
       }
-      for (const varNum of bodyVariables) {
-        if (!bodyExamples[varNum]?.trim()) { toast.error(`Please provide a sample value for {{${varNum}}}`); return; }
-      }
       for (const btn of buttons) {
-        if (!btn.text.trim()) { toast.error("All buttons must have label text"); return; }
-        if (btn.text.length > 25) { toast.error(`Button "${btn.text.substring(0,10)}..." exceeds 25 character limit`); return; }
         if (btn.type === "URL" && !btn.url?.trim()) { toast.error("URL buttons must have a URL"); return; }
         if (btn.type === "PHONE_NUMBER" && !btn.phone?.trim()) { toast.error("Phone buttons must have a phone number"); return; }
+      }
+      for (const { code, v } of all) {
+        const what = missing(v);
+        if (!what) continue;
+        openLanguage(code);
+        toast.error(langs.length > 1 ? `${languageName(code)}: ${what}` : what);
+        return;
       }
     }
 
     setSubmitting(true);
 
     try {
-      const components: any[] = [];
-
-      if (isAuthTemplate) {
-        if (footerText) {
+      const componentsOf = (v: Version) => {
+        const components: any[] = [];
+        if (isAuthTemplate) {
           const mins = parseInt(footerText, 10);
-          if (!isNaN(mins) && mins > 0) {
-            components.push({ type: "FOOTER", code_expiration_minutes: mins });
-          }
+          if (mins > 0) components.push({ type: "FOOTER", code_expiration_minutes: mins });
+          return components;
         }
-      } else {
-        if (headerType !== "none") {
-          const headerComp: any = { type: "HEADER", format: headerType.toUpperCase() };
-          if (headerType === "text") headerComp.text = headerText;
-          components.push(headerComp);
-        }
-
-        const bodyComp: any = { type: "BODY", text: bodyText };
-        if (bodyVariables.length > 0) {
-          const exampleValues = bodyVariables.map((v) => bodyExamples[v] || `sample_${v}`);
-          bodyComp.example = { body_text: [exampleValues] };
-        }
-        components.push(bodyComp);
-
-        if (footerText) components.push({ type: "FOOTER", text: footerText });
-
-        if (buttons.length > 0) {
+        if (headerType !== "none") components.push({ type: "HEADER", format: headerType.toUpperCase(), ...(headerType === "text" ? { text: v.headerText } : {}) });
+        const nums = numbersIn(v.bodyText);
+        components.push({ type: "BODY", text: v.bodyText, ...(nums.length ? { example: { body_text: [nums.map((n) => v.examples[n])] } } : {}) });
+        if (v.footerText) components.push({ type: "FOOTER", text: v.footerText });
+        if (buttons.length)
           components.push({
             type: "BUTTONS",
-            buttons: buttons.map((b) => {
-              const btn: any = { type: b.type, text: b.text };
-              if (b.type === "URL") {
-                btn.url = b.url;
-                if (b.trackClicks) btn.trackClicks = true;
-              }
-              if (b.type === "PHONE_NUMBER") btn.phone_number = b.phone;
-              return btn;
-            }),
+            buttons: buttons.map((b) => ({
+              type: b.type, text: v.labels[b.id],
+              ...(b.type === "URL" ? { url: b.url, ...(b.trackClicks ? { trackClicks: true } : {}) } : {}),
+              ...(b.type === "PHONE_NUMBER" ? { phone_number: b.phone } : {}),
+            })),
           });
+        return components;
+      };
+      const submit = (code: string, v: Version) => {
+        const formData = new FormData();
+        formData.append("legalConsent", consentToken("template"));
+        formData.append("name", name);
+        formData.append("category", category);
+        formData.append("language", code);
+        formData.append("components", JSON.stringify(componentsOf(v)));
+        formData.append("sampleSource", sampleSource);
+        if (editTarget) {
+          formData.append("editId", String(editTarget.id));
+          formData.append("editName", editTarget.name);
         }
+        if (!isAuthTemplate && isMediaHeader && sampleSource === "upload" && sampleFile) formData.append("sampleFile", sampleFile);
+        if (!isAuthTemplate && isMediaHeader && sampleSource === "url" && sampleUrl.trim()) formData.append("sampleUrl", sampleUrl.trim());
+        return fetch("/api/templates/create", { method: "POST", body: formData });
+      };
+
+      // Several languages: Meta gets and checks each one on its own
+      if (langs.length > 1) {
+        const good: string[] = [], bad: { code: string; why: string }[] = [];
+        for (const { code, v } of all) {
+          const d = await submit(code, v).then((r) => r.json()).catch(() => ({ message: "No connection" }));
+          if (d.success) good.push(code);
+          else bad.push({ code, why: d.message || "Meta did not accept it" });
+        }
+        if (good.length) {
+          setExisting((prev) => [...prev, ...good.map((l) => ({ name, language: l }))]);
+          toast.success(`Sent to Meta in ${good.map(languageName).join(", ")}`, { autoClose: 8000 });
+        }
+        for (const b of bad) toast.error(`${languageName(b.code)}: ${b.why}`, { autoClose: 15000 });
+        if (!bad.length) resetForm();
+        else {
+          // Only what was refused stays, to be corrected
+          setVersions(Object.fromEntries(all.map(({ code, v }) => [code, v])));
+          setLangs(bad.map((b) => b.code));
+          if (!bad.some((b) => b.code === language)) show(bad[0].code, all.find((a) => a.code === bad[0].code)!.v);
+        }
+        return;
       }
 
-      const formData = new FormData();
-      formData.append("legalConsent", consentToken("template"));
-      formData.append("name", name);
-      formData.append("category", category);
-      formData.append("language", language);
-      formData.append("components", JSON.stringify(components));
-      formData.append("sampleSource", sampleSource);
-      if (editTarget) {
-        formData.append("editId", String(editTarget.id));
-        formData.append("editName", editTarget.name);
-      }
-
-      if (!isAuthTemplate && isMediaHeader && sampleSource === "upload" && sampleFile) {
-        formData.append("sampleFile", sampleFile);
-      }
-      if (!isAuthTemplate && isMediaHeader && sampleSource === "url" && sampleUrl.trim()) {
-        formData.append("sampleUrl", sampleUrl.trim());
-      }
-
-      const res = await fetch("/api/templates/create", { method: "POST", body: formData });
+      const res = await submit(language, onScreen());
 
       if (res.status === 401) {
         toast.error("Session expired. Please log in again.");
@@ -525,7 +571,7 @@ export default function TemplatesPage() {
       }
 
       resetForm();
-      setExistingTemplateNames(prev => [...prev, name]);
+      setExisting((prev) => [...prev, { name, language }]);
       
       fetch("/api/user/limits?resource=templates")
         .then((r) => r.json())
@@ -665,7 +711,7 @@ export default function TemplatesPage() {
               {/* Name & Category & Language */}
               <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
                 <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <label className="text-xs font-bold text-gray-800 mb-2 block">Template Name</label>
                     <input 
                       className={`w-full px-4 py-2.5 bg-gray-50 border rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition text-sm font-mono ${
@@ -678,17 +724,12 @@ export default function TemplatesPage() {
                     />
                     {nameStatus === "taken" && (
                       <p className="text-xs text-red-600 font-medium mt-1.5 flex items-center gap-1">
-                        <AlertTriangle size={12} /> This template name already exists in your Meta account.
+                        <AlertTriangle size={12} /> You already have this name in {takenIn.map(languageName).join(", ")}.
                       </p>
                     )}
                     {nameStatus === "available" && (
                       <p className="text-xs text-emerald-600 font-medium mt-1.5 flex items-center gap-1">
-                        <CheckCircle2 size={12} /> Name is available!
-                      </p>
-                    )}
-                    {nameStatus === "checking" && (
-                      <p className="text-xs text-slate-500 font-medium mt-1.5 flex items-center gap-1">
-                        <Loader2 size={12} className="animate-spin" /> Checking availability...
+                        <CheckCircle2 size={12} /> {usedIn.length ? `You have it in ${usedIn.map(languageName).join(", ")}. This adds ${langs.map(languageName).join(", ")}.` : "Name is available!"}
                       </p>
                     )}
                   </div>
@@ -698,25 +739,37 @@ export default function TemplatesPage() {
                       <option>MARKETING</option><option>UTILITY</option><option>AUTHENTICATION</option>
                     </select>
                   </div>
-                  <div className="sm:col-span-1">
-                    <label className="text-xs font-bold text-gray-800 mb-2 block">Lang</label>
-                    <select className="w-full px-2 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition text-sm" value={language} onChange={(e) => setLanguage(e.target.value)} disabled={isAtLimit}>
-                      <option value="en">EN</option>
-                      <option value="en_US">EN_US</option>
-                      <option value="en_GB">EN_GB</option>
-                      <option value="hi">HI</option>
-                      <option value="es">ES</option>
-                      <option value="pt_BR">PT_BR</option>
-                      <option value="fr">FR</option>
-                      <option value="de">DE</option>
-                      <option value="id">ID</option>
-                      <option value="ar">AR</option>
-                      {/* A template being edited may use a language not in this list. */}
-                      {!["en", "en_US", "en_GB", "hi", "es", "pt_BR", "fr", "de", "id", "ar"].includes(language) && (
-                        <option value={language}>{language.toUpperCase()}</option>
-                      )}
-                    </select>
+                </div>
+                <div className="mt-4 border-t border-gray-100 pt-4">
+                  <p className="mb-2 text-xs font-bold text-gray-800">{langs.length > 1 ? "Languages" : "Language"}</p>
+                  {langs.length > 1 && (
+                    <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Languages of this template">
+                      {langs.map((l) => (
+                        <span key={l} className={`flex items-center rounded-lg border text-xs font-semibold ${l === language ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700"}`}>
+                          <button type="button" role="tab" aria-selected={l === language} onClick={() => openLanguage(l)} className="py-2 pl-3 pr-1.5">{languageName(l)}{!isAuthTemplate && !versionOf(l).bodyText && <span className="ml-1 font-normal text-amber-700">(empty)</span>}</button>
+                          <button type="button" onClick={() => removeLanguage(l)} aria-label={`Take out ${languageName(l)}`} className="py-2 pl-1 pr-2 text-gray-500 hover:text-red-600"><X size={13} /></button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
+                    <LanguageSelect value={language} onChange={changeLanguage} leaveOut={langs} disabled={isAtLimit} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm focus:border-emerald-400 focus:outline-none" />
+                    {!isEditing && <LanguageSelect value="" onChange={addLanguage} leaveOut={langs} disabled={isAtLimit} placeholder="+ Also send in another language (optional)" className="w-full rounded-xl border border-dashed border-emerald-500 bg-white px-3 py-2.5 text-sm font-semibold text-emerald-800 focus:outline-none" />}
                   </div>
+                  {!isAuthTemplate && <p className="mt-2 text-xs text-gray-600">Write the text in {languageName(language)}. Meta refuses a template when the text is in another language.{langs.length > 1 && " Each language counts as one template."}</p>}
+                  {wrong !== null && (
+                    <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      <AlertTriangle size={14} className="shrink-0" />
+                      <span className="flex-1 basis-48">{wrong ? `This text looks like ${languageName(wrong)}, but ${languageName(language)} is chosen.` : `${languageName(language)} must be written in its own letters.`} Meta will most likely refuse it.</span>
+                      {wrong && !langs.includes(wrong) && <button type="button" onClick={() => changeLanguage(wrong)} className="rounded-lg bg-amber-700 px-3 py-1.5 font-bold text-white">Use {languageName(wrong)}</button>}
+                    </div>
+                  )}
+                  {source && !isAuthTemplate && (
+                    <div className="mt-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
+                      <p className="font-semibold">Your {languageName(source)} text</p>
+                      {[headerType === "text" ? versions[source].headerText : "", versions[source].bodyText, versions[source].footerText, buttons.map((b) => versions[source].labels[b.id]).filter(Boolean).join(" · ")].filter(Boolean).map((x, i) => <p key={i} dir="auto" className="mt-1 whitespace-pre-wrap break-words">{x}</p>)}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -764,7 +817,7 @@ export default function TemplatesPage() {
                   </div>
 
                   {headerType === "text" && (
-                    <input className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 transition text-sm" placeholder="Header text..." value={headerText} onChange={(e) => setHeaderText(e.target.value)} disabled={isAtLimit} />
+                    <input className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 transition text-sm" dir="auto" placeholder="Header text..." value={headerText} onChange={(e) => setHeaderText(e.target.value)} disabled={isAtLimit} />
                   )}
 
                   {isMediaHeader && (
@@ -880,6 +933,7 @@ export default function TemplatesPage() {
                   </div>
 
                   <textarea
+                    dir="auto"
                     ref={bodyRef}
                     className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 min-h-[140px] transition resize-y text-sm"
                     placeholder="Write your message here... (use {{1}} for variables)"
@@ -950,6 +1004,7 @@ export default function TemplatesPage() {
                             <div className="relative">
                               <input 
                                 className="w-full px-3 py-1.5 pr-12 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" 
+                                dir="auto"
                                 placeholder="Button Label" 
                                 value={btn.text} 
                                 onChange={(e) => updateButton(btn.id, { text: e.target.value })} 
@@ -996,7 +1051,7 @@ export default function TemplatesPage() {
                       ? "Limit Reached"
                       : isEditing
                         ? willReplace ? "Save as New Template" : "Save Changes"
-                        : "Submit to Meta"}
+                        : langs.length > 1 ? `Submit in ${langs.length} languages` : "Submit to Meta"}
                 </button>
               </div>
             </div>
@@ -1057,8 +1112,8 @@ export default function TemplatesPage() {
                   )}
                   
                   <div className="p-2">
-                    {!isAuthTemplate && headerType === "text" && headerText && <p className="font-bold text-[13px] text-gray-900 mb-1">{headerText}</p>}
-                    <p className="text-[12px] text-gray-900 whitespace-pre-wrap">
+                    {!isAuthTemplate && headerType === "text" && headerText && <p className="font-bold text-[13px] text-gray-900 mb-1" dir="auto">{headerText}</p>}
+                    <p dir="auto" className="text-[12px] text-gray-900 whitespace-pre-wrap">
                       {isAuthTemplate ? (
                         `${bodyExamples[1] || "1234"} is your verification code. For your security, do not share this code.`
                       ) : (

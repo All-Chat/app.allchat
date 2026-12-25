@@ -1,3 +1,4 @@
+import { rightGuard } from "@/lib/rights";
 import { tokenAppId } from "@/lib/meta-app";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
@@ -33,6 +34,8 @@ function mimeFromFileName(name: string): string | null {
 }
 
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("templates");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
 

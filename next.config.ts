@@ -6,7 +6,7 @@ const SECURITY_HEADERS = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(self)" },
 ];
 
 const nextConfig = {
@@ -20,6 +20,8 @@ const nextConfig = {
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   webpack: (config: any, { isServer }: { isServer: boolean }) => {
+    // Our own code: lib/billing means billing.ts, also when an old billing.js lies next to it (Next looks for .js first)
+    config.module.rules.push({ test: /\.(ts|tsx|js|jsx|mjs)$/, exclude: /node_modules/, resolve: { extensions: ['.ts', '.tsx', '.js', '.mjs', '.jsx', '.json', '.wasm'] } });
     // Prevent bundling of node-specific modules in the browser
     config.resolve.fallback = {
       ...config.resolve.fallback,

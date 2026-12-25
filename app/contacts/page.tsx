@@ -10,7 +10,7 @@ import * as XLSX from "xlsx";
 import { toast } from "react-toastify";
 import {
   Contact as ContactIcon, Plus, Search, Upload, Download, Trash2, Pencil, X, Loader2, Tag as TagIcon,
-  SlidersHorizontal, ChevronLeft, ChevronRight, Check, Gauge, Infinity as InfinityIcon,
+  SlidersHorizontal, ChevronLeft, ChevronRight, Check, Gauge, Merge, Infinity as InfinityIcon,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import CountrySelect, { useCountries } from "@/components/CountryCode";
@@ -48,6 +48,7 @@ export default function ContactsPage() {
 
   const [editing, setEditing] = useState<Partial<Contact> | null>(null);
   const [showFields, setShowFields] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [bulkTag, setBulkTag] = useState("");
   const [busy, setBusy] = useState(false);
   const [limit, setLimit] = useState<any>(null);
@@ -212,6 +213,9 @@ export default function ContactsPage() {
                 <button onClick={() => fileRef.current?.click()} disabled={busy} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
                   <Upload size={15} /> Import
                 </button>
+                <button onClick={() => setMerging(true)} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
+                  <Merge size={15} /> Merge duplicates
+                </button>
                 <button onClick={exportAll} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
                   <Download size={15} /> Export
                 </button>
@@ -329,6 +333,7 @@ export default function ContactsPage() {
           }}
         />
       )}
+      {merging && <MergeModal onClose={() => setMerging(false)} onMerged={load} />}
       {showFields && <FieldsModal fields={fields} onClose={() => setShowFields(false)} onChanged={loadFields} />}
     </div>
   );
@@ -346,6 +351,62 @@ function Modal({ title, onClose, children, footer }: any) {
         {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+type Twin = { id: string; phone: string; result: { name: string; email: string; tags: string[] }; contacts: { phone: string; name: string; tags: string[] }[] };
+
+/** People saved more than once under the same number, written in different ways. */
+function MergeModal({ onClose, onMerged }: { onClose: () => void; onMerged: () => void }) {
+  const [list, setList] = useState<{ total: number; groups: Twin[] } | null>(null);
+  const [off, setOff] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const read = useCallback(() => {
+    fetch("/api/contacts/duplicates", { cache: "no-store" }).then((r) => r.json()).then((d) => (d.success ? setList(d) : setError(d.message))).catch(() => setError("Could not load the list. Please try again."));
+  }, []);
+  useEffect(read, [read]);
+  const chosen = (list?.groups || []).filter((g) => !off.includes(g.id));
+  const all = !!list && !off.length;
+  const count = all ? list!.total : chosen.length;
+  const merge = async () => {
+    if (!confirm(`Merge ${count} ${count === 1 ? "person" : "people"}? The extra copies are deleted. This can't be undone.`)) return;
+    setSaving(true);
+    try {
+      const d = await fetch("/api/contacts/duplicates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(all ? { all: true } : { ids: chosen.map((g) => g.id) }) }).then((r) => r.json());
+      if (!d.success) throw new Error(d.message);
+      toast.success(`${d.merged} merged, ${d.removed} extra ${d.removed === 1 ? "copy" : "copies"} deleted${d.failed ? `, ${d.failed} not possible` : ""}`);
+      setOff([]);
+      onMerged();
+      read();
+    } catch (e: any) {
+      toast.error(e.message || "Could not merge");
+    }
+    setSaving(false);
+  };
+  return (
+    <Modal title="Merge duplicates" onClose={onClose} footer={
+      <>
+        <button onClick={onClose} className={`${btn} border border-slate-200 text-slate-700`}>Close</button>
+        {!!list?.total && <button onClick={merge} disabled={saving || !count} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>{saving ? <Loader2 size={14} className="animate-spin" /> : <Merge size={14} />} Merge {count}</button>}
+      </>
+    }>
+      <p className="text-sm text-slate-600">The same number saved in different ways, like 98765 43210 and +91 98765 43210. Tags and notes of all copies are kept. For the name and email, the newest one is kept.</p>
+      {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {!list && !error && <Loader2 className="mx-auto animate-spin text-emerald-600" />}
+      {list && !list.total && <p className="rounded-xl bg-emerald-50 px-3 py-6 text-center text-sm font-semibold text-emerald-800">No duplicates. Every person is saved once.</p>}
+      {list?.groups.map((g) => (
+        <label key={g.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3">
+          <input type="checkbox" checked={!off.includes(g.id)} onChange={() => setOff(off.includes(g.id) ? off.filter((x) => x !== g.id) : [...off, g.id])} className="mt-1 h-4 w-4 accent-emerald-600" />
+          <span className="min-w-0 text-sm">
+            <b className="text-slate-900">{g.result.name === "Unknown" ? "No name" : g.result.name}</b> <span className="text-slate-600">+{g.phone}</span>
+            {!!g.result.tags.length && <span className="block text-xs text-slate-600">Tags: {g.result.tags.join(", ")}</span>}
+            <span className="block text-xs text-slate-500">Now saved as {g.contacts.map((c) => `${c.phone}${c.name && c.name !== "Unknown" ? ` (${c.name})` : ""}`).join(" and ")}</span>
+          </span>
+        </label>
+      ))}
+      {!!list && list.total > list.groups.length && <p className="text-xs text-slate-500">The first {list.groups.length} of {list.total} are shown. With all boxes ticked, all {list.total} are merged.</p>}
+    </Modal>
   );
 }
 

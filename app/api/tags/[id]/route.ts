@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Tag from "@/models/Tag";
@@ -42,6 +43,8 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     const { id } = await params;
 
@@ -77,6 +80,8 @@ export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     const { id } = await params;
 

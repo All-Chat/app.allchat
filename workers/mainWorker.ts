@@ -7,6 +7,9 @@
 
 require('dotenv').config({ path: '.env.local' });
 
+import { getOptOutSet, isOptedOut } from '../lib/drip';
+import { isOffer, offerOver } from '../lib/offers';
+import { capOf, hadEnough } from '../lib/offer-cap';
 import { randomUUID } from 'crypto';
 import { connectDB } from '../lib/mongodb';
 import Campaign from '../models/Campaign';
@@ -561,6 +564,16 @@ async function processCampaignLoop(data: any, jobId: any, sending: Sending, newW
       });
     }, REPORT_HEARTBEAT_MS);
 
+    // Who wrote STOP after this campaign was made gets nothing any more. Login codes are not advertising.
+    const optedOut = campaign.templateCategory === 'AUTHENTICATION' ? new Set<string>() : await getOptOutSet(String(userId)).catch((e: any) => {
+      console.error('[campaign] opted-out list:', e?.message);
+      return new Set<string>();
+    });
+
+    // "Not too many offers" in Chat Settings; login codes and order messages always go out
+    const cap = campaign.templateCategory === 'MARKETING' ? await capOf(String(userId)).catch((e: any) => { console.error('[campaign] offer limit:', e?.message); return null; }) : null;
+    const enough = cap ? await hadEnough(cap, reports.map((r: any) => String(r.phone)), String(campaignId)).catch((e: any) => { console.error('[campaign] offer limit:', e?.message); return new Set<string>(); }) : new Set<string>();
+
     const tc = {
       templateName: cleanStr(campaign.templateName).toLowerCase(),
       languageCode: cleanStr(campaign.languageCode || 'en'),
@@ -581,6 +594,11 @@ async function processCampaignLoop(data: any, jobId: any, sending: Sending, newW
         const reportStartedAt = Date.now();
         let variables: string[] = [];
         const absoluteIndex = Number(report.index);
+        if (isOptedOut(optedOut, String(report.phone).replace(/\D/g, '')))
+          return { report, result: { status: 'failed' as const, wamid: null, error: 'Not sent: this person has opted out' }, elapsed: 0, variables };
+
+        if (cap && enough.has(String(report.phone).replace(/\D/g, '')))
+          return { report, result: { status: 'failed' as const, wamid: null, error: `Not sent: this person already got ${cap.most} offers in ${cap.days} days` }, elapsed: 0, variables };
 
         if (campaign.templateCategory === 'AUTHENTICATION') {
           if (campaign.generateOtp || !campaign.mappedVariables?.[absoluteIndex]?.length) {
@@ -832,7 +850,9 @@ async function metaSenderWorker(
       if (sampleHeader) components = [sampleHeader, ...components];
     }
   }
-  if (components.some((c: any) => c.type === 'carousel')) {
+  const over = offerOver(components);
+  if (over) return { status: 'failed', error: over };
+  if (isOffer(components) || components.some((c: any) => c.type === 'carousel')) {
     try {
       components = await uploadComponentMedia(components, phoneNumberId, token);
     } catch (err: any) {

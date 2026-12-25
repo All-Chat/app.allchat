@@ -10,6 +10,7 @@
      card_<i>: optional file for a media carousel card header
    ============================================================================ */
 
+import { rightGuard } from "@/lib/rights";
 import { NextRequest, NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
@@ -116,6 +117,7 @@ export async function GET() {
     const templates: any[] = await Template.find({
       userId: ctx.userId,
       commerce: { $ne: null },
+      "commerce.kind": { $ne: "LTO" },
     })
       .sort({ createdAt: -1 })
       .lean();
@@ -169,6 +171,8 @@ export async function GET() {
 /* ----------------------------------------------------------------- POST */
 
 export async function POST(request: NextRequest) {
+  const forbidden = await rightGuard("templates");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const ctx = await getContext();

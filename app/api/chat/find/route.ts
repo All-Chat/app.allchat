@@ -35,6 +35,7 @@ export async function GET(req: Request) {
       throw e;
     }
   }
+  if (scope.only) rows = rows.filter((m) => scope.only!.has(digits(m.phone)));
   const seen = new Set<string>();
   rows = rows.filter((m) => { const k = String(m.whatsappMessageId || m._id); return !seen.has(k) && !!seen.add(k); }).slice(0, p.get("starred") === "1" ? 200 : MOST);
   const phones = [...new Set(rows.map((m) => digits(m.phone)))];

@@ -1,3 +1,4 @@
+import { rightGuard } from "@/lib/rights";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -12,6 +13,8 @@ async function currentUserId() {
 }
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   try {
     const userId = await currentUserId();
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -40,6 +43,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   try {
     const userId = await currentUserId();
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });

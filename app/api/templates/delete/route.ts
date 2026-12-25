@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import Template from "@/models/Template";
 import { decrementUsage } from "@/lib/limits";
@@ -12,6 +13,8 @@ export const runtime = "nodejs";
  * Query: ?id=<Meta template id>&name=<template name>
  */
 async function handleDELETE(req: Request) {
+  const forbidden = await rightGuard("templates");
+  if (forbidden) return forbidden;
   try {
     const auth = await getMetaTemplateContext();
     if (!auth.ok) return NextResponse.json({ success: false, message: auth.message }, { status: auth.status });

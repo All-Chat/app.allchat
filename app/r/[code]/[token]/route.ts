@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { connectDB } from "@/lib/mongodb";
+import { isPerson } from "@/lib/robots";
 import CampaignReport from "@/models/CampaignReport";
 import TrackedButton from "@/models/TrackedButton";
 import TrackedLink from "@/models/TrackedLink";
@@ -7,9 +8,6 @@ import TrackedLink from "@/models/TrackedLink";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ code: string; token: string }> };
-
-/** Link previews and scanners open links too; those are not clicks by the person. */
-const ROBOT = /bot\b|crawl|spider|slurp|facebookexternalhit|facebookcatalog|meta-external|whatsapp\/|telegram|preview|curl\/|wget|python-|headless/i;
 
 function go(target: string) {
   return new Response(null, {
@@ -24,9 +22,7 @@ async function open(req: Request, ctx: Ctx, count: boolean) {
     await connectDB();
     const link: any = /^[a-z0-9]{12}$/.test(token) ? await TrackedLink.findOne({ token }).select("target reportId").lean() : null;
     if (link) {
-      const ua = req.headers.get("user-agent") || "";
-      const prefetch = /prefetch|prerender/i.test(`${req.headers.get("purpose") || ""} ${req.headers.get("sec-purpose") || ""}`);
-      if (count && ua && !ROBOT.test(ua) && !prefetch) {
+      if (count && isPerson(req)) {
         const now = new Date();
         const click = { $inc: { clicks: 1 }, $set: { lastClickAt: now }, $min: { firstClickAt: now } };
         try {

@@ -103,8 +103,11 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
     }
   };
   switch (id) {
-    case "schedule":
-      return (await import("@/lib/start-campaign")).runDueCampaigns();
+    case "schedule": {
+      const n = await (await import("@/lib/start-campaign")).runDueCampaigns();
+      if (lead) await (await import("@/lib/repeat-campaigns")).runRepeats().catch((e: any) => console.error("[repeat]", e?.message));
+      return n + (await (await import("@/lib/ab-test")).runDueTests().catch((e: any) => (console.error("[ab test]", e?.message), 0)));
+    }
     case "delivery":
       return (await import("@/lib/delivery-updates")).saveDeliveryUpdates(onWork);
     case "stats":
@@ -134,6 +137,7 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
       return n + (lead ? await nowAndThen("carts", 60_000, async () => (await import("@/lib/stores/service")).runDueCartReminders()) : 0);
     }
     case "followups":
+      if (lead) await nowAndThen("later-chats", 20_000, async () => (await import("@/lib/chat-jobs")).wakeChats().catch((e: any) => (console.error("[later]", e?.message), 0)));
       if (lead) await nowAndThen("leads", 15_000, async () => (await import("@/lib/lead-alerts")).checkNewLeads().catch((e: any) => (console.error("[lead alerts]", e?.message), 0)));
       return (await (await import("@/lib/chat-follow-ups")).sendOneFollowUp()) + (await (await import("@/lib/scheduled-messages")).sendOneScheduled());
     case "social": {
@@ -152,6 +156,9 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
         await nowAndThen("balances", 5 * 60_000, async () => (await import("@/lib/alerts")).checkBalances().catch(quiet));
         await nowAndThen("autopay", 2 * 60_000, async () => (await import("@/lib/autopay")).checkAutoPays().catch(quiet));
         await nowAndThen("numbers", 60_000, async () => (await import("@/lib/number-setup")).setUpWaitingNumbers().catch(quiet));
+        await nowAndThen("late-tickets", 5 * 60_000, async () => (await import("@/lib/chat-jobs")).lateTickets().catch(quiet));
+        await nowAndThen("daily", 10 * 60_000, async () => (await import("@/lib/chat-jobs")).dailySummaries().catch(quiet));
+        await nowAndThen("quiet-chats", 3600_000, async () => (await import("@/lib/chat-jobs")).finishQuietChats().catch(quiet));
         await nowAndThen("plans", 3600_000, async () => (await import("@/lib/plan-alerts")).checkPlans().catch(quiet));
         await nowAndThen("reseller-prices", 3600_000, async () => (await import("@/lib/reseller-prices")).liftCustomerPrices().catch(quiet));
         await nowAndThen("health", 3 * 3600_000, async () => (await import("@/lib/number-health")).checkNumberHealth().catch(quiet));

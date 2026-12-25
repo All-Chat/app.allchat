@@ -15,18 +15,22 @@ import {
   Trash2, Ban, Play, ArrowLeftRight, Wand2, Copy, RotateCcw, Phone, Infinity as InfinityIcon, Check,
   ShieldCheck, CalendarDays, SlidersHorizontal, UserCheck, UserX, Clock,
 } from "lucide-react";
+import Switch from "@/components/ui/Switch";
+import { RIGHTS } from "@/lib/rights-list";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
 import PanelPasswordButton from "@/components/PanelPasswordButton";
 import PageLoader from "@/components/ui/PageLoader";
 import SidebarAccessEditor, { type SidebarLists } from "@/components/access/SidebarAccessEditor";
-import { LIMIT_RESOURCE_DEFS } from "@/lib/limitResources";
+import { LIMIT_RESOURCE_DEFS, firstLimit } from "@/lib/limitResources";
 import { namesAbove, toTree, visibleRows } from "@/lib/tree";
 
 type Limit = { max: number; period: string };
 type SubUser = {
   _id: string;
   name: string;
+  /** What this person may not do (lib/rights-list.ts) */
+  noRights?: string[];
 
   accountStatus: string;
   suspendedReason?: string | null;
@@ -49,7 +53,7 @@ type SubUser = {
   hiddenReportActions?: string[];
 };
 type MyNumber = { id: string; name: string; phone: string };
-type Tab = "account" | "numbers" | "plan" | "limits" | "sidebar" | "access";
+type Tab = "rights" | "account" | "numbers" | "plan" | "limits" | "sidebar" | "access";
 /** What the AllChat admin gave the owner account: sub-users can never get more. */
 type Owner = { planExpiry: string | null; hideIntegrations: boolean; hiddenReportActions: string[] };
 
@@ -87,7 +91,7 @@ function makePassword() {
 
 /** Default limits for a new user: the same as yours. */
 function sameAsMine(mine: Record<string, Limit>) {
-  return Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, mine[d.key] ? { ...mine[d.key] } : { max: -1, period: "unlimited" }]));
+  return Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, mine[d.key] ? { ...mine[d.key] } : firstLimit(d.key)]));
 }
 
 export default function TenantUsersPage() {
@@ -449,9 +453,10 @@ function UserDialog({
   const [password, setPassword] = useState(isNew ? makePassword() : "");
   const [showPass, setShowPass] = useState(isNew);
   const [limits, setLimits] = useState<Record<string, Limit>>(() =>
-    isNew ? sameAsMine(myLimits) : Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, user!.limits?.[d.key] || { max: -1, period: "unlimited" }]))
+    isNew ? sameAsMine(myLimits) : Object.fromEntries(LIMIT_RESOURCE_DEFS.map((d) => [d.key, user!.limits?.[d.key] || firstLimit(d.key)]))
   );
   const [sidebar, setSidebar] = useState<SidebarLists>(user?.sidebar || { disabled: [], removed: [] });
+  const [noRights, setNoRights] = useState<string[]>(user?.noRights || []);
   const [saving, setSaving] = useState<string | null>(null);
   const rule = user?.numberRule || { mode: newUserRule, locked: true, from: "" };
   const [numberMode, setNumberMode] = useState(rule.mode);
@@ -517,6 +522,7 @@ function UserDialog({
     { id: "account", label: "Account", icon: UserIcon },
     { id: "numbers", label: "WhatsApp numbers", icon: Phone },
     ...(isNew ? [] : [{ id: "plan" as Tab, label: "Plan", icon: CalendarDays }]),
+    ...(isNew ? [] : [{ id: "rights" as Tab, label: "Rights", icon: ShieldCheck }]),
     { id: "limits", label: "Limits", icon: Gauge },
     { id: "sidebar", label: "Sidebar", icon: LayoutGrid },
     ...(isNew ? [] : [{ id: "access" as Tab, label: "Access", icon: SlidersHorizontal }]),
@@ -792,6 +798,15 @@ function UserDialog({
             />
           )}
 
+          {tab === "rights" && (
+            <div className="space-y-5">
+              <p className="text-sm text-slate-600">What may {user!.name} do? Everything is allowed until you switch it off. It counts at once.</p>
+              {[...new Set(RIGHTS.map((r) => r.group))].map((g) => (
+                <section key={g} className="space-y-3"><h3 className="text-sm font-bold text-slate-900">{g}</h3>{RIGHTS.filter((r) => r.group === g).map((r) => <Switch key={r.id} on={!noRights.includes(r.id)} disabled={!!saving} onChange={(on) => setNoRights(on ? noRights.filter((x) => x !== r.id) : [...noRights, r.id])} label={r.label} hint={r.hint || undefined} />)}</section>
+              ))}
+            </div>
+          )}
+
           {tab === "sidebar" && (
             <div className="space-y-3">
               <p className="text-xs text-slate-500">
@@ -828,6 +843,10 @@ function UserDialog({
             >
               {saving === "integrations" || saving === "reports" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save access
             </button>
+          ) : tab === "rights" ? (
+            <button onClick={() => put("rights", { noRights }, "Rights saved")} disabled={!!saving} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
+              {saving === "rights" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save rights
+            </button>
           ) : tab === "sidebar" ? (
             <button onClick={() => put("sidebar", { sidebar }, "Sidebar saved")} disabled={!!saving} className={`${btn} bg-emerald-500 text-white hover:bg-emerald-600`}>
               {saving === "sidebar" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save sidebar
@@ -853,7 +872,7 @@ function LimitsEditor({
   onResetUsage?: (key: string) => void;
 }) {
   const set = (key: string, patch: Partial<Limit>) => {
-    const cur = limits[key] || { max: -1, period: "unlimited" };
+    const cur = limits[key] || firstLimit(key);
     const next = { ...cur, ...patch };
     if (next.period === "unlimited") next.max = -1;
     else if (next.max < 0) next.max = 0;
@@ -883,7 +902,7 @@ function LimitsEditor({
           <p className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">{group}</p>
           <div className="divide-y divide-slate-100">
             {LIMIT_RESOURCE_DEFS.filter((d) => d.group === group).map((d) => {
-              const l = limits[d.key] || { max: -1, period: "unlimited" };
+              const l = limits[d.key] || firstLimit(d.key);
               const mine = myLimits[d.key];
               const capped = !isUnlimited(mine);
               const over = capped && (isUnlimited(l) || l.max > mine.max);

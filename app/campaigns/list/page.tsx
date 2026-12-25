@@ -16,7 +16,8 @@ import {
   Trash2, Eye, X, Pencil, Send, BarChart3, Zap, Users,
   CheckCheck, AlertTriangle, Search, Filter, Radio, Wallet,
   AlertCircle, Pause, Square, MessageSquare, TrendingUp,
-  TrendingDown, Mail, MessageCircle, Copy, Hourglass, MailX, RefreshCw, ListChecks, Plus } from "lucide-react";
+  TrendingDown, Mail, MessageCircle, Copy, Repeat, Hourglass, MailX, RefreshCw, ListChecks, Plus } from "lucide-react";
+import SendAgainModal from "@/components/ab/SendAgainModal";
 import { toast } from "react-toastify";
 import { checkSend, LimitDialog, LimitNote, LowLimitAlert, useMessageLimits } from "@/components/MessageLimit";
 import type { LimitCheck } from "@/lib/message-limit";
@@ -202,6 +203,7 @@ const getCampaignStats = (campaign: Campaign): ComputedStats => {
 
 export default function CampaignList() {
   const router = useRouter();
+  const [again, setAgain] = useState<{ _id: string; name: string } | null>(null);
   const { status } = useSession();
 
   /* -------------------- STATE -------------------- */
@@ -1064,6 +1066,19 @@ export default function CampaignList() {
                         >
                           <Pencil size={16} />
                         </button>
+                        <button
+                          onClick={() => router.push(`/campaigns/create?copy=${c._id}`)}
+                          className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                          title="Copy this campaign"
+                          aria-label={`Copy ${c.name}`}
+                        >
+                          <Copy size={16} />
+                        </button>
+                        {["completed", "stopped", "paused"].includes(displayStatus) && (
+                          <button onClick={() => setAgain({ _id: c._id, name: c.name })} className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Send again to people who did not get, read or answer it" aria-label={`Send ${c.name} again`}>
+                            <Repeat size={16} />
+                          </button>
+                        )}
 
                         {displayStatus === "running" && (
                           <button
@@ -1238,6 +1253,7 @@ export default function CampaignList() {
           </div>
         </div>
       )}
+      {again && <SendAgainModal campaign={again} onClose={() => setAgain(null)} />}
     </div>
   );
 }

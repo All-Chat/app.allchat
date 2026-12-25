@@ -46,7 +46,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { name, fields, completionMessage, abandonmentMessage } = await req.json();
+    const { name, fields, completionMessage, abandonmentMessage, native, introText, buttonText } = await req.json();
     if (!name || !fields) return NextResponse.json({ error: "Missing data" }, { status: 400 });
 
     // ==========================================
@@ -60,6 +60,9 @@ export async function POST(req: Request) {
       createdBy: userId, // ✅ TRACK WHO CREATED IT
       name,
       fields,
+      native: native === true,
+      introText: String(introText || "").slice(0, 1000),
+      buttonText: String(buttonText || "").slice(0, 30),
       completionMessage: completionMessage || "✅ Thank you! Your form has been submitted successfully.",
       abandonmentMessage: abandonmentMessage || "It seems you are busy right now. We have paused the form. Click the button below whenever you are ready to start over.",
     });

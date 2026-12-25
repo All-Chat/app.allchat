@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/set-state-in-effect */
 'use client'
 
+import LanguageSelect from '@/components/LanguageSelect'
 import LegalConfirm from '@/components/legal/LegalConfirm'
 import { consentToken } from '@/lib/consent-text'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -95,28 +96,6 @@ const KINDS: { id: Kind; title: string; desc: string; icon: any }[] = [
     desc: 'Up to 30 products in sections, opened with a “View items” button.',
     icon: LayoutList,
   },
-]
-
-const LANGUAGES = [
-  ['en', 'English'],
-  ['en_US', 'English (US)'],
-  ['en_GB', 'English (UK)'],
-  ['hi', 'Hindi'],
-  ['mr', 'Marathi'],
-  ['gu', 'Gujarati'],
-  ['ta', 'Tamil'],
-  ['te', 'Telugu'],
-  ['bn', 'Bengali'],
-  ['kn', 'Kannada'],
-  ['ml', 'Malayalam'],
-  ['pa', 'Punjabi'],
-  ['ur', 'Urdu'],
-  ['ar', 'Arabic'],
-  ['es', 'Spanish'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['pt_BR', 'Portuguese (BR)'],
-  ['id', 'Indonesian'],
 ]
 
 const inputClass =
@@ -625,13 +604,7 @@ export default function CommerceTemplatesPage() {
                     </div>
                     <div>
                       <label className={labelClass}>Language</label>
-                      <select className={inputClass} value={language} onChange={(e) => setLanguage(e.target.value)}>
-                        {LANGUAGES.map(([code, label]) => (
-                          <option key={code} value={code}>
-                            {label} ({code})
-                          </option>
-                        ))}
-                      </select>
+                      <LanguageSelect className={inputClass} value={language} onChange={setLanguage} />
                     </div>
                     <div className="sm:col-span-2">
                       <label className={labelClass}>

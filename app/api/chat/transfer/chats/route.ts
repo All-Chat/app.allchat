@@ -20,7 +20,7 @@ export async function GET() {
     if (!tenantId) return NextResponse.json({ success: false, chats: [] }, { status: 400 });
 
     // 1. Get all transfers TO the current user
-    const transfers = await ChatTransfer.find({ transferredTo: session.user.id }).lean();
+    const transfers = await ChatTransfer.find({ tenantId, transferredTo: session.user.id }).lean();
     const phones = transfers.map(t => t.phone.replace(/\+/g, ""));
 
     if (phones.length === 0) return NextResponse.json({ success: true, chats: [] });

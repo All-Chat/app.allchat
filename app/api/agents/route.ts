@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Agent from "@/models/Agent";
@@ -21,6 +22,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   try {
     const [, session] = await Promise.all([connectDB(), getServerSession(authOptions)]);
     const userId = session?.user?.id;

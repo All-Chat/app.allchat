@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { getChatScope } from "@/lib/chat-scope";
 import { countedSince, teamStats } from "@/lib/team-report";
+import { ownNumbers } from "@/lib/number-owners";
+import { waitingChats } from "@/lib/waiting-chats";
 import ChatTransfer from "@/models/ChatTransfer";
 import User from "@/models/User";
 
@@ -20,11 +22,12 @@ export async function GET(req: Request) {
     const wanted = Number(new URL(req.url).searchParams.get("days"));
     const days = DAYS.includes(wanted) ? wanted : 7;
     const from = startOf(days), to = new Date();
-    const [team, stats, since, given] = await Promise.all([
+    const [team, stats, since, given, waiting] = await Promise.all([
       User.find({ _id: { $in: scope.userIds } }).select("name isTenant managerPath").sort({ createdAt: 1 }).lean<any[]>(),
       teamStats(scope.userIds, from, to),
       countedSince(scope.userIds),
       ChatTransfer.aggregate([{ $match: { tenantId: scope.tenantId } }, { $group: { _id: "$transferredTo", n: { $sum: 1 } } }]),
+      ownNumbers(scope).then((n) => waitingChats(scope.userIds, n)).catch((e) => (console.error("[team-report] waiting:", e?.message), null)),
     ]);
     const me = team.find((u) => String(u._id) === scope.userId);
     const all = !!me?.isTenant || team.length === 1;
@@ -37,7 +40,7 @@ export async function GET(req: Request) {
     const known = new Set(team.map((u) => String(u._id)));
     const others = all ? stats.members.filter((m) => !known.has(m.id)) : [];
     return Response.json({
-      success: true, days, since, cut: stats.cut, everyone: all, members,
+      success: true, days, since, cut: stats.cut, everyone: all, members, waiting,
       others: others.length ? { replies: others.reduce((s, m) => s + m.replies, 0) } : null,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e: any) {
