@@ -24,6 +24,7 @@ import Template from "@/models/Template";
 import User from "@/models/User";
 import { withTrackedButtons } from "@/lib/link-tracking";
 import { resolveWhatsAppCredentials, sampleHeaderParam, uploadComponentMedia, COMMERCE_GRAPH_VERSION } from "@/lib/commerce";
+import { chargeNormalMessage } from "@/lib/normal-messages";
 import { fullNumber } from "@/lib/phone";
 import { hasSufficientBalanceForCategory, deductBalance } from "@/lib/billing";
 import { handOver } from "@/lib/work/hand-over";
@@ -419,6 +420,8 @@ export async function sendTextForUser(opts: { userId: string; to: string; text: 
     source: opts.source,
     ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
   }).catch((e: any) => console.warn("[integrations] message log failed:", e?.message));
+  // From Live Chat: planned messages and payment links
+  if (opts.source.startsWith("chat")) await chargeNormalMessage(opts.userId, opts.to, opts.source === "chat-payment" ? "Live Chat Payment Link Charge" : "Live Chat Message Charge", { from: opts.source });
   return { wamid };
 }
 

@@ -1223,7 +1223,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               <div className="flex items-center justify-between mb-4">
                                 <div>
                                   <p className="text-base font-bold text-slate-900">Charge for normal messages too?</p>
-                                  <p className="text-sm text-slate-500 mt-0.5">Template messages are always charged. This adds a price for all other messages they send.</p>
+                                  <p className="text-sm text-slate-500 mt-0.5">Template messages are always charged. This adds a price for all other messages: from workflows, forms and the AI, everything your clients send in Live Chat, and order updates.</p>
                                 </div>
                                 <button
                                   onClick={() => setEditMsgBillingEnabled(!editMsgBillingEnabled)}
@@ -1248,7 +1248,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                                       onChange={e => setEditMsgPrice(e.target.value)}
                                       className={`w-full px-4 py-2.5 bg-slate-50 border ${isReseller && resellerInfo?.outgoingMessageBillingEnabled && r2(editMsgPrice) < r2(resellerInfo.pricePerOutgoingMessage) ? "border-red-400 text-red-700" : "border-slate-200"} rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 transition-all text-sm`}
                                     />
-                                    <p className="text-sm text-slate-500 mt-1">Taken for every message sent by a workflow, a form, the AI or by hand.</p>
+                                    <p className="text-sm text-slate-500 mt-1">Taken for every message from a workflow, a form, the AI or Live Chat (text, photo, voice note, file).{!isReseller && " Meta charges ₹0.115 plus GST for one in India, after 1,000 free ones a month for each number."}</p>
                                     {isReseller && resellerInfo?.outgoingMessageBillingEnabled && <p className="text-xs text-amber-600 mt-0.5">Lowest you can set: {formatINR(resellerInfo.pricePerOutgoingMessage)}. Message billing must stay on.</p>}
                                   </div>
 

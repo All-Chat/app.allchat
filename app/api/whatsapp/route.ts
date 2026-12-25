@@ -11,6 +11,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import mongoose from "mongoose";
 import { incrementUsage, limitGuard } from "@/lib/limits";
+import { chargeNormalMessage } from "@/lib/normal-messages";
 
 export const runtime = "nodejs";
 
@@ -236,6 +237,7 @@ export async function POST(req: Request) {
       console.error("⚠️ DB save failed:", dbErr);
     }
 
+    await chargeNormalMessage(messageOwnerId, sPhone, isVoice ? "Live Chat Voice Note Charge" : mediaId ? "Live Chat File Charge" : "Live Chat Message Charge", { from: "chat" });
     if (isVoice) incrementUsage(session.user.id, "voiceNotes").catch(() => {});
     return NextResponse.json({ success: true, data });
   } catch (error) {

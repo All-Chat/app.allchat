@@ -29,6 +29,9 @@ const MESSAGE_CHARGE_DESCRIPTIONS = [
   // Appointments: booking chat, plain-text reminders and birthday wishes
   "appointment",
   "birthday wish",
+  // Typed, planned or sent by hand in Live Chat, and order updates inside the 24 hours
+  "live chat",
+  "order update message charge",
 ];
 
 /** Service messages: every outgoing message without a template. Drip campaigns have their own row under usage. */
