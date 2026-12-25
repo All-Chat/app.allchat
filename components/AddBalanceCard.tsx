@@ -8,7 +8,8 @@ import { useBrand } from "@/components/BrandProvider";
 import { type Buyer, buyerFilled, BuyerFields, inr, NO_BUYER, openRazorpay, type Paid, payBox } from "@/components/pay";
 
 type Bill = { orderId: string; billNo: string; amount: number; total: number; paidAt: string; kind?: string; plan?: { name?: string } };
-type Info = { access: "show" | "disable" | "hide"; min: number; max: number; gstPercent: number; buyer: Buyer; bills: Bill[]; more: boolean };
+/** `ask`: who adds the balance, when a reseller is in between */
+type Info = { access: "show" | "disable" | "hide"; ask: string; min: number; max: number; gstPercent: number; buyer: Buyer; bills: Bill[]; more: boolean };
 
 /** Buttons: the usual amounts, or bigger ones when the smallest allowed amount is higher */
 const amountsFrom = (min: number) => (min <= 500 ? [500, 1000, 2000, 5000, 10000] : [min, min * 2, min * 3, min * 5, min * 10]);
@@ -38,7 +39,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
     const t = setTimeout(() => load(true), 0);
     return () => clearTimeout(t);
   }, [load]);
-  if (!info || (info.access === "hide" && !info.bills.length)) return null;
+  if (!info || (info.access === "hide" && !info.ask && !info.bills.length)) return null;
   const off = info.access === "disable";
   const n = Number(amount);
   const ok = n >= info.min && n <= info.max;
@@ -94,6 +95,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
   const filled = buyerFilled(buyer);
   return (
     <>
+    {info.access === "hide" && info.ask && <p className="ac-card mt-4 p-5 text-sm text-slate-600 sm:p-6"><b className="block text-slate-900">Add balance</b>To add balance, please ask {info.ask}.</p>}
     {info.access !== "hide" && (
     <div className="ac-card mt-4 p-5 sm:p-6">
       <p className="font-bold text-slate-900">Add balance</p>

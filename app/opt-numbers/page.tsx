@@ -9,6 +9,8 @@ import {
   Gauge, AlertTriangle, Infinity as InfinityIcon, X, Check,
   ChevronLeft, ChevronRight, Search, Ban } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import * as XLSX from "xlsx"; // ✅ Import XLSX for Excel download
@@ -42,6 +44,7 @@ export default function OptNumbersPage() {
   const [loading, setLoading] = useState(true);
   
   const [newNumber, setNewNumber] = useState("");
+  const { countries, code, setCode } = useCountries();
   const [newName, setNewName] = useState(""); // ✅ NEW: Name state
   const [adding, setAdding] = useState(false);
 
@@ -115,7 +118,7 @@ export default function OptNumbersPage() {
       const res = await fetch("/api/opt-numbers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phoneNumber: newNumber.trim(), name: newName.trim() }), // ✅ Send name
+        body: JSON.stringify({ phoneNumber: fullNumber(newNumber, code), name: newName.trim() }), // ✅ Send name
       });
       const data = await res.json();
 
@@ -368,6 +371,7 @@ export default function OptNumbersPage() {
               )}
 
               <form onSubmit={handleAdd} className="flex flex-col sm:flex-row gap-2">
+                <CountrySelect value={code} onChange={setCode} countries={countries} disabled={isAtLimit || adding} className="px-3 py-3 sm:w-44 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 disabled:opacity-50" />
                 <div className="relative flex-1">
                   <PhoneCall
                     size={16}
@@ -377,7 +381,7 @@ export default function OptNumbersPage() {
                     type="text"
                     value={newNumber}
                     onChange={(e) => setNewNumber(e.target.value)}
-                    placeholder="+1234567890"
+                    placeholder="Phone number"
                     disabled={isAtLimit || adding}
                     className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-gray-900 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-400 focus:bg-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   />

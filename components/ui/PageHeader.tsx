@@ -53,8 +53,8 @@ export default function PageHeader({
           </Link>
         )}
 
-        <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-          <div className="flex min-w-0 items-center gap-4">
+        <div className="flex flex-col gap-4 @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:justify-between">
+          <div className="flex min-w-0 items-center gap-4 @2xl:flex-1 @2xl:basis-72">
             {Icon && (
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/25">
                 <Icon size={22} />

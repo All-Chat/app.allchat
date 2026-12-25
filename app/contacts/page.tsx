@@ -13,6 +13,8 @@ import {
   SlidersHorizontal, ChevronLeft, ChevronRight, Check, Gauge, Infinity as InfinityIcon,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 
@@ -141,6 +143,7 @@ export default function ContactsPage() {
     XLSX.writeFile(wb, `contacts-${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
+  const { countries, code, setCode } = useCountries();
   const importFile = async (file: File) => {
     setBusy(true);
     try {
@@ -169,7 +172,7 @@ export default function ContactsPage() {
         };
       });
       if (!rows.length) throw new Error("The file has no rows");
-      const d = await fetch("/api/contacts/manage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contacts: rows }) }).then((r) => r.json());
+      const d = await fetch("/api/contacts/manage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contacts: rows, countryCode: code }) }).then((r) => r.json());
       if (!d.success) throw new Error(d.error);
       toast.success(`Imported: ${d.added} new, ${d.updated} updated${d.invalid ? `, ${d.invalid} invalid` : ""}${d.skippedByLimit ? `, ${d.skippedByLimit} skipped (limit)` : ""}`);
       setPage(1);
@@ -306,9 +309,10 @@ export default function ContactsPage() {
             </div>
           </div>
 
-          <p className="text-xs text-slate-400">
-            Import an Excel or CSV file with columns like Name, Phone, Email, Tags (comma separated), Notes and your custom field names. Numbers without a country code get +91.
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">
+            <p>Import an Excel or CSV file with columns like Name, Phone, Email, Tags (comma separated), Notes and your custom field names. Imported numbers without a country code are from</p>
+            <CountrySelect value={code} onChange={setCode} countries={countries} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700" />
+          </div>
         </div>
       </main>
 
@@ -347,6 +351,7 @@ function Modal({ title, onClose, children, footer }: any) {
 
 function ContactModal({ contact, fields, tags, onClose, onSaved }: { contact: Partial<Contact>; fields: Field[]; tags: string[]; onClose: () => void; onSaved: () => void }) {
   const isNew = !contact._id;
+  const { countries, code, setCode } = useCountries();
   const [form, setForm] = useState({
     name: contact.name && contact.name !== "Unknown" ? contact.name : "",
     phone: contact.phone || "",
@@ -369,7 +374,7 @@ function ContactModal({ contact, fields, tags, onClose, onSaved }: { contact: Pa
     setSaving(true);
     try {
       const res = isNew
-        ? await fetch("/api/contacts/manage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) })
+        ? await fetch("/api/contacts/manage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, phone: `+${fullNumber(form.phone, code)}` }) })
         : await fetch(`/api/contacts/manage/${contact._id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
       const d = await res.json();
       if (!d.success) throw new Error(d.error);
@@ -409,8 +414,13 @@ function ContactModal({ contact, fields, tags, onClose, onSaved }: { contact: Pa
         <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-600">Name
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={`${inputCls} mt-1`} />
         </label>
-        <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-600">Phone (with country code)
-          <input value={form.phone} disabled={!isNew} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="919876543210" className={`${inputCls} mt-1 disabled:bg-slate-50 disabled:text-slate-500`} />
+        {isNew && (
+          <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-600">Country
+            <CountrySelect value={code} onChange={setCode} countries={countries} className={`${inputCls} mt-1`} />
+          </label>
+        )}
+        <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-600">Phone
+          <input value={form.phone} disabled={!isNew} inputMode="tel" onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder={code === "91" ? "98765 43210" : "Phone number"} className={`${inputCls} mt-1 disabled:bg-slate-50 disabled:text-slate-500`} />
         </label>
         <label className="col-span-2 text-xs font-semibold text-slate-600">Email
           <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={`${inputCls} mt-1`} />

@@ -18,7 +18,7 @@ export async function POST(req: Request) {
 
     const agent = pickAgentFields(body?.agent);
     // Cache embeddings per user's draft, so repeated tests of the same knowledge base are fast.
-    const answer = await previewAgentReply(userId, message, { ...agent, _id: `draft-${userId}` });
+    const answer = await previewAgentReply(userId, message, { ...agent, _id: `draft-${userId}`, userId, ...(typeof body?.agentId === "string" ? { sourcesFrom: body.agentId } : {}) });
 
     const fallback = (agent.fallbackMessage || "").replace(/\[email\]/g, agent.supportEmail || "");
     return NextResponse.json({

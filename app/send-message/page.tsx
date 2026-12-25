@@ -6,6 +6,8 @@
 
 import { useEffect, useState, useMemo } from "react";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber, numberOk } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import {
@@ -36,8 +38,7 @@ type TemplateComponent = {
 export default function SendMessagePage() {
   const { data: session, status } = useSession();
   const [phone, setPhone] = useState("");
-  const [selectedCountryCode, setSelectedCountryCode] = useState("");
-  const [enabledCountries, setEnabledCountries] = useState<any[]>([]);
+  const { countries, code: selectedCountryCode, setCode: setSelectedCountryCode } = useCountries();
 
   const [templates, setTemplates] = useState<any[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<any>(null);
@@ -73,14 +74,16 @@ export default function SendMessagePage() {
 
   const estimatedCost = useMemo(() => {
     if (!selectedTemplate || !selectedCountryCode) return 0;
-    const country = enabledCountries.find(c => c.code === selectedCountryCode);
+    // A number typed with another country code costs what that country costs
+    const full = fullNumber(phone, selectedCountryCode);
+    const country = [...countries].sort((a, b) => b.code.length - a.code.length).find((c) => numberOk(full) && full.startsWith(c.code)) || countries.find((c) => c.code === selectedCountryCode);
     if (!country) return 0;
     const cat = selectedTemplate.category?.toUpperCase();
     if (cat === "MARKETING") return country.priceMarketing || 0;
     if (cat === "UTILITY") return country.priceUtility || 0;
     if (cat === "AUTHENTICATION") return country.priceAuthentication || 0;
     return 0;
-  }, [selectedTemplate, selectedCountryCode, enabledCountries]);
+  }, [selectedTemplate, selectedCountryCode, countries, phone]);
 
   // ✅ PARSE TEMPLATE COMPONENTS
   const parsedTemplate = useMemo(() => {
@@ -157,25 +160,11 @@ export default function SendMessagePage() {
     } catch (error) { console.error("Failed to fetch limits", error); }
   };
 
-  const fetchSettings = async () => {
-    try {
-      const res = await fetch("/api/settings");
-      const data = await res.json();
-      if (data.success && data.settings.enabledCountries) {
-        setEnabledCountries(data.settings.enabledCountries);
-        if (data.settings.enabledCountries.length > 0) {
-          setSelectedCountryCode(data.settings.enabledCountries[0].code);
-        }
-      }
-    } catch (error) { console.error("Failed to fetch settings", error); }
-  };
-
   useEffect(() => {
     if (status === "authenticated") {
       fetchTemplates();
       fetchBilling();
       fetchLimits();
-      fetchSettings();
     } else if (status === "unauthenticated") {
       window.location.href = "/";
     }
@@ -284,7 +273,7 @@ export default function SendMessagePage() {
     setSending(true);
     try {
       const formData = new FormData();
-      const fullPhone = `${selectedCountryCode}${phone.replace(/\D/g, "")}`;
+      const fullPhone = fullNumber(phone, selectedCountryCode);
       formData.append("phone", fullPhone);
 
       formData.append("templateName", selectedTemplate.name);
@@ -483,23 +472,8 @@ export default function SendMessagePage() {
                 <label className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
                   <Phone className="w-4 h-4 text-gray-400" /> Recipient Number
                 </label>
-                <div className="flex gap-2">
-                  {enabledCountries.length > 0 ? (
-                    <select
-                      value={selectedCountryCode}
-                      onChange={(e) => setSelectedCountryCode(e.target.value)}
-                      disabled={isAtLimit}
-                      className="px-3 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500 transition appearance-none cursor-pointer shadow-sm text-sm font-medium disabled:opacity-50"
-                    >
-                      {enabledCountries.map((c, i) => (
-                        <option key={i} value={c.code}>{c.name} (+{c.code})</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="px-3 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm text-gray-400 flex items-center gap-1">
-                      <Globe size={14} /> Global
-                    </div>
-                  )}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <CountrySelect value={selectedCountryCode} onChange={setSelectedCountryCode} countries={countries} disabled={isAtLimit} className="px-3 py-3 sm:w-64 bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500 transition cursor-pointer shadow-sm text-sm font-medium disabled:opacity-50" />
                   <input
                     type="tel"
                     placeholder="e.g. 9876543210"
@@ -510,7 +484,7 @@ export default function SendMessagePage() {
                   />
                 </div>
                 <p className="text-[11px] sm:text-xs text-gray-400 mt-2 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" /> Select country code and enter number without + symbol
+                  <AlertCircle className="w-3 h-3" /> Choose the country, then type the number
                 </p>
               </div>
 

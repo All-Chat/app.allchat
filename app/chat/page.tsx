@@ -10,7 +10,7 @@
 "use client";
 
 import { useBrand } from "@/components/BrandProvider";
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
 import { ChatMenu, DoneButton, setChatState } from "@/components/chat/ChatMenu";
 import PageLoader from "@/components/ui/PageLoader";
@@ -19,7 +19,7 @@ import {
   MoreVertical, Paperclip, Smile, Mic, Phone, Video,
   FileText, ArrowDown, X, Lock, Tag, ExternalLink,
   Image as ImageIcon, ArrowLeft, ChevronDown, Radio, AlertCircle,
-  Check, Forward, UserCheck, Users, Trash2, ShoppingBag,
+  Check, Forward, Pin, Star, UserCheck, Users, Trash2, ShoppingBag,
 } from "lucide-react";
 import ProductMessageModal from "@/components/ProductMessageModal";
 import { renderWhatsApp } from "@/components/WhatsAppText";
@@ -27,6 +27,7 @@ import { fillName, fillTemplate, needsPreview } from "@/components/chat/fill";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import VoiceRecorder from "@/components/chat/VoiceRecorder";
 import { PaymentModal, SendLaterModal, WaitingList } from "@/components/chat/LaterAndPay";
+import { ChatFind, Marks, MessageHits, MessageMenu, Quote, ReplyBar, type Hit } from "@/components/chat/MessageTools";
 import { AiSwitch, call, ChatBanners, ComposerTools, NoteBubble, TemplateModal, useChatContext, windowText, type ChatNote } from "@/components/chat/ChatTools";
 import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
@@ -67,6 +68,10 @@ type Message = {
   fromPhone?: string;
   senderNumber?: string;
   error?: string;
+  replyToId?: string;
+  reactionIn?: string;
+  reactionOut?: string;
+  starred?: boolean;
   /** Private team note shown between the messages */
   note?: ChatNote;
 };
@@ -82,7 +87,10 @@ type Chat = {
   whatsappPhoneNumberId?: string;
   done?: boolean;
   blocked?: boolean;
+  pinned?: boolean;
 };
+/** Pinned chats first, then the newest */
+const inOrder = (a: Chat, b: Chat) => Number(!!b.pinned) - Number(!!a.pinned) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
 
 type ChatFilter = "all" | "open" | "done" | "blocked";
 const FILTERS: [ChatFilter, string][] = [["all", "All"], ["open", "Open"], ["done", "Done"], ["blocked", "Blocked"]];
@@ -168,6 +176,13 @@ export default function ChatPage() {
   const [noteMode, setNoteMode] = useState(false);
   const [voiceFor, setVoiceFor] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [showFind, setShowFind] = useState(false);
+  const [showStars, setShowStars] = useState(false);
+  /** The message that was jumped to, marked for a moment */
+  const [flash, setFlash] = useState("");
+  /** A message to show as soon as its chat is loaded */
+  const jumpTo = useRef("");
   const messageBox = useRef<HTMLTextAreaElement>(null);
   const [extra, setExtra] = useState<"later" | "payment" | null>(null);
   const [activeChatData, setActiveChatData] = useState<Chat | null>(null);
@@ -387,6 +402,12 @@ export default function ChatPage() {
     setShowScrollBtn(c.scrollHeight - c.scrollTop - c.clientHeight >= 120);
   };
 
+  const showMessage = (id: string) => {
+    document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center" });
+    setFlash(id);
+    setTimeout(() => setFlash((f) => (f === id ? "" : f)), 2500);
+  };
+
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     chatContainerRef.current?.scrollTo({ top: chatContainerRef.current?.scrollHeight, behavior });
   };
@@ -398,6 +419,10 @@ export default function ChatPage() {
     if (isInitialLoad.current) {
       scrollToBottom("instant");
       isInitialLoad.current = false;
+      const want = jumpTo.current;
+      jumpTo.current = "";
+      const m = want && messages.find((x) => x._id === want || x.whatsappMessageId === want);
+      if (m) setTimeout(() => showMessage(m._id), 60);
     } else {
       if (c.scrollHeight - c.scrollTop - c.clientHeight < 200) {
         scrollToBottom("smooth");
@@ -423,7 +448,7 @@ export default function ChatPage() {
                 map.set(cleanId, { ...c, _id: cleanId, phone: (c.phone || cleanId).replace(/\D/g, "") });
               }
             });
-            return Array.from(map.values()).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+            return Array.from(map.values()).sort(inOrder);
           });
         }
       }
@@ -483,7 +508,7 @@ export default function ChatPage() {
             normalizedChats.forEach((c: Chat) => {
               if (existingMap.has(c._id)) {
                 const old = existingMap.get(c._id);
-                if (old && (old.lastMessage !== c.lastMessage || old.updatedAt !== c.updatedAt || old.done !== c.done || old.blocked !== c.blocked)) {
+                if (old && (old.lastMessage !== c.lastMessage || old.updatedAt !== c.updatedAt || old.done !== c.done || old.blocked !== c.blocked || old.pinned !== c.pinned)) {
                   existingMap.set(c._id, c);
                   hasChanged = true;
                 }
@@ -494,7 +519,7 @@ export default function ChatPage() {
             });
 
             if (!hasChanged) return prev;
-            return Array.from(existingMap.values()).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+            return Array.from(existingMap.values()).sort(inOrder);
           }
 
           const map = new Map<string, Chat>(prev.map((c: Chat) => [c._id, c] as [string, Chat]));
@@ -766,6 +791,8 @@ export default function ChatPage() {
     setShowProfile(false);
     setNoteMode(false);
     setShowEmoji(false);
+    setReplyTo(null);
+    setShowFind(false);
     setText("");
     isInitialLoad.current = true;
     if (activeChat) {
@@ -815,7 +842,7 @@ export default function ChatPage() {
     setSending(true);
     try {
       const cleanPhone = activeChat.replace(/\+/g, "");
-      const baseBody: Record<string, string> = { phone: cleanPhone, text: fillName(text || "", activeName), whatsappPhoneNumberId: selectedWabaId };
+      const baseBody: Record<string, string> = { phone: cleanPhone, text: fillName(text || "", activeName), whatsappPhoneNumberId: selectedWabaId, ...(replyTo?.whatsappMessageId ? { replyTo: replyTo.whatsappMessageId } : {}) };
 
       let data;
       if (selectedFile) {
@@ -837,6 +864,7 @@ export default function ChatPage() {
 
       if (data.success) {
         setText("");
+        setReplyTo(null);
         setSelectedFile(null);
         loadMessages();
         fetchContactDetails(activeChat.replace(/\D/g, ""));
@@ -853,6 +881,29 @@ export default function ChatPage() {
     setActiveChatData(chat);
     activeChatDataRef.current = chat;
     setShowChatList(false);
+  };
+
+  /** From the found or starred messages: opens the chat at this message */
+  const openHit = (h: Hit) => {
+    if (activeChat === h.phone) {
+      setShowChatList(false);
+      const m = messages.find((x) => x._id === h.id || (!!h.key && x.whatsappMessageId === h.key));
+      if (m) requestAnimationFrame(() => showMessage(m._id));
+      else toast.info("This message is not in the chat any more.");
+      return;
+    }
+    jumpTo.current = h.key || h.id;
+    handleChatSelect(chats.find((c) => c._id === h.phone) || { _id: h.phone, phone: h.phone, name: h.name, lastMessage: "", updatedAt: h.at });
+  };
+  const togglePin = async (chat: Chat) => {
+    const pin = !chat.pinned;
+    try {
+      await setChatState(chat._id.replace(/\D/g, ""), selectedWabaId, pin ? "pin" : "unpin");
+      setChats((list) => list.map((c) => (c._id === chat._id ? { ...c, pinned: pin } : c)).sort(inOrder));
+      setActiveChatData((c) => (c && c._id === chat._id ? { ...c, pinned: pin } : c));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save this. Please try again.");
+    }
   };
 
   const handleBackToChats = () => setShowChatList(true);
@@ -937,11 +988,13 @@ export default function ChatPage() {
       form.append("phone", activeChat.replace(/\+/g, ""));
       form.append("whatsappPhoneNumberId", selectedWabaId);
       form.append("voice", "1");
+      if (replyTo?.whatsappMessageId) form.append("replyTo", replyTo.whatsappMessageId);
       form.append("file", file);
       const res = await fetch("/api/whatsapp", { method: "POST", body: form });
       if (handleUnauthorized(res)) return false;
       const data = await res.json();
       if (!data.success) throw new Error(data.message || "Failed to send");
+      setReplyTo(null);
       loadMessages();
       return true;
     } catch (e) {
@@ -971,6 +1024,8 @@ export default function ChatPage() {
     if (date.toDateString() === yesterday.toDateString()) return "YESTERDAY";
     return date.toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" }).toUpperCase();
   };
+
+  const byId = useMemo(() => new Map(messages.filter((m) => m.whatsappMessageId).map((m) => [m.whatsappMessageId!, m])), [messages]);
 
   const groupedMessages = () => {
     const groups: { date: string; messages: Message[] }[] = [];
@@ -1265,7 +1320,7 @@ export default function ChatPage() {
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
                   type="text"
-                  placeholder="Search or start new chat"
+                  placeholder="Search name, number or message"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-white rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 shadow-sm transition-all border border-gray-100"
@@ -1275,8 +1330,9 @@ export default function ChatPage() {
 
             <div className="flex flex-shrink-0 gap-1.5 overflow-x-auto border-b border-gray-100 bg-white px-3 py-2 [scrollbar-width:none]" role="group" aria-label="Which chats">
               {FILTERS.map(([id, label]) => (
-                <button key={id} type="button" aria-pressed={chatFilter === id} onClick={() => chooseFilter(id)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${chatFilter === id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>{label}</button>
+                <button key={id} type="button" aria-pressed={!showStars && chatFilter === id} onClick={() => { setShowStars(false); chooseFilter(id); }} className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${!showStars && chatFilter === id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>{label}</button>
               ))}
+              <button type="button" aria-pressed={showStars} onClick={() => setShowStars(true)} className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${showStars ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}><Star size={12} /> Starred</button>
             </div>
 
             <div ref={chatListRef} onScroll={handleChatListScroll} className="flex-1 overflow-y-auto scrollbar-hide bg-white">
@@ -1292,6 +1348,8 @@ export default function ChatPage() {
                   <p className="text-sm font-semibold text-gray-500">No WhatsApp Numbers</p>
                   <p className="text-xs text-gray-400 mt-1 px-4">Add a WhatsApp Business Account to start.</p>
                 </div>
+              ) : showStars ? (
+                <MessageHits key={`stars:${selectedWabaId}`} number={selectedWabaId} q="" starred onOpen={openHit} />
               ) : (
                 <>
                   {/* ✅ REMOVED Client Side filter. Rendering directly from server response array */}
@@ -1308,6 +1366,7 @@ export default function ChatPage() {
                         <div className="flex justify-between items-center">
                           <h3 className="font-semibold text-[14px] sm:text-[15px] text-gray-900 truncate">{getDisplayName(chat)}</h3>
                           <div className="flex items-center gap-2 ml-2 flex-shrink-0">
+                            <button type="button" onClick={(e) => { e.stopPropagation(); togglePin(chat); }} aria-label={chat.pinned ? "Unpin this chat" : "Pin this chat"} title={chat.pinned ? "Unpin" : "Pin to the top"} className={`rounded-full p-0.5 hover:text-emerald-700 focus-visible:opacity-100 ${chat.pinned ? "text-emerald-700" : "text-gray-400 opacity-0 group-hover:opacity-100"}`}><Pin size={14} className={chat.pinned ? "fill-emerald-600" : ""} /></button>
                             {(chat.blocked || chat.done) && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${chat.blocked ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}>{chat.blocked ? "Blocked" : "Done"}</span>}
                             <span className={`text-[11px] font-medium ${chat.lastDirection === "out" ? "text-gray-400" : "text-emerald-600"}`}>
                               {formatTime(chat.updatedAt)}
@@ -1336,8 +1395,9 @@ export default function ChatPage() {
                     <div className="py-10 text-center text-sm text-gray-500">{chatFilter === "open" ? "No open chats. Well done!" : chatFilter === "done" ? "No chat is marked as Done." : "You have not blocked anyone."}</div>
                   )}
                   {!loadingMoreChats && chats.length === 0 && searchQuery && (
-                     <div className="py-4 text-center text-xs text-gray-400">No chats found matching "{searchQuery}"</div>
+                     <div className="py-4 text-center text-xs text-gray-400">No name or number with "{searchQuery}"</div>
                   )}
+                  <MessageHits number={selectedWabaId} q={searchQuery} onOpen={openHit} />
                 </>
               )}
             </div>
@@ -1383,7 +1443,7 @@ export default function ChatPage() {
                       <Forward className="w-5 h-5" />
                     </button>
                     {chatContext && !chatContext.blocked && <DoneButton done={!!chatContext.done} busy={stateBusy} onClick={() => changeState(chatContext.done ? "open" : "done")} />}
-                    <ChatMenu key={activeChatData._id} phone={activeChatData._id.replace(/\D/g, "")} number={selectedWabaId} name={getDisplayName(activeChatData)} blocked={!!chatContext?.blocked} onInfo={() => setShowProfile(true)} onBlock={() => changeState(chatContext?.blocked ? "unblock" : "block")} />
+                    <ChatMenu key={activeChatData._id} phone={activeChatData._id.replace(/\D/g, "")} number={selectedWabaId} name={getDisplayName(activeChatData)} blocked={!!chatContext?.blocked} pinned={!!activeChatData.pinned} onPin={() => togglePin(activeChatData)} onFind={() => setShowFind(true)} onInfo={() => setShowProfile(true)} onBlock={() => changeState(chatContext?.blocked ? "unblock" : "block")} />
                   </div>
                 </>
               ) : (<div className="text-gray-400 mx-auto font-medium text-sm md:text-base">Select a chat to start messaging</div>)}
@@ -1401,6 +1461,7 @@ export default function ChatPage() {
               </div>
             )}
 
+            {activeChat && showFind && <ChatFind messages={messages} onShow={showMessage} onClose={() => setShowFind(false)} />}
             {activeChat && <ChatBanners context={chatContext} onTemplate={() => setShowTemplateModal(true)} />}
 
             <div className="flex-1 relative z-10 overflow-hidden">
@@ -1431,7 +1492,7 @@ export default function ChatPage() {
                           const showSenderName = msg.direction === "out" && senderName && (!prevMsg || prevMsg.direction !== "out" || getSenderName(prevMsg) !== senderName);
 
                           return (
-                            <div key={msg._id || mIndex} className={`flex w-full relative group ${msg.direction === "out" ? "justify-end" : "justify-start"}`}>
+                            <div key={msg._id || mIndex} id={`msg-${msg._id}`} className={`flex w-full rounded-xl transition-colors duration-500 ${flash === msg._id ? "bg-emerald-300/50" : ""} relative group ${msg.direction === "out" ? "justify-end" : "justify-start"}`}>
                               <div className={`relative max-w-[85%] sm:max-w-[65%] px-2.5 py-1.5 shadow-sm mt-0.5 min-w-0 transition-shadow hover:shadow-md ${
                                 msg.direction === "out" ? `bg-[#D9FDD3] ${showTail ? "rounded-t-2xl rounded-l-2xl rounded-br-sm" : "rounded-2xl"}` : `bg-white ${showTail ? "rounded-t-2xl rounded-r-2xl rounded-bl-sm" : "rounded-2xl"}`
                               }`}>
@@ -1447,7 +1508,9 @@ export default function ChatPage() {
                                       <span className="text-[11px] font-bold text-emerald-700 truncate">{senderName}</span>
                                     </div>
                                   )}
+                                  <Quote msg={msg} found={byId.get(msg.replyToId || "")} who={activeName} onOpen={showMessage} />
                                   {renderMessageContent(msg)}
+                                  <Marks msg={msg} />
                                   <div className="flex items-center justify-end gap-1 ml-3 float-right mt-1 translate-y-1">
                                     <span className="text-[10px] text-gray-500 font-light whitespace-nowrap">{formatTime(getMessageDate(msg))}</span>
                                     {renderStatusIcon(msg)}
@@ -1455,6 +1518,13 @@ export default function ChatPage() {
                                   <div className="clear-both" />
                                 </div>
                               </div>
+                              {!isInputDisabled && (
+                                <MessageMenu
+                                  msg={msg} phone={(activeChat || "").replace(/\D/g, "")} number={selectedWabaId} open24={!!chatContext?.windowEndsAt && !chatContext.blocked}
+                                  onReply={() => { setReplyTo(msg); setNoteMode(false); messageBox.current?.focus(); }}
+                                  onChange={(change) => setMessages((list) => list.map((m) => (m._id === msg._id ? { ...m, ...change } : m)))}
+                                />
+                              )}
                             </div>
                           );
                         })}
@@ -1480,6 +1550,7 @@ export default function ChatPage() {
                     <button onClick={() => setSelectedFile(null)} className="ml-1 hover:bg-emerald-200 rounded-full p-0.5 transition-colors"><X size={12} /></button>
                   </div>
                 )}
+                {replyTo && !noteMode && <ReplyBar msg={replyTo} who={activeName} onClose={() => setReplyTo(null)} />}
                 <WaitingList context={chatContext} onChange={reloadContext} />
                 <ComposerTools
                   key={`${selectedWabaId}:${activeChat}`}

@@ -10,11 +10,14 @@ export default function RenewWindow({ name, password, onPaid }: { name: string; 
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Someone else has to renew it: a reseller, an admin or the owner of the account
+  const [closed, setClosed] = useState(false);
   const open = useCallback(async () => {
     setBusy(true);
     setError("");
     try {
       const d = await (await fetch("/api/plans/renew", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, password }) })).json();
+      if (d.closed) setClosed(true);
       if (!d.success) throw new Error(d.message);
       setPass(d.pass);
     } catch (e) {
@@ -29,9 +32,9 @@ export default function RenewWindow({ name, password, onPaid }: { name: string; 
   }, [open]);
   return (
     <>
-      <button type="button" onClick={open} disabled={busy} className="mt-3 flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60">
+      {!closed && <button type="button" onClick={open} disabled={busy} className="mt-3 flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60">
         {busy && <Loader2 size={14} className="animate-spin" />} Choose a plan
-      </button>
+      </button>}
       {error && <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{error}</p>}
       {pass && createPortal(
         <div role="dialog" aria-modal="true" aria-label="Choose your plan" className="fixed inset-0 z-[100] overflow-y-auto bg-slate-900/50 p-3 sm:p-6">

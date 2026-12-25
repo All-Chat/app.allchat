@@ -60,6 +60,12 @@ function normalizePhone(phone: string) {
   return phone.replace(/[\s().-]/g, "").trim();
 }
 
+/** Older leads were saved without their country code: 98765 43210 and 91 98765 43210 are the same person. */
+const samePhone = (a: unknown, b: unknown) => {
+  const [x, y] = [a, b].map((v) => String(v || "").replace(/\D/g, "").replace(/^0+/, ""));
+  return x === y || (Math.min(x.length, y.length) === 10 && x.slice(-10) === y.slice(-10));
+};
+
 function cleanKeywords(keywords: unknown) {
   if (!Array.isArray(keywords)) return [];
 
@@ -201,7 +207,7 @@ async function userAlreadyHasPhone(
   return leadTypes.some((item: any) =>
     (item.contacts || []).some(
       (contact: any) =>
-        normalizePhone(contact.phone) === phone
+        samePhone(contact.phone, phone)
     )
   );
 }
@@ -404,7 +410,7 @@ export async function POST(request: NextRequest) {
 
       const alreadyExists = leadType.contacts.some(
         (contact: any) =>
-          normalizePhone(contact.phone) === cleanPhone
+          samePhone(contact.phone, cleanPhone)
       );
 
       if (alreadyExists) {
@@ -741,7 +747,7 @@ export async function PATCH(request: NextRequest) {
       const duplicate = targetLeadTypes.some((item: any) =>
         (item.contacts || []).some(
           (existing: any) =>
-            normalizePhone(existing.phone) === cleanPhone
+            samePhone(existing.phone, cleanPhone)
         )
       );
 
@@ -896,7 +902,7 @@ export async function PATCH(request: NextRequest) {
         const duplicate = leadType.contacts.some(
           (item: any) =>
             String(item._id) !== String(contactId) &&
-            normalizePhone(String(item.phone || "")) === nextPhone
+            samePhone(item.phone, nextPhone)
         );
 
         if (duplicate) {

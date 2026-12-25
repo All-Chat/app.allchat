@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/mongodb";
 import { CARDS, cardAt, COUNTRIES, OTHER, type Price } from "@/lib/meta-rates";
 import { adminAccess, adminDenied } from "@/lib/platform-admin-server";
 import { fullList, savePrices } from "@/lib/price-list";
+import { liftCustomerPrices } from "@/lib/reseller-prices";
 
 async function denied() {
   const access = await adminAccess();
@@ -43,5 +44,7 @@ export async function POST(req: Request) {
   }
   if (!Object.keys(clean).length) return Response.json({ success: false, message: "Nothing to save" }, { status: 400 });
   await savePrices(clean);
+  // Customers of resellers never pay less than the list
+  await liftCustomerPrices().catch((e) => console.error("[prices] resellers:", e?.message));
   return answer();
 }

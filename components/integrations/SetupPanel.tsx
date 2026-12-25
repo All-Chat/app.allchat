@@ -1,5 +1,6 @@
 "use client";
 
+import CountrySelect from "@/components/CountryCode";
 import { useCallback, useEffect, useState } from "react";
 import { X, Copy, Check, RefreshCw, Send, Loader2, KeyRound, Trash2, AlertTriangle, Plus } from "lucide-react";
 import type { Integration } from "@/components/integrations/catalog";
@@ -299,8 +300,8 @@ function ConnectionSetup({
               </select>
             </div>
             <div>
-              <span className={label}>Default country code</span>
-              <input className={input} value={draft.defaultCountryCode} onChange={(e) => set({ defaultCountryCode: e.target.value })} placeholder="91" />
+              <span className={label}>Country of numbers without a code</span>
+              <CountrySelect className={input} value={String(draft.defaultCountryCode || "91")} onChange={(c) => set({ defaultCountryCode: c })} />
             </div>
             <div className="sm:col-span-2">
               <span className={label}>Send WhatsApp template</span>

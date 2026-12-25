@@ -154,7 +154,7 @@ export async function GET(req: Request) {
 
     // Open, Done or Blocked (only for one number)
     const filter = cleanFilter(searchParams.get("state"));
-    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId) : { done: new Set<string>(), blocked: new Set<string>() };
+    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId) : { done: new Set<string>(), blocked: new Set<string>(), pinned: new Set<string>() };
     if (filter !== "all") allPhones = allPhones.filter((p) => fits(filter, p, states));
 
     if (allPhones.length === 0)
@@ -163,8 +163,12 @@ export async function GET(req: Request) {
     // ✅ STEP 5: Aggregate chats
     const aggregateMatch = { ...baseMatch, phone: { $in: allPhones } };
 
-    const rawChats = await Message.aggregate([
-      { $match: aggregateMatch },
+    // Pinned chats come first, all on page 1; the others follow page by page
+    const isPinned = (p: unknown) => states.pinned.has(digits(String(p)));
+    const pinnedPhones = allPhones.filter(isPinned);
+    allPhones = allPhones.filter((p) => !isPinned(p));
+    const listOf = (phones: string[], from: number, most: number) => (!phones.length ? [] : Message.aggregate([
+      { $match: { ...aggregateMatch, phone: { $in: phones } } },
       { $sort: { createdAt: -1 } },
       {
         $group: {
@@ -179,9 +183,11 @@ export async function GET(req: Request) {
         },
       },
       { $sort: { updatedAt: -1 } },
-      { $skip: skip },
-      { $limit: limit },
-    ]);
+      { $skip: from },
+      { $limit: most },
+    ]));
+    const [top, rest] = await Promise.all([page === 1 ? listOf(pinnedPhones, 0, 40) : [], listOf(allPhones, skip, limit)]);
+    const rawChats: any[] = [...top, ...rest];
 
     // ✅ STEP 6: Deduplicate
     const uniqueChatsMap = new Map();
@@ -204,13 +210,12 @@ export async function GET(req: Request) {
     });
 
     const chats = Array.from(uniqueChatsMap.values()).sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      (a, b) => Number(isPinned(b.phone)) - Number(isPinned(a.phone)) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     );
 
-    const totalChats = allPhones.length;
-    const hasMore = skip + chats.length < totalChats && chats.length === limit;
+    const hasMore = skip + rest.length < allPhones.length && rest.length === limit;
 
-    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)) })), hasMore });
+    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)), pinned: isPinned(c.phone) })), hasMore });
   } catch (error) {
     console.error("Error in /api/chats:", error);
     return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 500 });

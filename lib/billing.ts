@@ -95,7 +95,12 @@ export function getPriceForRecipient(user: any, category: string, phone: unknown
     const cat = (category || "MARKETING").toUpperCase().trim();
     const key = cat === "UTILITY" ? "priceUtility" : cat === "AUTHENTICATION" ? "priceAuthentication" : "priceMarketing";
     const v = Number(country[key]);
-    if (Number.isFinite(v) && v >= 0) return v;
+    if (Number.isFinite(v) && v >= 0) {
+      // A reseller's price for +1 (USA) must not make Jamaica (+1 876) cheaper than the price list
+      const real = user?.resellerId ? countryOf(phone) : null;
+      const named = real && countryOf(String(country.code).replace(/\D/g, "").padEnd(11, "0"));
+      return real && named && real.iso !== named.iso ? Math.max(v, priceIn(listPrice(real), category)) : v;
+    }
   }
   const c = countryOf(phone);
   if (c && (c.iso !== "IN" || user?.usesPriceList)) return priceIn(listPrice(c), category);

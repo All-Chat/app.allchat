@@ -1,5 +1,7 @@
 "use client";
 
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { codeOf, fullNumber } from "@/lib/phone";
 import { useEffect, useState } from "react";
 import { BellRing, Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
@@ -41,13 +43,14 @@ export default function AlertSettingsCard() {
       })
       .catch(() => setError("Could not load your alerts. Please reload the page."));
   }, []);
+  const { code, setCode } = useCountries();
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!s) return;
     setBusy(true);
     setError("");
     try {
-      const d = await (await fetch("/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: s }) })).json();
+      const d = await (await fetch("/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: { ...s, phone: s.phone.trim() ? `+${fullNumber(s.phone, code)}` : "" } }) })).json();
       if (!d.success) throw new Error(d.message || "Could not save.");
       setS({ ...s, phone: d.phone });
       setSavedPhone(d.phone);
@@ -145,7 +148,11 @@ export default function AlertSettingsCard() {
           )}
           <label className="block">
             <span className="text-xs font-semibold text-slate-600">Send alerts to this WhatsApp number (optional)</span>
-            <input inputMode="tel" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} placeholder="91 98765 43210" className={`${box} mt-1.5 w-full sm:max-w-xs`} />
+            <input inputMode="tel" value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} placeholder="WhatsApp number" className={`${box} mt-1.5 block w-full sm:max-w-xs`} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-600">Country of this number</span>
+            <CountrySelect value={codeOf(s.phone.length > 10 ? s.phone : "") || code} onChange={(c) => { setCode(c); setS({ ...s, phone: s.phone.length > 10 ? "" : s.phone }); }} className={`${box} mt-1.5 block w-full sm:max-w-xs`} />
           </label>
           {numbers.length > 0 && (
             <label className="block">

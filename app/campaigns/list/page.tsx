@@ -7,6 +7,8 @@
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import {
@@ -220,8 +222,7 @@ export default function CampaignList() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [balance, setBalance] = useState(0);
   const [canSendMessage, setCanSendMessage] = useState(true);
-  const [enabledCountries, setEnabledCountries] = useState<any[]>([]);
-  const [selectedCountryCode, setSelectedCountryCode] = useState("91");
+  const { countries, code: selectedCountryCode, setCode: setSelectedCountryCode } = useCountries();
   const [currentPage, setCurrentPage] = useState(1);
 
   const itemsPerPage = 6;
@@ -239,22 +240,6 @@ export default function CampaignList() {
       }
     } catch (error) {
       console.error("Failed to fetch billing", error);
-    }
-  };
-
-  const fetchPricing = async () => {
-    try {
-      const res = await fetch("/api/user/pricing", { cache: "no-store" });
-      if (res.status === 401) return;
-      const data = await res.json();
-      if (data.success) {
-        setEnabledCountries(data.enabledCountries || []);
-        if (data.enabledCountries?.length > 0) {
-          setSelectedCountryCode(data.enabledCountries[0].code);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch pricing", error);
     }
   };
 
@@ -329,7 +314,6 @@ export default function CampaignList() {
     if (status === "authenticated") {
       loadCampaigns();
       fetchBilling();
-      fetchPricing();
     }
     if (status === "unauthenticated") {
       router.push("/");
@@ -544,7 +528,7 @@ export default function CampaignList() {
         variablesToSend = c.mappedVariables[0];
       }
 
-      const fullPhone = `${selectedCountryCode}${quickPhone.replace(/\D/g, "")}`;
+      const fullPhone = fullNumber(quickPhone, selectedCountryCode);
       const payload: any = {
         phone: fullPhone,
         templateName: c.templateName,
@@ -847,17 +831,7 @@ export default function CampaignList() {
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <div className="flex gap-2 flex-1">
-                    {enabledCountries.length > 0 && (
-                      <select
-                        value={selectedCountryCode}
-                        onChange={(e) => setSelectedCountryCode(e.target.value)}
-                        className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-bold whitespace-nowrap"
-                      >
-                        {enabledCountries.map((c, i) => (
-                          <option key={i} value={c.code}>+{c.code}</option>
-                        ))}
-                      </select>
-                    )}
+                    <CountrySelect value={selectedCountryCode} onChange={setSelectedCountryCode} countries={countries} className="w-32 sm:w-44 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-bold" />
                     <input
                       type="text"
                       value={quickPhone}

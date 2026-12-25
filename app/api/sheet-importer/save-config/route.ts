@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     }
 
     // ✅ Added 'name' to destructuring
-    const { sheetUrl, nameField, numberField, additionalFields, name } = await req.json();
+    const { sheetUrl, nameField, numberField, additionalFields, name, countryCode } = await req.json();
     
     if (!sheetUrl || !nameField || !numberField || !name) {
       return NextResponse.json({ error: "Sheet Name, URL, Name Field, and Number Field are required" }, { status: 400 });
@@ -49,6 +49,7 @@ export async function POST(req: Request) {
       sheetUrl,
       nameField,
       numberField,
+      countryCode: String(countryCode || "91").replace(/\D/g, "").slice(0, 4) || "91",
       additionalFields: additionalFields || [],
     });
 

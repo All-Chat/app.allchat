@@ -29,6 +29,8 @@ import {
   Upload,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 
 /* =========================================================================
    TYPES & HELPERS
@@ -609,6 +611,7 @@ function DayPanel({
   const [range, setRange] = useState({ start: "12:00", end: "14:00", reason: "" });
   const [slots, setSlots] = useState<string[]>([]);
   const [form, setForm] = useState({ customerName: "", phone: "", time: "", notes: "", serviceName: settings.serviceName || "Appointment" });
+  const { countries, code, setCode } = useCountries();
   const [saving, setSaving] = useState(false);
 
   const loadSlots = useCallback(async () => {
@@ -630,7 +633,7 @@ function DayPanel({
   const book = async () => {
     setSaving(true);
     try {
-      await api("/api/appointments", { method: "POST", body: JSON.stringify({ ...form, date }) });
+      await api("/api/appointments", { method: "POST", body: JSON.stringify({ ...form, phone: fullNumber(form.phone, code), date }) });
       notify("ok", "Appointment booked");
       setForm((f) => ({ customerName: "", phone: "", time: "", notes: "", serviceName: f.serviceName }));
       reload();
@@ -783,7 +786,8 @@ function DayPanel({
         ) : (
           <div className="space-y-2.5">
             <input className={inputCls} placeholder="Customer name" value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} />
-            <input className={inputCls} placeholder="WhatsApp number with country code, e.g. 919876543210" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <CountrySelect value={code} onChange={setCode} countries={countries} className={inputCls} />
+            <input className={inputCls} placeholder="WhatsApp number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <select className={inputCls} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}>
               {slots.map((s) => (
                 <option key={s} value={s}>
@@ -1116,6 +1120,7 @@ function BirthdaysTab({
   notify: (t: "ok" | "err", s: string) => void;
 }) {
   const [form, setForm] = useState({ name: "", phone: "", day: "", month: "", year: "" });
+  const { countries, code, setCode } = useCountries();
   const [q, setQ] = useState("");
 
   const daysUntil = (b: Birthday) => {
@@ -1139,7 +1144,7 @@ function BirthdaysTab({
     try {
       await api("/api/appointments/birthdays", {
         method: "POST",
-        body: JSON.stringify({ ...form, day: Number(form.day), month: Number(form.month), year: form.year ? Number(form.year) : null }),
+        body: JSON.stringify({ ...form, phone: fullNumber(form.phone, code), day: Number(form.day), month: Number(form.month), year: form.year ? Number(form.year) : null }),
       });
       notify("ok", "Birthday saved");
       setForm({ name: "", phone: "", day: "", month: "", year: "" });
@@ -1163,7 +1168,8 @@ function BirthdaysTab({
         </h3>
         <div className="space-y-2.5">
           <input className={inputCls} placeholder="Customer name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <input className={inputCls} placeholder="WhatsApp number with country code" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          <CountrySelect value={code} onChange={setCode} countries={countries} className={inputCls} />
+          <input className={inputCls} placeholder="WhatsApp number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           <div className="grid grid-cols-3 gap-2">
             <select className={inputCls} value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })}>
               <option value="">Day</option>

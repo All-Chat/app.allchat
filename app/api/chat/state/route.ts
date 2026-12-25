@@ -6,6 +6,7 @@ import { graphFetch } from "@/lib/commerce";
 /**
  * { phone, number, action }
  *   done / open      only for the team's own list. A new message from the customer opens the chat again by itself.
+ *   pin / unpin      to the top of the team's list; the customer does not see it
  *   block / unblock  at WhatsApp: a blocked person can't write to or call this number, and gets nothing from it.
  */
 export async function POST(req: Request) {
@@ -19,6 +20,10 @@ export async function POST(req: Request) {
     let set: Record<string, unknown>;
     if (body.action === "done") set = { doneAt: now, doneByName: scope.userName };
     else if (body.action === "open") set = { doneAt: null, doneByName: "" };
+    else if (body.action === "pin") {
+      if ((await ChatSetting.countDocuments({ phoneNumberId: t.number.phoneNumberId, pinnedAt: { $ne: null } })) >= 20) return fail("You can pin up to 20 chats. Please unpin one first.");
+      set = { pinnedAt: now };
+    } else if (body.action === "unpin") set = { pinnedAt: null };
     else if (body.action === "block" || body.action === "unblock") {
       const block = body.action === "block";
       let d: any;

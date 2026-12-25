@@ -7,6 +7,7 @@
 // different days each follow their own timeline.
 // Relative imports: also loaded by the tsx utility worker.
 // ============================================================================
+import { numberOk } from "@/lib/phone";
 import * as XLSX from "xlsx";
 import DripCampaign from "../models/DripCampaign";
 import DripEnrollment from "../models/DripEnrollment";
@@ -108,7 +109,7 @@ export async function syncDripSheet(campaignId: any): Promise<{ added: number; t
     let skipped = 0;
     for (const r of rows) {
       const phone = normalizePhone(r[pi], src.countryCode || "91");
-      if (!phone || phone.length < 11 || phone.length > 15) { if (r[pi]) skipped++; continue; }
+      if (!numberOk(phone)) { if (r[pi]) skipped++; continue; }
       if (existing.has(phone)) continue;
       existing.add(phone);
       if (excluded.has(phone) || isOptedOut(optOut, phone)) { skipped++; continue; }
@@ -127,11 +128,8 @@ export async function syncDripSheet(campaignId: any): Promise<{ added: number; t
       const tagContacts = await Contact.find({ userId: campaign.userId, tags: { $in: includeTags } })
         .select("phone name -_id").lean<any[]>();
       for (const c of tagContacts) {
-        // Contacts are saved with their country code; only bare 10-digit numbers get one added
-        // (normalizePhone would mistake a number starting with "91" for one that already has it)
-        const digits = String(c.phone || "").replace(/\D/g, "").replace(/^0+/, "");
-        const phone = digits.length <= 10 ? `${src.countryCode || "91"}${digits}` : digits;
-        if (phone.length < 11 || phone.length > 15) continue;
+        const phone = normalizePhone(c.phone, src.countryCode || "91");
+        if (!numberOk(phone)) continue;
         if (existing.has(phone)) continue;
         existing.add(phone);
         if (excluded.has(phone) || isOptedOut(optOut, phone)) { skipped++; continue; }

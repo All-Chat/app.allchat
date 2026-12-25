@@ -11,6 +11,8 @@ import Message from "@/models/Message";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { takeBalance, getPriceForRecipient } from "@/lib/billing";
+import { fullNumber, numberOk } from "@/lib/phone";
+import { priceListReady } from "@/lib/price-list";
 import mongoose from "mongoose";
 
 const TransactionSchema = new mongoose.Schema({
@@ -144,6 +146,7 @@ export async function POST(req: Request) {
       } catch (e) { console.error("Media upload failed", e); }
     }
 
+    await priceListReady();
     // Process rows
     let sentCount = 0;
     let failedCount = 0;
@@ -156,10 +159,9 @@ export async function POST(req: Request) {
 
     for (let i = 1; i <= maxLimit; i++) {
       const row = parseLine(lines[i]);
-      let phone = cleanStr(row[phoneIdx]).replace(/[^\d+]/g, "");
-      if (phone.startsWith("+")) phone = phone.substring(1);
+      const phone = fullNumber(cleanStr(row[phoneIdx]), config.countryCode || "91");
 
-      if (phone.length < 7) { failedCount++; continue; }
+      if (!numberOk(phone)) { failedCount++; continue; }
       const messagePrice = getPriceForRecipient(payer, cat, phone);
 
       if (messagePrice > 0 && (payer.balance || 0) < messagePrice) {

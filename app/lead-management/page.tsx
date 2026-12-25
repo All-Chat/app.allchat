@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import MessageContactButton from "@/components/MessageContactButton";
 
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
 
 import AddFollowUpReminder from "@/components/AddFollowUpReminder";
@@ -434,6 +436,7 @@ export default function LeadManagementPage() {
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
 
   const [contactForm, setContactForm] = useState(emptyContactForm);
+  const { countries, code, setCode } = useCountries();
 
   const [showKeywordModal, setShowKeywordModal] = useState(false);
 
@@ -891,7 +894,7 @@ const toggleAutoAssignment = async () => {
 
                 name: contactForm.name.trim(),
 
-                phone: contactForm.phone.trim(),
+                phone: fullNumber(contactForm.phone, code),
 
                 notes: contactForm.notes.trim(),
 
@@ -909,7 +912,7 @@ const toggleAutoAssignment = async () => {
 
                 name: contactForm.name.trim(),
 
-                phone: contactForm.phone.trim(),
+                phone: fullNumber(contactForm.phone, code),
 
                 notes: contactForm.notes.trim(),
 
@@ -2393,6 +2396,8 @@ const toggleAutoAssignment = async () => {
 
                 </label>
 
+                <CountrySelect value={code} onChange={setCode} countries={countries} className={`${modalInputClass} mb-2`} />
+
                 <input
 
                   type="tel"
@@ -2419,7 +2424,7 @@ const toggleAutoAssignment = async () => {
 
                 <p className="mt-1.5 text-xs text-slate-400">
 
-                  Include the country code if required.
+                  Choose the country, then type the number.
 
                 </p>
 

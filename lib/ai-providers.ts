@@ -3,6 +3,7 @@
 // The agent's business profile and knowledge base are given to the model, together with
 // the user's own instructions (prompt). If the model can't answer, the agent's fallback message is sent.
 
+import { withSources } from '@/lib/agent-sources';
 import { connectDB } from '@/lib/mongodb';
 import AiProvider from '@/models/AiProvider';
 import { decryptSecret } from '@/lib/totp';
@@ -177,7 +178,7 @@ export async function callProvider(cfg: ProviderConfig, system: string, userMess
 
 /** Reply for a customer message with the given provider, or null when the fallback message should be sent. */
 export async function providerReply(cfg: ProviderConfig, agent: AgentProfile | null, userMessage: string): Promise<string | null> {
-  const text = await callProvider(cfg, buildSystemPrompt(agent, cfg.systemPrompt), userMessage);
+  const text = await callProvider(cfg, buildSystemPrompt(await withSources(agent, userMessage, 'ai'), cfg.systemPrompt), userMessage);
   if (!text || text.replace(/[.\s]/g, '').toUpperCase() === NO_ANSWER) return null;
   return text;
 }

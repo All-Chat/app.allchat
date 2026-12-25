@@ -21,7 +21,7 @@ export async function GET() {
     if (!userId) return NextResponse.json({ success: false }, { status: 401 });
 
     await priceListReady();
-    const PRICE_FIELDS = "usesPriceList enabledCountries priceMarketing priceUtility priceAuthentication pricePerMessage parentTenantId";
+    const PRICE_FIELDS = "usesPriceList enabledCountries priceMarketing priceUtility priceAuthentication pricePerMessage parentTenantId resellerId";
     let user: any = await User.findById(userId).select(PRICE_FIELDS).lean();
     if (!user) return NextResponse.json({ success: false }, { status: 404 });
     // Sub-users are charged at their main account's prices

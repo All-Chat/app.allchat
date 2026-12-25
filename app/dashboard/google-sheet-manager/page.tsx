@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
 import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import {
@@ -25,6 +26,7 @@ export default function SheetSyncManager() {
 
   const [nameField, setNameField] = useState("skip");
   const [numberField, setNumberField] = useState("skip");
+  const { countries, code, setCode } = useCountries();
   const [additionalFields, setAdditionalFields] = useState<string[]>([]);
 
   const handleFetchData = async () => {
@@ -89,7 +91,7 @@ export default function SheetSyncManager() {
       const res = await fetch("/api/sheet-importer/save-config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheetUrl, nameField, numberField, additionalFields, name: sheetName }),
+        body: JSON.stringify({ sheetUrl, nameField, numberField, additionalFields, name: sheetName, countryCode: code }),
       });
       const data = await res.json();
 
@@ -217,6 +219,11 @@ export default function SheetSyncManager() {
                     ))}
                   </select>
                 </div>
+
+                <label className="block text-xs font-semibold text-slate-600">
+                  Which country are numbers without a country code from?
+                  <CountrySelect value={code} onChange={setCode} countries={countries} className="mt-1.5 block w-full md:w-80 px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-900" />
+                </label>
 
                 <div className="space-y-2 mt-2 pt-4 border-t border-slate-100">
                   <div className="flex items-center justify-between">

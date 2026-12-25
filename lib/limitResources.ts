@@ -32,6 +32,7 @@ export const LIMIT_RESOURCE_DEFS = [
   // Automation
   { key: "workflows", label: "Workflows", group: "Automation", description: "Automation workflow creation" },
   { key: "aiAgents", label: "AI Agents", group: "Automation", description: "AI Agent creation" },
+  { key: "aiSources", label: "PDFs & Websites for AI", group: "Automation", description: "PDF files and websites an AI Agent reads to learn from" },
   { key: "aiSocialReplies", label: "AI Replies on Instagram & Facebook", group: "Automation", description: "Answers the AI Agent sends on Instagram and Messenger" },
   { key: "aiVoiceNotes", label: "Voice Notes Read by AI", group: "Automation", description: "Customer voice notes the AI Agent listens to" },
   { key: "tags", label: "Tags", group: "Automation", description: "Contact & group tag creation" },

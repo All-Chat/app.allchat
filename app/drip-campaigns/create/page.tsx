@@ -15,6 +15,8 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber, numberOk } from "@/lib/phone";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Droplets, Plus, Trash2, Upload, FileSpreadsheet, Tag as TagIcon, Ban, ChevronDown, X, Loader2,
@@ -161,8 +163,7 @@ function CreateDripCampaignInner() {
   const [excludeSegments, setExcludeSegments] = useState<string[]>([]);
   // Keep enrolling people who match the segments later (checked every 10 minutes)
   const [segmentAutoAdd, setSegmentAutoAdd] = useState(false);
-  const [countryCode, setCountryCode] = useState("91");
-  const [countries, setCountries] = useState<any[]>([]);
+  const { countries, code: countryCode, setCode: setCountryCode } = useCountries();
   const [optOut, setOptOut] = useState<Set<string>>(new Set());
 
   const tagCache = useRef<Record<string, Contact[]>>({});
@@ -226,10 +227,6 @@ function CreateDripCampaignInner() {
       (d.numbers || []).forEach((n: any) => { const x = String(n.phoneNumber).replace(/\D/g, ""); if (x) { s.add(x); s.add(x.slice(-10)); } });
       setOptOut(s);
     }).catch(() => {});
-    fetch("/api/settings").then((r) => r.json()).then((d) => {
-      const c = d?.settings?.enabledCountries;
-      if (c?.length) { setCountries(c); setCountryCode(c[0].code); }
-    }).catch(() => {});
   }, [status]);
 
   // Duplicate (?from=<id>) copies settings and steps; Edit (?edit=<id>) loads the campaign itself
@@ -253,7 +250,7 @@ function CreateDripCampaignInner() {
           setIntervalValue(c.sheetSource.intervalValue || 5);
           setIntervalUnit(c.sheetSource.intervalUnit === "hours" ? "hours" : "minutes");
           if (c.sheetSource.countryCode) setCountryCode(c.sheetSource.countryCode);
-        }
+        } else if (c.segmentSource?.segmentIds?.length && c.segmentSource.countryCode) setCountryCode(c.segmentSource.countryCode);
       } else {
         setName(`${c.name} (copy)`);
       }
@@ -288,14 +285,7 @@ function CreateDripCampaignInner() {
     return () => clearTimeout(t);
   }, [name]);
 
-  const normalize = (raw: any) => {
-    let s = String(raw ?? "").trim();
-    if (!s) return "";
-    if (/e\+?\d/i.test(s) || /^\d+\.\d+$/.test(s)) { const p = parseFloat(s); if (!isNaN(p)) s = p.toFixed(0); }
-    let clean = s.replace(/\D/g, "").replace(/^0+/, "");
-    if (clean && clean.length <= 10 && !clean.startsWith(countryCode)) clean = countryCode + clean;
-    return clean;
-  };
+  const normalize = (raw: any) => fullNumber(raw, countryCode);
 
   const fetchTag = async (tag: string) => {
     if (!tagCache.current[tag]) {
@@ -345,13 +335,13 @@ function CreateDripCampaignInner() {
     let bad = 0;
     for (const p of parts) {
       const n = normalize(p);
-      if (!n || n.length < 11 || n.length > 15) { bad++; continue; }
+      if (!numberOk(n)) { bad++; continue; }
       if (seen.has(n)) continue;
       seen.add(n);
-      list.push({ phone: n, name: "" });
+      // Kept as typed, so another country can still be chosen
+      list.push({ phone: p, name: "" });
     }
     setPasted(list);
-    setRawText(list.map((c) => `+${c.phone}`).join("\n"));
     if (list.length) toast.success(`Parsed ${list.length} number${list.length > 1 ? "s" : ""}${bad ? ` · ${bad} invalid skipped` : ""}`);
     else toast.error("No valid numbers found");
   };
@@ -439,7 +429,7 @@ function CreateDripCampaignInner() {
       for (const c of contacts) {
         const n = normalize(c.phone);
         if (!n) continue;
-        if (n.length < 11 || n.length > 15) { stats.invalid++; continue; }
+        if (!numberOk(n)) { stats.invalid++; continue; }
         const prev = seen.get(n);
         if (prev) {
           stats.duplicates++;
@@ -560,7 +550,7 @@ function CreateDripCampaignInner() {
         sheetSource: usingSheet
           ? { url: sheetUrl.trim(), phoneCol, nameCol, countryCode, autoSync, intervalValue, intervalUnit }
           : null,
-        segmentSource: includeSegments.length ? { segmentIds: includeSegments, excludeSegmentIds: excludeSegments, autoAdd: segmentAutoAdd } : { segmentIds: [] },
+        segmentSource: includeSegments.length ? { segmentIds: includeSegments, excludeSegmentIds: excludeSegments, autoAdd: segmentAutoAdd, countryCode } : { segmentIds: [] },
       };
       if (editing) {
         payload.replaceContacts = replaceContacts;
@@ -654,10 +644,8 @@ function CreateDripCampaignInner() {
             <div className="flex items-center justify-between mb-4 gap-3">
               <h2 className="font-bold text-slate-900">2. Audience</h2>
               <div className="flex items-center gap-2 text-xs text-slate-500">
-                Country code
-                <select value={countryCode} onChange={(e) => setCountryCode(e.target.value)} className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold">
-                  {(countries.length ? countries : [{ code: "91", name: "India" }]).map((c: any) => <option key={c.code} value={c.code}>+{c.code} {c.name || ""}</option>)}
-                </select>
+                Country
+                <CountrySelect value={countryCode} onChange={setCountryCode} countries={countries} className="w-44 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold" />
               </div>
             </div>
 

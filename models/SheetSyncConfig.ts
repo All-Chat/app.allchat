@@ -9,6 +9,8 @@ const SheetSyncConfigSchema = new mongoose.Schema(
     sheetUrl: { type: String, required: true },
     nameField: { type: String, required: true },
     numberField: { type: String, required: true },
+    /** For numbers without a country code */
+    countryCode: { type: String, default: "91" },
     additionalFields: { type: [String], default: [] },
     isSyncing: { type: Boolean, default: false },
     intervalValue: { type: Number, default: 5 },
@@ -19,4 +21,6 @@ const SheetSyncConfigSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Loaded before the country code existed: make it again
+if (mongoose.models.SheetSyncConfig && !mongoose.models.SheetSyncConfig.schema.path("countryCode")) mongoose.deleteModel("SheetSyncConfig");
 export default mongoose.models.SheetSyncConfig || mongoose.model("SheetSyncConfig", SheetSyncConfigSchema);

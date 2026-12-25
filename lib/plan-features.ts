@@ -13,7 +13,7 @@ export const PLAN_FEATURES: Feature[] = [
   { id: "widget", label: "Website button", links: ["/web-widget"], limits: ["webWidgets"] },
   { id: "downloads", label: "Downloadable reports", links: [], limits: [], reports: ["loadSheet", "generateReport", "downloadExcel"] },
   { id: "drip", label: "Drip campaigns", category: "Drip Campaigns", links: ["/drip-campaigns/create", "/drip-campaigns", "/drip-campaigns/reports"], limits: ["dripCampaigns"] },
-  { id: "ai", label: "AI chatbot", links: ["/agents"], limits: ["aiAgents", "aiSocialReplies", "aiVoiceNotes"] },
+  { id: "ai", label: "AI chatbot", links: ["/agents"], limits: ["aiAgents", "aiSources", "aiSocialReplies", "aiVoiceNotes"] },
   { id: "appointments", label: "Appointments", category: "Appointments", links: ["/appointments"], limits: ["appointments"] },
   { id: "sheets", label: "Google Sheets", category: "Sheets", links: ["/dashboard/google-sheet-manager", "/dashboard/sheet-sync-list", "/dashboard/sheet-sync-campaign", "/dashboard/sheet-sync-campaign/list", "/dashboard/sheet-sync-reports"], limits: ["sheetSyncs", "sheetCampaigns"] },
   { id: "metaLeads", label: "Meta leads", category: "Lead Ads", links: ["/lead-ads", "/lead-ads/forms", "/lead-ads/settings"], limits: ["leadWhatsApp"] },

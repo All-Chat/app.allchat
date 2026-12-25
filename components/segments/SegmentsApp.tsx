@@ -9,6 +9,8 @@ import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber, numberOk } from "@/lib/phone";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import { toast } from "react-toastify";
@@ -182,14 +184,6 @@ async function readSheet(file: File): Promise<string[][]> {
   return rows.map((r) => r.map((c) => String(c ?? "").trim())).filter((r) => r.some(Boolean));
 }
 
-function cleanPhone(raw: string, cc: string) {
-  let s = String(raw || "").trim();
-  if (/e\+?\d+$/i.test(s)) { const n = Number(s); if (!isNaN(n)) s = n.toFixed(0); }
-  let d = s.replace(/\D/g, "").replace(/^0+/, "");
-  if (d && d.length <= 10 && cc && !d.startsWith(cc)) d = cc + d;
-  return d;
-}
-
 /** mode "list" = /segments, mode "builder" = /segments/create (?edit=<id> or ?copy=<id>) */
 export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
   const { status } = useSession();
@@ -210,7 +204,9 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
   const [previewError, setPreviewError] = useState("");
 
   // uploaded contacts (audience "upload")
-  const [countryCode, setCountryCode] = useState("91");
+  const { countries, code: countryCode, setCode: setCountryCode } = useCountries();
+  // What was uploaded or pasted, as written: another country can still be chosen
+  const [written, setWritten] = useState<{ phone: string; name: string }[]>([]);
   const [fileName, setFileName] = useState("");
   const [fileRows, setFileRows] = useState<string[][]>([]);
   const [hasHeader, setHasHeader] = useState(true);
@@ -255,10 +251,6 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
       if (!d.success) { toast.error(d.error || "Segment not found"); openBuilder(); return; }
       openBuilder(d.segment, !params.get("edit"));
     }).catch(() => openBuilder());
-    fetch("/api/settings").then((r) => r.json()).then((d) => {
-      const c = d?.settings?.enabledCountries;
-      if (c?.length) setCountryCode(String(c[0].code));
-    }).catch(() => {});
   }, [mode, status]);
 
   /* ----- live preview (debounced) ----- */
@@ -304,19 +296,20 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
       setName(""); setDescription(""); setDef(emptyDefinition()); setEditing({});
     }
     setPreview(null);
-    setFileName(""); setFileRows([]); setPasteText(""); setUploadStats({ invalid: 0, duplicates: 0 });
+    setFileName(""); setFileRows([]); setPasteText(""); setWritten([]); setUploadStats({ invalid: 0, duplicates: 0 });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   /* ----- uploaded contacts ----- */
-  const applyUpload = (rows: { phone: string; name: string }[]) => {
+  const applyUpload = (rows: { phone: string; name: string }[], code = countryCode) => {
+    setWritten(rows);
     const seen = new Set<string>();
     const list: { phone: string; name: string }[] = [];
     let invalid = 0, duplicates = 0;
     for (const r of rows) {
-      const p = cleanPhone(r.phone, countryCode);
+      const p = fullNumber(r.phone, code);
       if (!p) continue;
-      if (p.length < 10 || p.length > 15) { invalid++; continue; }
+      if (!numberOk(p)) { invalid++; continue; }
       const key = p.slice(-10);
       if (seen.has(key)) { duplicates++; continue; }
       seen.add(key);
@@ -525,9 +518,9 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
                           <p className="text-sm font-semibold text-indigo-700 mt-1">{fileName ? `Replace file (${fileName})` : "Upload Excel or CSV"}</p>
                           <p className="text-[11px] text-slate-500">A column with phone numbers, and optionally names</p>
                         </label>
-                        <div className="space-y-1.5 w-28">
-                          <label className={label}>Country code</label>
-                          <input value={countryCode} onChange={(e) => setCountryCode(e.target.value.replace(/\D/g, ""))} className={input} />
+                        <div className="space-y-1.5 w-52">
+                          <label className={label}>Country</label>
+                          <CountrySelect value={countryCode} onChange={(c) => { setCountryCode(c); if (written.length) applyUpload(written, c); }} countries={countries} className={input} />
                         </div>
                       </div>
 
@@ -565,7 +558,7 @@ export default function SegmentsApp({ mode }: { mode: "list" | "builder" }) {
                         {uploadStats.invalid > 0 && <span className="text-xs text-amber-700">{uploadStats.invalid} invalid skipped</span>}
                         {uploadStats.duplicates > 0 && <span className="text-xs text-slate-500">{uploadStats.duplicates} duplicates removed</span>}
                         {!!def.staticContacts?.length && (
-                          <button type="button" onClick={() => { setDef({ ...def, staticContacts: [] }); setFileName(""); setFileRows([]); }} className="text-xs text-rose-600 hover:underline">Clear list</button>
+                          <button type="button" onClick={() => { setDef({ ...def, staticContacts: [] }); setWritten([]); setFileName(""); setFileRows([]); }} className="text-xs text-rose-600 hover:underline">Clear list</button>
                         )}
                       </div>
                       <p className="text-xs text-slate-500">Conditions below still apply to this list — e.g. add “Opted out → no” to skip opted-out numbers.</p>

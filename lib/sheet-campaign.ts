@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Google Sheet campaigns: reads the sheets and messages new rows. Done by the sheet workers. */
+import { fullNumber, numberOk } from "@/lib/phone";
 import mongoose from "mongoose";
 import { withTrackedButtons } from "@/lib/link-tracking";
 
@@ -159,12 +160,14 @@ async function processSheetCampaign(campaign: any) {
 
     for (let i = 1; i < lines.length; i++) {
       const row = parseLine(lines[i]);
-      let phone = (row[phoneIdx] || "").replace(/[^\d+]/g, "");
-      if (phone.startsWith("+")) phone = phone.substring(1);
+      // Before, numbers were kept as written in the sheet: those people already got the message
+      const written = (row[phoneIdx] || "").replace(/\D/g, "");
+      const full = fullNumber(row[phoneIdx], config.countryCode || "91");
+      const phone = processedPhones.has(written) ? written : full;
       const name = nameIdx !== -1 ? (row[nameIdx] || "") : "";
       const additionalData = additionalIndices.map((idx: number) => idx !== -1 ? (row[idx] || "") : "");
 
-      if (phone.length < 7) {
+      if (!processedPhones.has(phone) && !numberOk(phone)) {
         if (!processedPhones.has(phone)) {
           await SheetMessage.create({
             userId: campaign.userId, campaignId: campaign._id.toString(), phone, name, text: "Invalid number skipped", direction: "out", 

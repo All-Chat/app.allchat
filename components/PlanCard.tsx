@@ -17,7 +17,7 @@ type Offer = { id: string; name: string; line: string; points: string[]; badge: 
 type Auto = { plan: string; months: number; total: number; nextAt: string; problem: boolean; asks: boolean };
 type Info = {
   access: "show" | "disable" | "hide"; current: { id: string; name: string; expiry: string | null; active: boolean } | null; plans: Offer[]; gstPercent: number; buyer: Buyer;
-  autoPay: boolean; freeLimit: number; trialDays: number; trialWaiting: boolean; auto: Auto | null; resume?: Resume | null;
+  ask: string; autoPay: boolean; freeLimit: number; trialDays: number; trialWaiting: boolean; auto: Auto | null; resume?: Resume | null;
 };
 
 const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
@@ -182,8 +182,8 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
           {!info.auto && info.resume && <AutoPayOn key={`${info.resume.planId}${info.resume.from}`} resume={info.resume} buyer={info.buyer} freeLimit={info.freeLimit} call={call} reload={load} onDone={(text) => { setDone(text); setNote(""); onPaid?.(); }} />}
         </>
       )}
-      {!sellable && !pass && now.expiry && <p className="mt-3 text-sm text-slate-600">To renew or change it, please ask your admin.</p>}
-      {!sellable && pass && <p className="p-6 text-center text-sm text-slate-600">Please ask your admin to renew your plan.</p>}
+      {!sellable && !pass && (now.expiry || info.ask !== "your admin") && <p className="mt-3 text-sm text-slate-600">To renew or change it, please ask {info.ask}.</p>}
+      {!sellable && pass && <p className="p-6 text-center text-sm text-slate-600">Please ask {info.ask} to renew your plan.</p>}
       {done && <p role="status" className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{done}</p>}
       {checking && <p role="status" className="mt-4 flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-800"><Loader2 size={16} className="animate-spin" /> We are checking your payment with the bank. Please keep this page open.</p>}
       {note && <p role="status" className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">{note}</p>}

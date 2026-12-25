@@ -514,18 +514,15 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
 
   // ---------- Reseller guard rails (the server enforces the same rules) ----------
   const r2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
-  const ownCountries: any[] = isReseller && resellerInfo ? resellerInfo.enabledCountries || [] : [];
-  const ownCountry = (code: string) => ownCountries.find((m: any) => String(m.code || "").replace(/\D/g, "") === String(code || "").replace(/\D/g, ""));
+  /** Every country the reseller may use, with AllChat's price: the lowest it can ask */
+  const ownCountries: any[] = isReseller && resellerInfo ? resellerInfo.countryPrices || [] : [];
+  const onlyDigits = (code: any) => String(code || "").replace(/\D/g, "");
+  const ownCountry = (code: string) => ownCountries.find((m: any) => m.code === onlyDigits(code));
   /** Lowest prices allowed for a country code in reseller mode */
   const countryFloor = (code: string) => {
     const own = ownCountry(code);
-    return {
-      priceMarketing: own ? Number(own.priceMarketing) || 0 : resellerInfo?.priceMarketing || 0,
-      priceUtility: own ? Number(own.priceUtility) || 0 : resellerInfo?.priceUtility || 0,
-      priceAuthentication: own ? Number(own.priceAuthentication) || 0 : resellerInfo?.priceAuthentication || 0,
-    };
+    return { priceMarketing: own?.priceMarketing || 0, priceUtility: own?.priceUtility || 0, priceAuthentication: own?.priceAuthentication || 0 };
   };
-  const countryCodeAllowed = (code: string) => !code || ownCountries.length === 0 || !!ownCountry(code);
 
   const billingErrors: string[] = [];
   if (isReseller && resellerInfo) {
@@ -534,7 +531,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     if (ownMax > 0 && (custMax === 0 || custMax > ownMax)) billingErrors.push(`Max allowed countries must be between 1 and ${ownMax}.`);
     editEnabledCountries.forEach((c: any) => {
       const label = c.name || (c.code ? `+${c.code}` : "A country");
-      if (!countryCodeAllowed(c.code)) billingErrors.push(`${label}: country code +${c.code} isn't enabled for your account.`);
+      if (!ownCountry(c.code)) return void billingErrors.push(c.code ? `${label}: you can't use this country. Please remove it.` : "Choose a country for every price.");
+      if (editEnabledCountries.filter((x: any) => onlyDigits(x.code) === onlyDigits(c.code)).length > 1) billingErrors.push(`${label} is there twice.`);
       const f = countryFloor(c.code);
       if (r2(c.priceMarketing) < r2(f.priceMarketing)) billingErrors.push(`${label}: marketing price must be at least ${formatINR(f.priceMarketing)}.`);
       if (r2(c.priceUtility) < r2(f.priceUtility)) billingErrors.push(`${label}: utility price must be at least ${formatINR(f.priceUtility)}.`);
@@ -730,7 +728,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             {!isReseller && !user.parentTenantId && (
                               <div className="rounded-xl border border-slate-200 bg-white p-5">
                                 <p className="text-base font-bold text-slate-900">Can they add balance themselves?</p>
-                                <p className="mt-0.5 mb-3 text-sm text-slate-500">This is the &quot;Add balance&quot; button in their Settings. It works after you fill in your company in <Link href="/admin/bills" className="font-semibold text-emerald-700 underline">Bills</Link>. They pay online with Razorpay and the money comes to AllChat.{user.resellerName ? ` This customer belongs to ${user.resellerName}, so it is hidden unless you show it.` : ""}</p>
+                                <p className="mt-0.5 mb-3 text-sm text-slate-500">This is the &quot;Add balance&quot; button in their Settings. It works after you fill in your company in <Link href="/admin/bills" className="font-semibold text-emerald-700 underline">Bills</Link>. They pay online with Razorpay and the money comes to AllChat.{user.resellerName ? ` This customer belongs to ${user.resellerName} and pays there, so it is hidden unless you show it.` : user.isReseller ? " Resellers pay you in advance, so it is hidden unless you show it." : ""}</p>
                                 <div className="flex flex-wrap gap-2">
                                   {([["show", "Show", "They can pay"], ["disable", "Disable", "Greyed out, with a lock"], ["hide", "Hide", "They don't see it"]] as const).map(([id, label, sub]) => (
                                     <button key={id} type="button" aria-pressed={user.rechargeAccess === id} disabled={saving === user._id + "rechargeAccess"} onClick={() => saveNow(user, "rechargeAccess", id)} className={`rounded-xl border px-4 py-2 text-left text-xs transition-all ${user.rechargeAccess === id ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}>
@@ -754,7 +752,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             )}
                             <div className="rounded-xl border border-slate-200 bg-white p-5">
                               <p className="text-base font-bold text-slate-900">Special message prices</p>
-                              <p className="mt-0.5 mb-4 text-sm text-slate-500">{isReseller ? "What they pay for each template message, by the country of the person who gets it." : <>All countries cost what your <Link href="/admin/prices" className="font-semibold text-emerald-700 underline">price list</Link> says. Add a country here only if this client gets another price for it.</>}</p>
+                              <p className="mt-0.5 mb-4 text-sm text-slate-500">{isReseller ? "Without a row here they pay the same price as you. Add a country to ask more for it. You can't go below your own price." : <>All countries cost what your <Link href="/admin/prices" className="font-semibold text-emerald-700 underline">price list</Link> says. Add a country here only if this client gets another price for it.</>}</p>
                               {!isReseller && !user.parentTenantId && (
                                 <div className="mb-4 rounded-xl bg-slate-50 p-3.5">
                                   <p className="text-sm font-semibold text-slate-700">{user.usesPriceList ? "India also costs what the price list says." : `India costs their old price: ₹${user.priceMarketing ?? 0.9} marketing, ₹${user.priceUtility ?? 0.5} utility, ₹${user.priceAuthentication ?? 0.3} login codes.`}</p>
@@ -769,42 +767,51 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               <div className="space-y-3">
                                 {editEnabledCountries.map((c, idx) => (
                                   <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-slate-50 rounded-xl border border-slate-100">
+                                    {isReseller ? (
+                                      <div className="sm:col-span-12">
+                                        <label className="text-xs font-semibold text-slate-600 block mb-1" htmlFor={`country-${idx}`}>Country</label>
+                                        <select id={`country-${idx}`} value={onlyDigits(c.code)} onChange={e => { const to = ownCountry(e.target.value); if (to) setEditEnabledCountries(editEnabledCountries.map((x, i) => i === idx ? { name: to.name, code: to.code, priceMarketing: String(to.priceMarketing), priceUtility: String(to.priceUtility), priceAuthentication: String(to.priceAuthentication) } : x)); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm">
+                                          {!ownCountry(c.code) && <option value={onlyDigits(c.code)}>{c.name || "Choose a country"}{c.code ? ` +${c.code}` : ""}</option>}
+                                          {ownCountries.map((m: any) => <option key={m.code} value={m.code} disabled={m.code !== onlyDigits(c.code) && editEnabledCountries.some((x: any) => onlyDigits(x.code) === m.code)}>{m.name} +{m.code}</option>)}
+                                        </select>
+                                      </div>
+                                    ) : <>
                                     <div className="sm:col-span-3">
                                       <label className="text-xs font-semibold text-slate-600 block mb-1">Country</label>
                                       <input type="text" placeholder="India" value={c.name} onChange={e => { const n=[...editEnabledCountries]; n[idx].name=e.target.value; setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
                                     </div>
                                     <div className="sm:col-span-2">
                                       <label className="text-xs font-semibold text-slate-600 block mb-1">Code, e.g. 91</label>
-                                      <input type="text" placeholder="91" value={c.code} onChange={e => { const n=[...editEnabledCountries]; n[idx].code=e.target.value.replace(/\D/g,''); setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && !countryCodeAllowed(c.code) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && !countryCodeAllowed(c.code) && <p className="text-xs text-red-600 mt-0.5">Not enabled for you</p>}
+                                      <input type="text" placeholder="91" value={c.code} onChange={e => { const n=[...editEnabledCountries]; n[idx].code=e.target.value.replace(/\D/g,''); setEditEnabledCountries(n); }} className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
                                     </div>
-                                    <div className="sm:col-span-2">
+                                    </>}
+                                    <div className={isReseller ? "sm:col-span-3" : "sm:col-span-2"}>
                                       <label className="text-xs font-semibold text-slate-600 block mb-1">Marketing ₹</label>
                                       <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceMarketing : undefined} value={c.priceMarketing} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceMarketing=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceMarketing) < r2(countryFloor(c.code).priceMarketing) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Min {formatINR(countryFloor(c.code).priceMarketing)}</p>}
+                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Lowest {formatINR(countryFloor(c.code).priceMarketing)}</p>}
                                     </div>
-                                    <div className="sm:col-span-2">
+                                    <div className={isReseller ? "sm:col-span-3" : "sm:col-span-2"}>
                                       <label className="text-xs font-semibold text-slate-600 block mb-1">Utility ₹</label>
                                       <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceUtility : undefined} value={c.priceUtility} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceUtility=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceUtility) < r2(countryFloor(c.code).priceUtility) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Min {formatINR(countryFloor(c.code).priceUtility)}</p>}
+                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Lowest {formatINR(countryFloor(c.code).priceUtility)}</p>}
                                     </div>
-                                    <div className="sm:col-span-2">
+                                    <div className={isReseller ? "sm:col-span-3" : "sm:col-span-2"}>
                                       <label className="text-xs font-semibold text-slate-600 block mb-1">OTP ₹</label>
                                       <input type="number" step="0.01" min={isReseller ? countryFloor(c.code).priceAuthentication : undefined} value={c.priceAuthentication} onChange={e => { const n=[...editEnabledCountries]; n[idx].priceAuthentication=e.target.value; setEditEnabledCountries(n); }} className={`w-full px-2 py-1.5 bg-white border rounded-lg text-sm ${isReseller && r2(c.priceAuthentication) < r2(countryFloor(c.code).priceAuthentication) ? "border-red-400 bg-red-50 text-red-700" : "border-slate-200"}`} />
-                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Min {formatINR(countryFloor(c.code).priceAuthentication)}</p>}
+                                      {isReseller && resellerInfo && <p className="text-sm text-slate-500 mt-0.5">Lowest {formatINR(countryFloor(c.code).priceAuthentication)}</p>}
                                     </div>
-                                    <div className="sm:col-span-1 flex justify-end">
+                                    <div className={`flex justify-end ${isReseller ? "sm:col-span-3 sm:self-center" : "sm:col-span-1"}`}>
                                       <button onClick={() => setEditEnabledCountries(editEnabledCountries.filter((_, i) => i !== idx))} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg h-9"><Trash2 size={14} /></button>
                                     </div>
                                   </div>
                                 ))}
-                                {editEnabledCountries.length === 0 && <p className="text-sm text-slate-500 text-center py-4">No special price. The price list counts for every country.</p>}
+                                {editEnabledCountries.length === 0 && <p className="text-sm text-slate-500 text-center py-4">{isReseller ? "No higher price yet. They pay your price for every country." : "No special price. The price list counts for every country."}</p>}
                               </div>
                               <button
                                 onClick={() => {
                                   if (isReseller && resellerInfo) {
                                     // Start from one of the reseller's own countries, at its prices
-                                    const next = ownCountries.find((m: any) => !editEnabledCountries.some((c: any) => String(c.code) === String(m.code)));
+                                    const next = ownCountries.find((m: any) => !editEnabledCountries.some((c: any) => onlyDigits(c.code) === m.code));
                                     if (ownCountries.length && !next) { toast.info("All your countries are already added."); return; }
                                     const base = next || { name: "", code: "" };
                                     const f = countryFloor(base.code);
@@ -817,7 +824,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                               >
                                 + Add a country
                               </button>
-                              {isReseller && ownCountries.length > 0 && <p className="mt-1.5 text-sm text-slate-500">You can add: {ownCountries.map((m: any) => `${m.name || ""} +${m.code}`).join(", ")}</p>}
                               <div className="mt-4 space-y-3">
                                 <ErrorList items={billingErrors} />
                                 <SaveButton label="Save prices" busy={saving === user._id + "billing"} disabled={billingErrors.length > 0} onClick={() => saveUser(user._id, "billing")} />

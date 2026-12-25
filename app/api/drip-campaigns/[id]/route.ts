@@ -259,6 +259,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
       $set["segmentSource.segmentIds"] = seg?.segmentIds || [];
       $set["segmentSource.excludeSegmentIds"] = seg?.excludeSegmentIds || [];
       $set["segmentSource.autoAdd"] = !!seg?.autoAdd;
+      if (seg) $set["segmentSource.countryCode"] = seg.countryCode;
     }
 
     await DripCampaign.updateOne({ _id: campaign._id }, { $set });
@@ -275,7 +276,7 @@ function parseSegmentSource(v: any) {
   const ids = (x: any) => (Array.isArray(x) ? x.map(String).filter((s: string) => /^[a-f0-9]{24}$/i.test(s)).slice(0, 20) : []);
   const segmentIds = ids(v?.segmentIds);
   if (!segmentIds.length) return null;
-  return { segmentIds, excludeSegmentIds: ids(v?.excludeSegmentIds), autoAdd: !!v?.autoAdd, intervalMinutes: 10 };
+  return { segmentIds, excludeSegmentIds: ids(v?.excludeSegmentIds), autoAdd: !!v?.autoAdd, countryCode: String(v?.countryCode || "91").replace(/\D/g, "").slice(0, 4) || "91", intervalMinutes: 10 };
 }
 
 // DELETE campaign and all its enrollments

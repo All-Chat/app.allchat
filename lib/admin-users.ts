@@ -16,7 +16,7 @@ import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { chosenAccess, MAX_RECHARGE, RECHARGE_ACCESS } from "@/lib/recharge";
 import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
-import { getPriceForCategory } from "@/lib/billing";
+import { countriesFor, getPriceForCategory } from "@/lib/billing";
 import { effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
 import { maskToken } from "@/lib/mask";
@@ -25,6 +25,7 @@ import { hashPassword, passwordProblem } from "@/lib/passwords";
 import { stopAutoPay } from "@/lib/autopay";
 import { overQuery } from "@/lib/plan-over";
 import { TERMS, TRIAL_ID } from "@/lib/plan-features";
+import { liftCustomerPrices, priceProblem } from "@/lib/reseller-prices";
 import { allPlans, type Before, planAccessOf, PLAN_ACCESS, planFields, snapshot, syncTeam } from "@/lib/plans";
 import { setPanelPassword } from "@/lib/panel-password";
 import { applyRule, cleanMode } from "@/lib/number-rule";
@@ -304,7 +305,7 @@ export async function listUsers(scope: Scope) {
   return {
     users: mapped,
     ...(scope.kind === "reseller"
-      ? { reseller: { ...resellerAllowances(scope.reseller), customers: await User.countDocuments({ resellerId: String(scope.reseller._id) }) } }
+      ? { reseller: { ...resellerAllowances(scope.reseller), countryPrices: await countriesFor(scope.reseller), customers: await User.countDocuments({ resellerId: String(scope.reseller._id) }) } }
       : {}),
   };
 }
@@ -339,6 +340,8 @@ export async function createUser(scope: Scope, body: any) {
     name,
     password: hashed,
     resellerId: String(r._id),
+    // The reseller pays in advance, so nothing is sent without balance
+    prepaid: true,
     priceMarketing: a.priceMarketing,
     priceUtility: a.priceUtility,
     priceAuthentication: a.priceAuthentication,
@@ -362,41 +365,15 @@ export async function createUser(scope: Scope, body: any) {
 // ---------------------------------------------------------------------------
 // Reseller checks
 // ---------------------------------------------------------------------------
-export function checkPriceFloors(body: any, r: any) {
-  const a = resellerAllowances(r);
-  const floors: [string, number, string][] = [
-    ["priceMarketing", a.priceMarketing, "Marketing"],
-    ["priceUtility", a.priceUtility, "Utility"],
-    ["priceAuthentication", a.priceAuthentication, "Authentication"],
-    ["pricePerMessage", a.priceMarketing, "Default"],
-  ];
-  for (const [key, floor, label] of floors) {
-    if (body[key] === undefined || body[key] === null) continue;
-    if (round2(body[key]) < round2(floor)) fail(`${label} price can't be lower than your price of ₹${round2(floor).toFixed(2)}.`);
-  }
-
+export async function checkPriceFloors(body: any, r: any) {
   // 0 means "unlimited countries": only allowed when the reseller itself is unlimited
-  const ownMax = Number(a.maxEnabledCountries) || 0;
+  const ownMax = Number(r.maxEnabledCountries) || 0;
   const custMax = Number(body.maxEnabledCountries) || 0;
   if (body.maxEnabledCountries !== undefined && ownMax > 0 && (custMax === 0 || custMax > ownMax)) {
     fail(`Max allowed countries must be between 1 and ${ownMax}.`);
   }
-  if (Array.isArray(body.enabledCountries)) {
-    const mine: any[] = a.enabledCountries;
-    for (const c of body.enabledCountries) {
-      const code = String(c.code || "").replace(/\D/g, "");
-      const own = mine.find((m: any) => String(m.code || "").replace(/\D/g, "") === code);
-      if (mine.length && !own) fail(`Country code +${code} isn't enabled for your account.`);
-      const f = {
-        priceMarketing: own ? Number(own.priceMarketing) || 0 : a.priceMarketing,
-        priceUtility: own ? Number(own.priceUtility) || 0 : a.priceUtility,
-        priceAuthentication: own ? Number(own.priceAuthentication) || 0 : a.priceAuthentication,
-      };
-      for (const k of ["priceMarketing", "priceUtility", "priceAuthentication"] as const) {
-        if (round2(c[k] || 0) < round2(f[k])) fail(`${c.name || "+" + code}: ${k.replace("price", "")} price can't be lower than your ₹${round2(f[k]).toFixed(2)}.`);
-      }
-    }
-  }
+  const problem = await priceProblem(body, r);
+  if (problem) fail(problem);
 }
 
 export function checkLimitsAgainst(requested: any, mine: any) {
@@ -430,7 +407,7 @@ export async function updateUser(scope: Scope, body: any) {
 
   // ---------- Reseller-only guards (before anything is changed) ----------
   if (reseller && a) {
-    if (action === "billing") checkPriceFloors(body, reseller);
+    if (action === "billing") await checkPriceFloors(body, reseller);
     if (body.limits && typeof body.limits === "object") checkLimitsAgainst(body.limits, a.limits);
     if (action === "msgBilling") {
       if (a.outgoingMessageBillingEnabled && body.outgoingMessageBillingEnabled === false) {
@@ -787,6 +764,8 @@ export async function updateUser(scope: Scope, body: any) {
     if (planBefore) await syncTeam(String(user._id), planBefore);
     // Another plan, no plan or a suspended account: auto-pay must not take money for the old one
     if (body.suspendAccount || (planBefore && planBefore.planId !== (user.planId || ""))) await stopAutoPay(String(user._id)).catch((e) => console.error("[admin] auto-pay:", e?.message));
+    // Other prices for a reseller: its customers never pay less
+    if (user.isReseller && (action === "billing" || action === "usesPriceList")) await liftCustomerPrices(String(user._id)).catch((e) => console.error("[admin] reseller prices:", e?.message));
     if (rechargeAppliedAmount > 0) {
       const filled: any = await User.findOneAndUpdate({ _id: user._id }, { $inc: { balance: rechargeAppliedAmount, totalRecharged: rechargeAppliedAmount } }, { returnDocument: "after" }).select("balance totalRecharged").lean();
       user.balance = round2(filled?.balance);

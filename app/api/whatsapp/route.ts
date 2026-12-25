@@ -42,7 +42,8 @@ export async function POST(req: Request) {
     let phone = "",
       text = "",
       file: File | null = null,
-      whatsappPhoneNumberId = "";
+      whatsappPhoneNumberId = "",
+      replyTo = "";
 
     if (ct.includes("multipart/form-data")) {
       const fd = await req.formData();
@@ -51,11 +52,13 @@ export async function POST(req: Request) {
       file = fd.get("file") as File | null;
       isVoice = fd.get("voice") === "1" && !!file?.type?.startsWith("audio/");
       whatsappPhoneNumberId = (fd.get("whatsappPhoneNumberId") as string) || "";
+      replyTo = String(fd.get("replyTo") || "");
     } else {
       const body = await req.json();
       phone = body.phone || "";
       text = body.text || "";
       whatsappPhoneNumberId = body.whatsappPhoneNumberId || "";
+      replyTo = String(body.replyTo || "");
     }
 
     if (!phone)
@@ -118,6 +121,8 @@ export async function POST(req: Request) {
     // ─────────────────────────────────────────────────────────────────
 
     const sPhone = phone.replace(/\+/g, "");
+    // Only a message of this same chat can be answered
+    if (replyTo && !(await Message.exists({ whatsappMessageId: replyTo, phone: { $in: [sPhone, `+${sPhone}`] } }))) replyTo = "";
 
     // ── Upload media if attached ──
     let mediaId: string | null = null;
@@ -183,6 +188,8 @@ export async function POST(req: Request) {
       };
     }
 
+    if (replyTo) mp.context = { message_id: replyTo };
+
     // ── Send to Meta ──
     const response = await fetch(
       `https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`,
@@ -221,6 +228,7 @@ export async function POST(req: Request) {
         mediaUrl: mediaId,
         whatsappMessageId: data?.messages?.[0]?.id || null,
         status: "sent",
+        ...(replyTo ? { replyToId: replyTo } : {}),
         whatsappPhoneNumberId: PHONE_NUMBER_ID,
         sentBy: String((session.user as any).originalId || session.user.id),
       });

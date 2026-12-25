@@ -11,6 +11,8 @@ import { useBrand } from "@/components/BrandProvider";
 import { useState, useEffect, useRef, Suspense } from "react";
 import { toLocalInput } from "@/lib/local-input";
 import Sidebar from "@/components/Sidebar";
+import CountrySelect, { useCountries } from "@/components/CountryCode";
+import { fullNumber, numberOk } from "@/lib/phone";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Upload, FileSpreadsheet, Clock, Globe, CheckCircle2,
@@ -53,8 +55,9 @@ function EditCampaignContent() {
   const [rawVariables, setRawVariables] = useState<string[][]>([]); 
   const [rawText, setRawText] = useState("");
   
-  const [enabledCountries, setEnabledCountries] = useState<any[]>([]);
-  const [selectedCountryCode, setSelectedCountryCode] = useState("91"); 
+  // Read by the number cleaner at once, also right after a change
+  const codeRef = useRef("91");
+  const { countries, code: selectedCountryCode, setCode } = useCountries((c) => { codeRef.current = c; });
   
   const [campaignName, setCampaignName] = useState("");
   const [nameStatus, setNameStatus] = useState<"idle" | "checking" | "taken" | "available">("idle");
@@ -108,7 +111,6 @@ function EditCampaignContent() {
     fetchTemplates();
     fetchTags();
     fetchOptNumbers();
-    fetchSettings();
     if (campaignId) fetchCampaignData();
   }, [campaignId]);
 
@@ -214,38 +216,20 @@ function EditCampaignContent() {
     }, 400);
   };
 
-  const fetchSettings = async () => {
-    try {
-      const res = await fetch("/api/settings");
-      const data = await res.json();
-      if (data.success && data.settings?.enabledCountries && data.settings.enabledCountries.length > 0) {
-        setEnabledCountries(data.settings.enabledCountries);
-        setSelectedCountryCode(data.settings.enabledCountries[0].code);
-      }
-    } catch (error) { console.error("Failed to fetch settings", error); }
-  };
-
   // Unified Number Normalizer
-  const normalizeNumber = (num: any) => {
-    if (!num) return "";
-    let numStr = String(num).trim();
-    if (numStr.toLowerCase().includes("e") || numStr.includes(".")) {
-      const parsed = parseFloat(numStr);
-      if (!isNaN(parsed)) numStr = parsed.toFixed(0);
-    }
-    let clean = numStr.replace(/[^\d+]/g, "");
-    if (clean.startsWith("+")) clean = clean.substring(1);
-    if (clean.startsWith("0")) clean = clean.substring(1);
-    if (!clean.startsWith(selectedCountryCode) && clean.length <= 10) {
-      clean = selectedCountryCode + clean;
-    }
-    return clean;
+  const normalizeNumber = (num: any) => fullNumber(num, codeRef.current);
+
+  /** Another country: the numbers that are loaded already are worked out again. */
+  const changeCountry = (code: string) => {
+    codeRef.current = code;
+    setCode(code);
+    excludeTags(selectedExcludeTags);
   };
 
   // Core Logic: Reprocess existing inputs whenever excluded tags change
   const reprocessNumbers = (excludedSet: Set<string>) => {
     if (inputMethod === 'existing' && initialContacts.numbers.length > 0) {
-      const { finalNumbers, finalNames } = cleanAndValidateNumbers(initialContacts.numbers, initialContacts.names, [], [], [], excludedSet);
+      const { finalNumbers, finalNames } = cleanAndValidateNumbers(initialContacts.numbers.map((n: any) => `+${n}`), initialContacts.names, [], [], [], excludedSet);
       setRawNumbers(finalNumbers);
       setRawNames(finalNames);
     } else if (inputMethod === 'file' && fileRows.length > 0 && selectedPhoneCol && selectedPhoneCol !== "skip") {
@@ -288,7 +272,11 @@ function EditCampaignContent() {
       newSelectedTags = [...selectedExcludeTags, tagName];
     }
     setSelectedExcludeTags(newSelectedTags);
+    await excludeTags(newSelectedTags);
+  };
 
+  /** Loads the people with these tags and leaves them out. */
+  const excludeTags = async (newSelectedTags: string[]) => {
     if (newSelectedTags.length === 0) {
       const emptySet = new Set<string>();
       setExcludedTagNumbers(emptySet);
@@ -524,9 +512,9 @@ function EditCampaignContent() {
       if (seen.has(clean)) { duplicates++; continue; } 
       seen.add(clean);
 
-      if (optedOutNumbers.includes(clean)) { optedOut++; continue; }
+      if ((optedOutNumbers.includes(clean) || optedOutNumbers.includes(clean.slice(-10)))) { optedOut++; continue; }
 
-      if (clean.length < 7) { invalid++; continue; }
+      if (!numberOk(clean)) { invalid++; continue; }
 
       valid++;
       finalNumbers.push(clean);
@@ -928,13 +916,7 @@ function EditCampaignContent() {
                   <label className="text-[11px] font-extrabold text-slate-800 uppercase tracking-widest">Target Audience</label>
                   <div className="flex items-center gap-2 w-full sm:w-auto">
                     <Globe size={14} className="text-slate-400 hidden sm:block" />
-                    {enabledCountries.length > 0 ? (
-                      <select value={selectedCountryCode} onChange={(e) => setSelectedCountryCode(e.target.value)} className="w-full sm:w-auto px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all">
-                        {enabledCountries.map((c, i) => <option key={i} value={c.code}>{c.name} (+{c.code})</option>)}
-                      </select>
-                    ) : (
-                      <input type="text" value={selectedCountryCode} onChange={(e) => setSelectedCountryCode(e.target.value.replace(/\D/g, ""))} className="w-full sm:w-36 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 focus:bg-white transition-all" />
-                    )}
+                    <CountrySelect value={selectedCountryCode} onChange={changeCountry} countries={countries} className="w-full sm:w-56 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed" />
                   </div>
                 </div>
 

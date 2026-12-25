@@ -65,6 +65,7 @@ const LABELS: Record<string, string> = {
   whatsappAlerts: "WhatsApp alerts",
   chatDownloads: "chat downloads",
   leadAlerts: "new lead alerts",
+  aiSources: "PDFs and websites for AI",
   aiSocialReplies: "AI replies on Instagram and Facebook",
   aiVoiceNotes: "voice notes read by AI",
   commentWorkflows: "Instagram and Facebook workflow messages",

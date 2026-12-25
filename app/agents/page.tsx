@@ -15,6 +15,7 @@ import {
 import { toast } from "react-toastify";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import AgentSources from "@/components/agents/AgentSources";
 import AiProvidersSection from "@/components/agents/AiProvidersSection";
 
 /* =========================================================
@@ -410,7 +411,7 @@ export default function AgentsPage() {
       const res = await fetch("/api/agents/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, agent: payload() }),
+        body: JSON.stringify({ message, agent: payload(), agentId: editingId }),
       });
       const data = await res.json();
       if (data.success) {
@@ -642,6 +643,7 @@ export default function AgentsPage() {
                     <span>{form.details.length.toLocaleString()} / 20,000 characters</span>
                     <span>{hasQA ? "Q&A pairs found" : "Tip: add Q&A pairs for exact answers"}</span>
                   </div>
+                  <AgentSources key={editingId || "new"} agentId={editingId} website={form.website} />
                   <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {[
                       { title: "One topic per paragraph", text: "Leave a blank line between topics, so the agent finds the right part." },

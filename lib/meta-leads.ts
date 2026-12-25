@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Lead Ads: fetch submissions from Meta, store them, and copy them into the AllChat CRM. */
+import { fullNumber, numberOk } from "@/lib/phone";
 import mongoose from "mongoose";
 import MetaLead, { IMetaLead } from "@/models/MetaLead";
 import MetaConnection from "@/models/MetaConnection";
@@ -196,12 +197,8 @@ export function leadVars(lead: Pick<IMetaLead, "name" | "phone" | "email" | "for
   };
 }
 
-/** Digits only; a 10-digit number gets the default country code. */
-export function waPhone(phone: string, defaultCc = "91") {
-  const d = cleanPhone(phone);
-  if (d.length === 10 && /^\d{1,4}$/.test(defaultCc)) return defaultCc + d;
-  return d;
-}
+/** The full number; one without a country code gets the default. */
+export const waPhone = (phone: string, defaultCc = "91") => fullNumber(phone, defaultCc);
 
 /**
  * Send the Lead Sync WhatsApp template to one lead.
@@ -228,7 +225,7 @@ export async function sendLeadWhatsApp(leadId: string, opts: { manual?: boolean 
   const tpl: TemplateRef | null = wa.template?.name ? wa.template : null;
   if (!tpl) return done({ ok: false, error: "Choose a WhatsApp template in Lead Ads → Lead Sync Settings." });
   const phone = waPhone(lead.phone, wa.defaultCountryCode || "91");
-  if (phone.length < 11) return done({ ok: false, error: lead.phone ? "The phone number looks incomplete (no country code)." : "This lead has no phone number." }, tpl.name);
+  if (!numberOk(phone)) return done({ ok: false, error: lead.phone ? "The phone number looks incomplete (no country code)." : "This lead has no phone number." }, tpl.name);
 
   const lim = await checkLimit(lead.userId, "leadWhatsApp");
   if (!lim.allowed) return done({ ok: false, error: lim.message || "Plan limit for Lead Ads WhatsApp messages reached." }, tpl.name);
@@ -255,7 +252,7 @@ export async function sendLeadWhatsAppTest(ownerId: string, phoneRaw: string) {
   const wa = conn?.leadSync?.whatsapp || {};
   if (!wa.template?.name) return { ok: false, error: "Choose and save a template first." };
   const phone = waPhone(phoneRaw, wa.defaultCountryCode || "91");
-  if (phone.length < 11) return { ok: false, error: "Enter the number with country code." };
+  if (!numberOk(phone)) return { ok: false, error: "Enter the number with country code." };
   const cost = await templateCost(ownerId, wa.template, phone);
   if (!cost.affordable) return { ok: false, error: "Not enough wallet balance." };
   return notifyCustomer({

@@ -83,6 +83,8 @@ const DripCampaignSchema = new mongoose.Schema({
   segmentSource: {
     segmentIds: { type: [String], default: [] },
     excludeSegmentIds: { type: [String], default: [] },
+    /** For numbers without a country code */
+    countryCode: { type: String, default: "91" },
     autoAdd: { type: Boolean, default: false },
     intervalMinutes: { type: Number, default: 10 },
     lastSyncedAt: { type: Date, default: null },
@@ -114,7 +116,7 @@ if (
   (!(cachedDripCampaign.schema.path("status") as any)?.enumValues?.includes("draft") ||
     !cachedDripCampaign.schema.path("sheetSource.autoSync") ||
     !cachedDripCampaign.schema.path("consent") ||
-    !cachedDripCampaign.schema.path("segmentSource.autoAdd"))
+    !cachedDripCampaign.schema.path("segmentSource.countryCode"))
 ) {
   mongoose.deleteModel("DripCampaign");
 }

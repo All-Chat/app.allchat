@@ -12,6 +12,7 @@ import Message from "../models/Message";
 import OptNumber from "../models/OptNumber";
 import Transaction from "../models/Transaction";
 import { getPriceForRecipient } from "./billing";
+import { fullNumber } from "./phone";
 import { priceListReady } from "./price-list";
 import { withTrackedButtons } from "./link-tracking";
 
@@ -56,18 +57,7 @@ export function computeNextRunAt(base: Date, step: Pick<DripStep, "delayValue" |
   return target.getTime() < t ? new Date(t) : target; // "Day 0 at 10:00" after 10:00 → send now
 }
 
-export function normalizePhone(raw: any, countryCode = "91"): string {
-  let s = String(raw ?? "").trim();
-  if (!s) return "";
-  if (/e/i.test(s) || s.includes(".")) {
-    const parsed = parseFloat(s);
-    if (!isNaN(parsed)) s = parsed.toFixed(0);
-  }
-  let clean = s.replace(/\D/g, "");
-  if (clean.startsWith("0")) clean = clean.replace(/^0+/, "");
-  if (clean && clean.length <= 10 && !clean.startsWith(countryCode)) clean = countryCode + clean;
-  return clean;
-}
+export const normalizePhone = fullNumber;
 
 /** Digits-only set of a user's opted-out numbers (full and last-10-digit forms). */
 export async function getOptOutSet(userId: string): Promise<Set<string>> {
