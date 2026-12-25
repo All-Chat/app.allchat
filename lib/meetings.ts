@@ -128,6 +128,7 @@ export const GOOGLE_FEATURE_SCOPES = {
   calendar: "https://www.googleapis.com/auth/calendar.events",
   contacts: "https://www.googleapis.com/auth/contacts.readonly",
   drive: "https://www.googleapis.com/auth/drive.readonly",
+  reviews: "https://www.googleapis.com/auth/business.manage",
 } as const;
 export type GoogleFeature = keyof typeof GOOGLE_FEATURE_SCOPES;
 

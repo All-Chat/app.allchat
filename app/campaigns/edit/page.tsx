@@ -421,7 +421,7 @@ function EditCampaignContent() {
     setSelectedTemplate(tmpl);
 
     const headerComp = tmpl.components?.find((c: any) => c.type === "HEADER");
-    const hFormat = headerComp?.format || "TEXT";
+    const hFormat = (tmpl.commerce?.kind !== "LTO" && headerComp?.format) || "TEXT";
     setHeaderFormat(hFormat);
     setHeaderText(headerComp?.text || "");
 

@@ -9,7 +9,7 @@ import { requestOrigin } from "@/lib/request-origin";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const back = (status: string, message?: string, feature?: string) => {
-    const to = new URL("/integrations", requestOrigin(req));
+    const to = new URL(feature === "reviews" ? "/google-reviews" : "/integrations", requestOrigin(req));
     to.searchParams.set("google", status);
     if (feature) to.searchParams.set("feature", feature);
     if (message) to.searchParams.set("message", message.slice(0, 200));
@@ -43,6 +43,6 @@ export async function GET(req: Request) {
       return back("error", "Google access was not allowed. Please tick the permission box on Google's screen.", feature);
     return back("connected", undefined, feature);
   } catch (e: any) {
-    return back("error", friendlyError(e));
+    return back("error", friendlyError(e), feature);
   }
 }

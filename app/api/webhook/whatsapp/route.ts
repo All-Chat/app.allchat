@@ -23,6 +23,18 @@ import { getAgentResponse } from "@/lib/ai-agent";
 import { whatsAppVoiceText } from "@/lib/voice-notes";
 import { HEALTH_FIELDS } from "@/lib/number-health";
 import { chargeNormalMessage } from "@/lib/normal-messages";
+import { noteUnread } from "@/lib/chat-state";
+import { handleRatingReply } from "@/lib/chat-rating";
+import { handleQuoteReply } from "@/lib/quotes";
+import { handleCallWebhook } from "@/lib/calls";
+import { handleFormReply, sendWhatsAppForm } from "@/lib/whatsapp-forms";
+import { sendAway } from "@/lib/away";
+import { shareChat } from "@/lib/assign";
+import { pushChat } from "@/lib/push";
+import { handleTicketAnswer, type GoOn } from "@/lib/ticket-step";
+import { handleStopWord } from "@/lib/stop-words";
+import { handlePointsWord } from "@/lib/loyalty";
+import { sharedContactText } from "@/lib/shared-card";
 import { handOver } from "@/lib/work/hand-over";
 import {
   startAppointmentBooking,
@@ -37,6 +49,7 @@ import { describeOrder, saveWhatsAppOrder, onOrderReceived, handleCheckoutReply 
 import { emitEvent } from "@/lib/integrations/server";
 import { storeDeliveryUpdates } from "@/lib/delivery-updates";
 import { handleCodReply, COD_PREFIX } from "@/lib/stores/service";
+import { findButton } from "@/lib/workflow-logic";
 import { isActionStep, runActionStep, exitTargets } from "@/lib/workflow-actions";
 
 export const runtime = "nodejs";
@@ -352,6 +365,13 @@ export async function GET(req: NextRequest) {
 // ===========================================================================
 // MESSAGE PARSING HELPERS
 // ===========================================================================
+/** Answers that are not a button: a filled-in form, or allowing calls */
+function interactiveText(msg: any): string {
+  if (msg.interactive?.nfm_reply) return "📋 Form filled in";
+  const call = msg.interactive?.call_permission_reply;
+  return call ? (call.response === "accept" ? "✅ You may call this customer now" : "❌ The customer does not want calls") : "";
+}
+
 function parseMessage(msg: any) {
   let text = "";
   let messageType = "text";
@@ -370,7 +390,7 @@ function parseMessage(msg: any) {
       text =
         msg.interactive?.button_reply?.title ||
         msg.interactive?.list_reply?.title ||
-        "";
+        interactiveText(msg);
       break;
 
     case "image":
@@ -406,7 +426,7 @@ function parseMessage(msg: any) {
       break;
 
     case "contacts":
-      text = msg.contacts?.[0]?.name?.formatted_name || "Contact";
+      text = sharedContactText(msg);
       break;
 
     case "order":
@@ -819,12 +839,22 @@ async function uploadMediaToMetaFromUrl(
 // ===========================================================================
 // WORKFLOW EXECUTION
 // ===========================================================================
+/** The ticket is made: the workflow goes on after that step. */
+async function goOnWith(next: GoOn, num: any, phone: string, baseUrl: string) {
+  for (const id of next.targets) await processWorkflowStep(id, next.workflow.steps, next.workflow, num.accessToken, num.phoneNumberId, phone, num.userId.toString(), num.tenantId, baseUrl);
+}
+
 async function executeWorkflowsForMessage(
   msg: any,
   num: any,
   baseUrl: string
 ): Promise<boolean> {
   try {
+    // Someone in the middle of the questions for a ticket; a photo is an answer too
+    const ticket = await handleTicketAnswer(msg, num);
+    if (typeof ticket === "object") await goOnWith(ticket, num, msg.from, baseUrl);
+    if (ticket) return true;
+
     if (!["text", "button", "interactive"].includes(msg.type)) return false;
 
     const incomingText = parseMessage(msg).text;
@@ -1014,6 +1044,7 @@ async function executeWorkflowsForMessage(
 
     let matchedWorkflow: any = null;
     let matchedByButton = false;
+    let buttonStepId = "";
 
     // -------------------- Restart form button --------------------
     if (buttonPayload) {
@@ -1065,24 +1096,17 @@ async function executeWorkflowsForMessage(
         }
       }
 
-      for (const wf of workflows) {
-        for (const id of Object.keys(wf.steps)) {
-          const step = wf.steps[id];
-
-          const btn = step.buttons?.find(
-            (b: any) =>
-              b.id === buttonPayload ||
-              b.label?.toLowerCase() === incomingText.toLowerCase()
-          );
-
-          if (btn?.nextStepId) {
-            matchedWorkflow = wf;
-            matchedByButton = true;
-            break;
-          }
-        }
-
-        if (matchedByButton) break;
+      // The button itself first, then one with the same words (old messages have no button id)
+      const tapped = findButton(workflows, buttonPayload, incomingText);
+      if (tapped) {
+        const { wf, btn } = tapped;
+        if (btn.applyTagId) await applyTagToContact(msg.from, btn.applyTagId, num.userId.toString());
+        if (btn.optInNodeId) await addOptOutNumber(msg.from, num.userId.toString(), num.tenantId);
+        if (btn.nextStepId) {
+          matchedWorkflow = wf;
+          matchedByButton = true;
+          buttonStepId = btn.nextStepId;
+        } else return true;
       }
     }
 
@@ -1117,20 +1141,7 @@ async function executeWorkflowsForMessage(
     const steps = matchedWorkflow.steps;
     let currentStepId = matchedWorkflow.rootStepId;
 
-    if (matchedByButton && buttonPayload) {
-      for (const id of Object.keys(steps)) {
-        const btn = steps[id].buttons?.find(
-          (b: any) =>
-            b.id === buttonPayload ||
-            b.label?.toLowerCase() === incomingText.toLowerCase()
-        );
-
-        if (btn?.nextStepId) {
-          currentStepId = btn.nextStepId;
-          break;
-        }
-      }
-    }
+    if (matchedByButton) currentStepId = buttonStepId;
 
     if (!currentStepId || !steps[currentStepId]) return true;
 
@@ -1468,6 +1479,13 @@ async function processWorkflowStep(
     const formData = await Form.findById(step.selectedForm);
 
     if (!formData || !formData.fields.length) return;
+
+    // As a real form inside WhatsApp. When WhatsApp doesn't take it, the questions are asked one by one.
+    if (formData.native) {
+      const owner = (await numberOwners(phoneNumberId)).find((o) => String(o.userId) === String(userId));
+      const sent = await sendWhatsAppForm(formData.toObject(), { userId, phoneNumberId, token: accessToken, wabaId: owner?.wabaId || "" }, customerNumber.replace(/\D/g, ""), { limitUser: userId }).then(() => true, (e: any) => { console.error("[WORKFLOW] whatsapp form:", e?.message); return false; });
+      if (sent) return;
+    }
 
     await upsertSession(customerNumber, userId, {
       formId: formData._id,
@@ -1834,6 +1852,10 @@ export async function POST(req: NextRequest) {
         // Meta changed something about a number or template: look at it and warn the owner (lib/number-health.ts)
         if (HEALTH_FIELDS.includes(change.field) && /^\d{5,20}$/.test(String(entry.id)))
           await handOver("integrations", "number-health", { wabaId: String(entry.id) }, `health:${entry.id}`).catch((e) => console.error("[WEBHOOK] health:", e?.message));
+        if (change.field === "calls") {
+          await handleCallWebhook(change.value).catch((e: any) => console.error("[WEBHOOK] calls:", e?.message));
+          continue;
+        }
         if (change.field !== "messages") continue;
 
         const value = change.value;
@@ -1912,6 +1934,20 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
+          // Stars for a chat: nothing to answer, so it is not unread either
+          if (await handleRatingReply(msg, owners).catch((e: any) => { console.error("[WEBHOOK] rating:", e?.message); return false; })) continue;
+          await noteUnread(phoneNumberId, msg.from);
+          await shareChat(owners, msg.from).catch((e: any) => console.error("[WEBHOOK] sharing:", e?.message));
+          {
+            const said = parseMessage(msg);
+            after(() => pushChat(owners, String(msg.from).replace(/\D/g, ""), { title: senderInfo?.profile?.name || `+${msg.from}`, body: said.text || "New message" }).catch((e: any) => console.error("[WEBHOOK] push:", e?.message)));
+          }
+          if (msg.interactive?.call_permission_reply) continue;
+          const filled = await handleFormReply(msg, owners).catch((e: any) => { console.error("[WEBHOOK] form:", e?.message); return !!msg.interactive?.nfm_reply; });
+          if (typeof filled === "object") await goOnWith(filled, filled.owner, msg.from, baseUrl);
+          if (filled) continue;
+          if (await handleQuoteReply(msg, owners).catch((e: any) => { console.error("[WEBHOOK] quote:", e?.message); return false; })) continue;
+
           // Orders placed from the WhatsApp cart: save, reply, start checkout in chat.
           if (msg.type === "order") {
             try {
@@ -1963,6 +1999,18 @@ export async function POST(req: NextRequest) {
           // ADDED: Automatically classify the reply into a Lead Type.
           for (const o of owners) await captureLeadFromReply(msg, o, senderInfo?.profile?.name || "");
 
+          // "STOP", "START" and "points", before workflows and the AI. Not while a form or a checkout is waiting for an answer (above).
+          if (["text", "button", "interactive"].includes(msg.type)) {
+            const said = parseMessage(msg).text;
+            const done = await handleStopWord(msg.from, said, owners)
+              .then((yes) => yes || handlePointsWord(msg.from, said, owners))
+              .catch((e: any) => { console.error("[WEBHOOK] words:", e?.message); return false; });
+            if (done) {
+              await handleCampaignReply(msg, owners);
+              continue;
+            }
+          }
+
           // Existing workflow handling
           let handledByWorkflow = false;
           for (const o of inTurn) if ((handledByWorkflow = await executeWorkflowsForMessage(msg, o, baseUrl))) break;
@@ -1971,8 +2019,11 @@ export async function POST(req: NextRequest) {
             // The AI can take several seconds. Reply after Meta has its 200 OK,
             // so Meta doesn't time out and re-send the message.
             after(async () => {
-              for (const o of inTurn)
-                if (await Agent.exists({ userId: o.userId, active: true, "channels.whatsapp": { $ne: false } })) return handleAIAgentMessage(msg, o, baseUrl);
+              // "Pause AI" means a person is answering this chat; when the shop is closed the customer is told
+              if (!(await isAiPaused(phoneNumberId, msg.from)))
+                for (const o of inTurn)
+                  if (await Agent.exists({ userId: o.userId, active: true, "channels.whatsapp": { $ne: false } })) return handleAIAgentMessage(msg, o, baseUrl);
+              await sendAway(msg.from, inTurn).catch((e: any) => console.error("[WEBHOOK] away:", e?.message));
             });
           }
 

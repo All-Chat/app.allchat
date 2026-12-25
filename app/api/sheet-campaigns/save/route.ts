@@ -1,5 +1,6 @@
  
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
@@ -20,6 +21,8 @@ function cleanStr(val: any): string {
 
 
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("campaigns");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const session = await getServerSession(authOptions);

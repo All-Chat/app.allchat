@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
@@ -39,6 +40,8 @@ export async function GET() {
 
 // CREATE + START A DRIP CAMPAIGN
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("campaigns");
+  if (forbidden) return forbidden;
   await connectDB();
   try {
     const session = await getServerSession(authOptions);

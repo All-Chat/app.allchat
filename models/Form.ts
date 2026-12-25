@@ -24,6 +24,12 @@ const FormSchema = new mongoose.Schema({
   // Custom Messages
   completionMessage: { type: String, default: "✅ Thank you! Your form has been submitted successfully." },
   abandonmentMessage: { type: String, default: "It seems you are busy right now. We have paused the form. Click the button below whenever you are ready to start over." },
+  /** Opens as a real form inside WhatsApp, not one question after another (lib/whatsapp-forms.ts) */
+  native: { type: Boolean, default: false },
+  introText: { type: String, default: "" },
+  buttonText: { type: String, default: "" },
+  /** WhatsApp's ids of this form, for each account and version */
+  flows: { type: [{ _id: false, wabaId: String, hash: String, flowId: String }], default: [] },
   createdAt: { type: Date, default: Date.now }
 });
 

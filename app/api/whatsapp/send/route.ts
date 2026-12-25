@@ -1,5 +1,6 @@
 /* eslint-disable no-var */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { isOffer, offerOver } from "@/lib/offers";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { withTrackedButtons } from "@/lib/link-tracking";
@@ -683,7 +684,9 @@ export async function POST(req: Request) {
 
     // Carousel cards: upload each card's media to WhatsApp first and send the media id,
     // so a bad/unreachable image fails here with a clear message instead of failing silently later.
-    if (components.some((c: any) => c.type === "carousel")) {
+    const over = offerOver(components);
+    if (over) return NextResponse.json({ success: false, message: over }, { status: 400 });
+    if (isOffer(components) || components.some((c: any) => c.type === "carousel")) {
       try {
         components = await uploadComponentMedia(components, PHONE_NUMBER_ID, ACCESS_TOKEN);
       } catch (mediaErr: any) {

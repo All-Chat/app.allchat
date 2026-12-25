@@ -86,6 +86,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": mimeType,
+        ...(searchParams.get("name") ? { "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(String(searchParams.get("name")).slice(0, 200)).replace(/['()*]/g, "_")}` } : {}),
         "Cache-Control": "public, max-age=3600",
       },
     });

@@ -14,6 +14,16 @@ const ChatSettingSchema = new mongoose.Schema(
     doneByName: { type: String, default: "" },
     /** Pinned to the top of the list */
     pinnedAt: { type: Date, default: null },
+    /** Messages of the customer nobody in the team has opened yet */
+    unread: { type: Number, default: 0 },
+    /** The newest message of the customer (for the sound and pop-up, app/api/live) */
+    lastInAt: { type: Date, default: null },
+    /** When the away message was sent last */
+    awayAt: { type: Date, default: null },
+    /** "Remind me later": comes back then as open and unread (lib/chat-jobs.ts) */
+    snoozeUntil: { type: Date, default: null },
+    snoozeBy: { type: String, default: "" },
+    snoozeNote: { type: String, default: "" },
     /** Blocked at WhatsApp */
     blockedAt: { type: Date, default: null },
     blockedByName: { type: String, default: "" },
@@ -21,6 +31,8 @@ const ChatSettingSchema = new mongoose.Schema(
   { timestamps: true },
 );
 ChatSettingSchema.index({ phoneNumberId: 1, phone: 1 }, { unique: true });
+ChatSettingSchema.index({ phoneNumberId: 1, unread: 1 });
+ChatSettingSchema.index({ snoozeUntil: 1 }, { partialFilterExpression: { snoozeUntil: { $type: "date" } } });
 dropOldModel("ChatSetting", ChatSettingSchema);
 
 export default mongoose.models.ChatSetting || mongoose.model("ChatSetting", ChatSettingSchema);

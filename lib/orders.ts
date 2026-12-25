@@ -28,6 +28,7 @@ import User from "@/models/User";
 import CommerceSettings from "@/models/CommerceSettings";
 import { COMMERCE_GRAPH_VERSION, resolveWhatsAppCredentials } from "@/lib/commerce";
 import { pushProductsToMeta } from "@/lib/catalog-sync";
+import { pointsForPayment, takeBackForOrder } from "@/lib/loyalty";
 import { withTrackedButtons } from "@/lib/link-tracking";
 
 export type OrderStatus = "NEW" | "CONFIRMED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
@@ -565,7 +566,11 @@ export async function markOrderPaid(orderId: string, paymentId: string | null, b
     },
     { new: true }
   ).lean();
-  if (!order || !notify) return order;
+  if (!order) return order;
+  if (!notify) {
+    await orderPoints(order);
+    return order;
+  }
 
   try {
     const ctx = await contextForOrder(order);
@@ -575,7 +580,14 @@ export async function markOrderPaid(orderId: string, paymentId: string | null, b
   } catch (error: any) {
     await Order.updateOne({ _id: orderId }, { $push: { events: event("error", `Payment message failed: ${error.message}`) } });
   }
+  await orderPoints(order);
   return order;
+}
+
+/** Loyalty points for a paid order. Given once, also when it is paid online and delivered later. */
+async function orderPoints(order: any) {
+  const from = await contextForOrder(order).catch(() => ({ userId: String(order.userId), phoneNumberId: "", token: "" }));
+  await pointsForPayment({ from, phone: order.phone, name: order.customerName, amount: Number(order.total), kind: "order", id: order._id, label: `Order #${order.orderNumber}` });
 }
 
 /* ---------------------------------------------------------------- status */
@@ -685,6 +697,10 @@ export async function changeOrderStatus(
     { $set: set, $push: { events: { $each: events } } },
     { new: true }
   ).lean();
+
+  // Cash on delivery is paid at the door
+  if (status === "DELIVERED" && order.status !== "DELIVERED" && updated.paymentMethod === "COD") await orderPoints(updated);
+  if (status === "CANCELLED") await takeBackForOrder(order._id, `Order #${order.orderNumber} cancelled`);
 
   let result: { notified: boolean; via?: string; error?: string } = { notified: false };
   if (options.notify !== false && status !== order.status) {

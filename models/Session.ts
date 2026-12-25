@@ -13,6 +13,9 @@ const SessionSchema = new mongoose.Schema({
   // Appointment booking conversation state (lib/appointments.ts)
   appointment: { type: mongoose.Schema.Types.Mixed, default: null },
 
+  /** Questions of the workflow step "Raise a ticket" (lib/ticket-step.ts) */
+  ticket: { type: mongoose.Schema.Types.Mixed, default: null },
+
   updatedAt: { type: Date, default: Date.now },
 });
 

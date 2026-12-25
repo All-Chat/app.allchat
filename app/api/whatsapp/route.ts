@@ -11,6 +11,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import mongoose from "mongoose";
 import { incrementUsage, limitGuard } from "@/lib/limits";
+import { getChatScope } from "@/lib/chat-scope";
+import { chatFile } from "@/lib/chat-files";
 import { chargeNormalMessage } from "@/lib/normal-messages";
 
 export const runtime = "nodejs";
@@ -25,6 +27,7 @@ export async function POST(req: Request) {
         { status: 401 }
       );
 
+    const scope = await getChatScope();
     const user = await User.findById(session.user.id);
     if (!user)
       return NextResponse.json(
@@ -67,6 +70,8 @@ export async function POST(req: Request) {
         { success: false, message: "Phone is required" },
         { status: 400 }
       );
+
+    if (scope?.only && !scope.only.has(phone.replace(/\D/g, ""))) return NextResponse.json({ success: false, message: "This chat belongs to another person of your team." }, { status: 403 });
 
     // ─── ✅ BULLETPROOF OWNER FINDER ───────────────────────────────────
     let PHONE_NUMBER_ID = "";
@@ -134,6 +139,13 @@ export async function POST(req: Request) {
       if (blocked) return blocked;
     }
 
+    if (file && !isVoice) {
+      const checked = chatFile(file.name, file.type, file.size);
+      if ("error" in checked) return NextResponse.json({ success: false, message: checked.error }, { status: 400 });
+      // Windows often gives Word and Excel files no type, and WhatsApp refuses those
+      if (checked.mime !== file.type) file = new File([file], file.name, { type: checked.mime });
+    }
+
     if (file) {
       if (file.type?.startsWith("image/")) mediaType = "image";
       else if (file.type?.startsWith("video/")) mediaType = "video";
@@ -168,6 +180,11 @@ export async function POST(req: Request) {
       const mediaObj: any = { id: mediaId };
       // Shown as a voice note, not as a music file
       if (isVoice && file?.type?.startsWith("audio/ogg")) mediaObj.voice = true;
+      // Without it the customer gets a file called "Untitled"
+      if (mediaType === "document" && file) {
+        mediaObj.filename = file.name.slice(0, 240);
+        if (text.trim()) mediaObj.caption = text.trim();
+      }
       if ((mediaType === "image" || mediaType === "video") && text.trim()) {
         mediaObj.caption = text.trim();
       }
@@ -217,7 +234,7 @@ export async function POST(req: Request) {
     try {
       let displayText = text;
       if (mediaType === "document" && file) {
-        displayText = text || file.name || "Document";
+        displayText = text.trim() ? `${file.name}\n${text.trim()}` : file.name || "Document";
       }
 
       await Message.create({

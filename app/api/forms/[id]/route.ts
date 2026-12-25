@@ -14,11 +14,13 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { id } = await params;
-    const { name, fields, completionMessage, abandonmentMessage } = await req.json();
+    const { name, fields, completionMessage, abandonmentMessage, native, introText, buttonText } = await req.json();
 
     const updateData: any = { name, fields };
     if (completionMessage !== undefined) updateData.completionMessage = completionMessage;
     if (abandonmentMessage !== undefined) updateData.abandonmentMessage = abandonmentMessage;
+
+    if (native !== undefined) Object.assign(updateData, { native: native === true, introText: String(introText || "").slice(0, 1000), buttonText: String(buttonText || "").slice(0, 30) });
 
     const updatedForm = await Form.findOneAndUpdate(
       { _id: id, userId },

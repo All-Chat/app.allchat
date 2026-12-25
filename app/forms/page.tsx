@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
+import Switch from "@/components/ui/Switch";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Loader2, Plus, Trash2, FileText, Save, Sparkles, Type, Mail, Hash, 
@@ -30,6 +31,11 @@ export default function FormsPage() {
   const [fields, setFields] = useState<any[]>([]);
   const [completionMessage, setCompletionMessage] = useState("✅ Thank you! Your form has been submitted successfully.");
   const [abandonmentMessage, setAbandonmentMessage] = useState("It seems you are busy right now. We have paused the form. Click the button below whenever you are ready to start over.");
+
+  // Opens inside WhatsApp instead of one question after another
+  const [native, setNative] = useState(false);
+  const [introText, setIntroText] = useState("");
+  const [buttonText, setButtonText] = useState("");
 
   // UI State for Edit, View, Delete
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -119,6 +125,9 @@ export default function FormsPage() {
     setEditingId(null);
     setName("");
     setFields([]);
+    setNative(false);
+    setIntroText("");
+    setButtonText("");
     setCompletionMessage("✅ Thank you! Your form has been submitted successfully.");
     setAbandonmentMessage("It seems you are busy right now. We have paused the form. Click the button below whenever you are ready to start over.");
   };
@@ -127,6 +136,9 @@ export default function FormsPage() {
     setEditingId(form._id);
     setName(form.name);
     setFields(form.fields);
+    setNative(!!form.native);
+    setIntroText(form.introText || "");
+    setButtonText(form.buttonText || "");
     setCompletionMessage(form.completionMessage || "✅ Thank you! Your form has been submitted successfully.");
     setAbandonmentMessage(form.abandonmentMessage || "It seems you are busy right now. We have paused the form. Click the button below whenever you are ready to start over.");
     setViewingForm(null);
@@ -151,6 +163,9 @@ export default function FormsPage() {
   const handleSave = async () => {
     if (!name || fields.length === 0) return toast.error("Add a name and at least one field");
 
+    if (fields.some((f) => !f.label?.trim())) return toast.error("Write a question in every field");
+    if (native && fields.some((f) => ["select", "checkbox"].includes(f.type) && (f.options || []).filter((o: string) => o.trim()).length < 2)) return toast.error("Give at least 2 choices, each on its own line");
+    if (native && fields.length > 20) return toast.error("A WhatsApp form can have 20 questions at most");
     setSaving(true);
     try {
       if (editingId) {
@@ -158,7 +173,7 @@ export default function FormsPage() {
         const res = await fetch(`/api/forms/${editingId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, fields, completionMessage, abandonmentMessage }),
+          body: JSON.stringify({ name, fields, completionMessage, abandonmentMessage, native, introText, buttonText }),
         });
         const data = await res.json();
         if (data.success) {
@@ -173,7 +188,7 @@ export default function FormsPage() {
         const res = await fetch("/api/forms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, fields, completionMessage, abandonmentMessage }),
+          body: JSON.stringify({ name, fields, completionMessage, abandonmentMessage, native, introText, buttonText }),
         });
         const data = await res.json();
 
@@ -371,6 +386,16 @@ export default function FormsPage() {
                 />
               </div>
 
+              <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+                <Switch on={native} onChange={(on) => { setNative(on); if (!on) setFields(fields.map((f) => (["select", "checkbox"].includes(f.type) ? { ...f, type: "text" } : f))); }} label="Open as a real form inside WhatsApp" hint="The customer taps one button and fills in everything at once. Switched off: one question after another in the chat. Your WhatsApp account must be verified by Meta for this." />
+                {native && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-700">Message above the button<input value={introText} maxLength={1000} onChange={(e) => setIntroText(e.target.value)} placeholder="Please fill in this short form." className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-normal" /></label>
+                    <label className="block text-xs font-semibold text-slate-700">Text on the button<input value={buttonText} maxLength={30} onChange={(e) => setButtonText(e.target.value)} placeholder="Open the form" className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-normal" /></label>
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-4 pt-4 border-t border-slate-100">
                 <label className="text-[11px] font-extrabold text-slate-700 uppercase tracking-widest flex items-center gap-2">
                   <Type size={12} className="text-indigo-500" /> Form Fields
@@ -427,6 +452,8 @@ export default function FormsPage() {
                         <option value="email">Email</option>
                         <option value="number">Number</option>
                         <option value="textarea">Long Text</option>
+                        {native && <option value="select">Choose one</option>}
+                        {native && <option value="checkbox">Choose several</option>}
                       </select>
 
                       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer bg-slate-50 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors">
@@ -441,8 +468,14 @@ export default function FormsPage() {
                       </label>
                     </div>
 
+                    {native && ["select", "checkbox"].includes(field.type) && (
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Choices, one on each line (20 at most)
+                        <textarea rows={4} value={(field.options || []).join("\n")} onChange={(e) => updateField(field.id, "options", e.target.value.split("\n").slice(0, 20))} placeholder={"Small\nMedium\nLarge"} className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-normal" />
+                      </label>
+                    )}
+
                     {/* Delay & Reminder Settings */}
-                    <div className="mt-4 p-3 bg-amber-50/50 border border-amber-100 rounded-xl space-y-3">
+                    {!native && <div className="mt-4 p-3 bg-amber-50/50 border border-amber-100 rounded-xl space-y-3">
                       <div className="flex items-center gap-2 text-amber-700">
                         <Clock size={12} />
                         <span className="text-[10px] font-extrabold uppercase tracking-wider">
@@ -483,7 +516,7 @@ export default function FormsPage() {
                           />
                         </div>
                       </div>
-                    </div>
+                    </div>}
                   </div>
                 ))}
 
@@ -584,7 +617,7 @@ export default function FormsPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-sm text-slate-800 truncate">{f.name}</p>
-                          <p className="text-xs text-slate-400 font-medium">{f.fields.length} fields configured</p>
+                          <p className="text-xs text-slate-400 font-medium">{f.fields.length} fields{f.native ? ", opens inside WhatsApp" : ""}</p>
                         </div>
                       </div>
 

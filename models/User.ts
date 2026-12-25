@@ -1,6 +1,6 @@
 
 import mongoose from "mongoose";
-import { LIMIT_RESOURCES } from "../lib/limitResources";
+import { LIMIT_RESOURCES, firstLimit } from "../lib/limitResources";
 import { dropOldModel } from "../lib/fresh-model";
 
 /* =========================================================
@@ -32,7 +32,7 @@ const usageItemSchema = new mongoose.Schema(
 );
 
 const limitsShape = Object.fromEntries(
-  LIMIT_RESOURCES.map((key) => [key, { type: limitItemSchema, default: () => ({ max: -1, period: "unlimited" }) }])
+  LIMIT_RESOURCES.map((key) => [key, { type: limitItemSchema, default: () => firstLimit(key) }])
 );
 
 const usageShape = Object.fromEntries(
@@ -416,6 +416,9 @@ const UserSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+
+    /** What the main account forbids this team member (lib/rights-list.ts) */
+    noRights: { type: [String], default: [] },
 
     /* Limits + usage: one entry per resource in lib/limitResources.ts */
     limits: limitsShape,

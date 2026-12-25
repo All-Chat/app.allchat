@@ -25,10 +25,11 @@ const TIMEOUT_MS = 20_000;
 export async function googleAccessFor(userId: any, feature: GoogleFeature) {
   await connectDB();
   const app = feature === "drive" ? "google-drive" : feature === "contacts" ? "google-contacts" : "google-calendar";
-  if (await isAppBlocked(String(userId), app))
+  if (feature !== "reviews" && (await isAppBlocked(String(userId), app)))
     throw new ProviderError(`${feature === "drive" ? "Google Drive" : feature === "contacts" ? "Google Contacts" : "Google Calendar"} isn't available on your plan. Contact your admin to turn it on.`, 403);
   const conn: any = await MeetingConnection.findOne({ userId, provider: "google" }).lean();
   if (!conn) throw new ProviderError("Google is not connected. Connect it on the Integrations page.", 412);
+  if (feature === "reviews" && !hasGoogleScope(conn, feature)) throw new ProviderError("Google has not allowed AllChat to read your reviews yet. Press “Allow reviews”.", 412);
   if (!hasGoogleScope(conn, feature)) {
     const what = feature === "drive" ? "Google Drive" : feature === "contacts" ? "Google Contacts" : "Google Calendar";
     throw new ProviderError(`${what} access hasn't been allowed yet. Open ${what} on the Integrations page and press “Allow access”.`, 412);

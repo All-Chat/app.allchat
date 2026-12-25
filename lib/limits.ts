@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { LIMIT_RESOURCES, getNextResetDate, type LimitResource } from "@/lib/limitResources";
+import { LIMIT_RESOURCES, firstLimit, getNextResetDate, type LimitResource } from "@/lib/limitResources";
 
 export { LIMIT_RESOURCES, type LimitResource };
 
@@ -64,6 +64,30 @@ const LABELS: Record<string, string> = {
   paymentLinks: "payment links",
   whatsappAlerts: "WhatsApp alerts",
   chatDownloads: "chat downloads",
+  chatShares: "locations and contact cards",
+  chatRatings: "rating requests",
+  loyaltyMembers: "loyalty customers",
+  shortLinks: "short links",
+  workflowTests: "workflow tests",
+  autoShare: "shared chats",
+  chatButtons: "messages with buttons",
+  chatForwards: "forwarded messages",
+  chatSnoozes: "chats for later",
+  aiTextFixes: "AI text improvements",
+  ticketAlerts: "late ticket alerts",
+  phoneDevices: "devices with alerts",
+  dailySummaries: "daily summaries",
+  teamRights: "rights for team members",
+  repeatCampaigns: "repeating campaigns",
+  customerCap: "the offer limit per customer",
+  messageAlerts: "new message alerts",
+  awayMessages: "away messages",
+  tickets: "tickets",
+  quotations: "quotations",
+  outgoingCalls: "WhatsApp calls to customers",
+  whatsappForms: "WhatsApp forms",
+  abTests: "campaign tests",
+  googleReplies: "answers to Google reviews",
   leadAlerts: "new lead alerts",
   aiSources: "PDFs and websites for AI",
   aiSocialReplies: "AI replies on Instagram and Facebook",
@@ -76,7 +100,7 @@ export async function checkLimit(userId: string, resource: LimitResource): Promi
   const user = await User.findById(userId);
   if (!user) return { allowed: false, remaining: 0, limit: 0, period: "unlimited", currentUsage: 0, message: "User not found" };
 
-  const limit = (user as any).limits?.[resource] || { max: -1, period: "unlimited" };
+  const limit = (user as any).limits?.[resource] || firstLimit(resource);
   const rawUsage = (user as any).usage?.[resource];
 
   if (isUnlimited(limit)) {
@@ -126,7 +150,7 @@ export async function incrementUsage(userId: string, resource: LimitResource, co
     await connectDB();
     const user = await User.findById(userId).select("limits usage").lean();
     if (!user) return;
-    const limit = (user as any).limits?.[resource] || { max: -1, period: "unlimited" };
+    const limit = (user as any).limits?.[resource] || firstLimit(resource);
     const usage = normalizeUsage((user as any).usage?.[resource], limit);
     await User.updateOne(
       { _id: (user as any)._id },
@@ -157,7 +181,7 @@ export async function getUserLimitsAndUsage(userId: string) {
   const result: Record<string, any> = {};
 
   for (const resource of LIMIT_RESOURCES) {
-    const limit = limits[resource] || { max: -1, period: "unlimited" };
+    const limit = limits[resource] || firstLimit(resource);
     const u = normalizeUsage(usageAll[resource], limit);
     const unlimited = isUnlimited(limit);
     result[resource] = {

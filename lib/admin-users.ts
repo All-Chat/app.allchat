@@ -54,6 +54,7 @@ function describeChange(action: string, body: any, recharge: number): string {
     case "reactivate": return "Account reactivated";
     case "credentials": return "Login or WhatsApp credentials changed";
     case "limits": return "Usage limits changed";
+    case "features": return "Features and limits changed";
     case "tenancy": return body.isTenant ? `Made a main account (max ${body.maxSubUsers} sub-users)` : "Tenancy turned off";
     case "sidebar": return "Sidebar access changed";
     case "reports": return "Report buttons changed";

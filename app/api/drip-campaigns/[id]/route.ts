@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextRequest, NextResponse } from "next/server";
 import { consentGiven, consentMissing, consentRecord } from "@/lib/consent";
 import { logActivity } from "@/lib/activity";
@@ -72,6 +73,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 
 // ACTIONS: pause / resume / stop
 export async function PATCH(req: NextRequest, { params }: Ctx) {
+  const forbidden = await rightGuard("campaigns");
+  if (forbidden) return forbidden;
   await connectDB();
   try {
     const { id } = await params;
@@ -154,6 +157,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 // Messages already sent stay as they are; contacts continue with the edited
 // steps from their next pending step (see remapProgress). New contacts are added.
 export async function PUT(req: NextRequest, { params }: Ctx) {
+  const forbidden = await rightGuard("campaigns");
+  if (forbidden) return forbidden;
   await connectDB();
   try {
     const { id } = await params;
@@ -281,6 +286,8 @@ function parseSegmentSource(v: any) {
 
 // DELETE campaign and all its enrollments
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const forbidden = await rightGuard("campaigns");
+  if (forbidden) return forbidden;
   await connectDB();
   try {
     const { id } = await params;

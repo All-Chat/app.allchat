@@ -261,7 +261,6 @@ main .bg-white.rounded-xl.border {
 .md\:ml-64 h1 + p {
   color: #64748b;
 }
-.dark .md\:ml-64 h1 { color: #f1f5f9 !important; }
 
 /* 2. Section headings get the same weight everywhere */
 .md\:ml-64 h2 {
@@ -321,6 +320,20 @@ a.bg-emerald-600.text-white:hover {
   box-shadow: 0 10px 20px -8px color-mix(in oklab, var(--ac-primary) 60%, transparent);
 }
 
+/* Small parts that must not follow .bg-white in dark mode */
+.ac-knob { background: #fff; }
+.ac-chat-bg { background: #efeae2; }
+.ac-bubble-in { background: var(--ac-surface); }
+
+/* The help button would cover the Send button of a workflow test */
+body:has(.ac-flow-test) .chatbot-fab { display: none !important; }
+
+.react-flow__controls-button svg { fill: currentColor; }
+.react-flow__controls-button svg.lucide { fill: none; }
+
+/* The step a workflow test is at */
+.react-flow__node.ac-testing > div { outline: 3px solid var(--ac-primary-2); outline-offset: 4px; }
+
 /* 6. Empty states: softer, centred, gently tinted */
 .md\:ml-64 .border-dashed.text-center {
   background-image: radial-gradient(400px 140px at 50% 0%, rgba(16, 185, 129, 0.05), transparent 70%);
@@ -342,7 +355,6 @@ a.bg-emerald-600.text-white:hover {
 .md\:ml-64 table thead {
   background-color: #f8fafc;
 }
-.dark .md\:ml-64 table thead { background-color: #0f172a; }
 .md\:ml-64 table thead th {
   color: #64748b;
   font-size: 0.7rem;
@@ -372,76 +384,98 @@ body.ac-editor-fullscreen .chatbot-window {
   animation: ac-fade-in 1s ease 0.3s both;
 }
 
-/* ---------- Dark mode (opt-in via theme toggle) ---------- */
-.dark {
+/* ---------- Dark mode (switch in the top bar; components/Providers.tsx) ----------
+   Light tints (…-50, -100, -200) are changed through Tailwind's own variables, so hover, see-through and gradient
+   classes follow by themselves, also with a white label colour. Dark text colours get a light one below. */
+html.dark {
   color-scheme: dark;
   --ac-bg: #0b1220;
   --ac-surface: #111a2e;
   --ac-fg: #e2e8f0;
   --ac-muted: #94a3b8;
-  --ac-border: #1e293b;
+  --ac-border: #26334a;
   --ac-primary-soft: rgba(16, 185, 129, 0.12);
   --ac-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px -4px rgba(0, 0, 0, 0.4);
+  --color-slate-50: #0f172a; --color-gray-50: #0f172a;
+  --color-slate-100: #1e293b; --color-gray-100: #1e293b;
+  --color-red-50: color-mix(in oklab, var(--color-red-500) 13%, #111a2e); --color-red-100: color-mix(in oklab, var(--color-red-500) 24%, #111a2e); --color-red-200: color-mix(in oklab, var(--color-red-500) 38%, #111a2e);
+  --color-orange-50: color-mix(in oklab, var(--color-orange-500) 13%, #111a2e); --color-orange-100: color-mix(in oklab, var(--color-orange-500) 24%, #111a2e); --color-orange-200: color-mix(in oklab, var(--color-orange-500) 38%, #111a2e);
+  --color-amber-50: color-mix(in oklab, var(--color-amber-500) 13%, #111a2e); --color-amber-100: color-mix(in oklab, var(--color-amber-500) 24%, #111a2e); --color-amber-200: color-mix(in oklab, var(--color-amber-500) 38%, #111a2e);
+  --color-yellow-50: color-mix(in oklab, var(--color-yellow-500) 13%, #111a2e); --color-yellow-100: color-mix(in oklab, var(--color-yellow-500) 24%, #111a2e); --color-yellow-200: color-mix(in oklab, var(--color-yellow-500) 38%, #111a2e);
+  --color-lime-50: color-mix(in oklab, var(--color-lime-500) 13%, #111a2e); --color-lime-100: color-mix(in oklab, var(--color-lime-500) 24%, #111a2e); --color-lime-200: color-mix(in oklab, var(--color-lime-500) 38%, #111a2e);
+  --color-green-50: color-mix(in oklab, var(--color-green-500) 13%, #111a2e); --color-green-100: color-mix(in oklab, var(--color-green-500) 24%, #111a2e); --color-green-200: color-mix(in oklab, var(--color-green-500) 38%, #111a2e);
+  --color-emerald-50: color-mix(in oklab, var(--color-emerald-500) 13%, #111a2e); --color-emerald-100: color-mix(in oklab, var(--color-emerald-500) 24%, #111a2e); --color-emerald-200: color-mix(in oklab, var(--color-emerald-500) 38%, #111a2e);
+  --color-teal-50: color-mix(in oklab, var(--color-teal-500) 13%, #111a2e); --color-teal-100: color-mix(in oklab, var(--color-teal-500) 24%, #111a2e); --color-teal-200: color-mix(in oklab, var(--color-teal-500) 38%, #111a2e);
+  --color-cyan-50: color-mix(in oklab, var(--color-cyan-500) 13%, #111a2e); --color-cyan-100: color-mix(in oklab, var(--color-cyan-500) 24%, #111a2e); --color-cyan-200: color-mix(in oklab, var(--color-cyan-500) 38%, #111a2e);
+  --color-sky-50: color-mix(in oklab, var(--color-sky-500) 13%, #111a2e); --color-sky-100: color-mix(in oklab, var(--color-sky-500) 24%, #111a2e); --color-sky-200: color-mix(in oklab, var(--color-sky-500) 38%, #111a2e);
+  --color-blue-50: color-mix(in oklab, var(--color-blue-500) 13%, #111a2e); --color-blue-100: color-mix(in oklab, var(--color-blue-500) 24%, #111a2e); --color-blue-200: color-mix(in oklab, var(--color-blue-500) 38%, #111a2e);
+  --color-indigo-50: color-mix(in oklab, var(--color-indigo-500) 13%, #111a2e); --color-indigo-100: color-mix(in oklab, var(--color-indigo-500) 24%, #111a2e); --color-indigo-200: color-mix(in oklab, var(--color-indigo-500) 38%, #111a2e);
+  --color-violet-50: color-mix(in oklab, var(--color-violet-500) 13%, #111a2e); --color-violet-100: color-mix(in oklab, var(--color-violet-500) 24%, #111a2e); --color-violet-200: color-mix(in oklab, var(--color-violet-500) 38%, #111a2e);
+  --color-purple-50: color-mix(in oklab, var(--color-purple-500) 13%, #111a2e); --color-purple-100: color-mix(in oklab, var(--color-purple-500) 24%, #111a2e); --color-purple-200: color-mix(in oklab, var(--color-purple-500) 38%, #111a2e);
+  --color-fuchsia-50: color-mix(in oklab, var(--color-fuchsia-500) 13%, #111a2e); --color-fuchsia-100: color-mix(in oklab, var(--color-fuchsia-500) 24%, #111a2e); --color-fuchsia-200: color-mix(in oklab, var(--color-fuchsia-500) 38%, #111a2e);
+  --color-pink-50: color-mix(in oklab, var(--color-pink-500) 13%, #111a2e); --color-pink-100: color-mix(in oklab, var(--color-pink-500) 24%, #111a2e); --color-pink-200: color-mix(in oklab, var(--color-pink-500) 38%, #111a2e);
+  --color-rose-50: color-mix(in oklab, var(--color-rose-500) 13%, #111a2e); --color-rose-100: color-mix(in oklab, var(--color-rose-500) 24%, #111a2e); --color-rose-200: color-mix(in oklab, var(--color-rose-500) 38%, #111a2e);
 }
 .dark body { color: var(--ac-fg); }
-.dark .bg-white { background-color: var(--ac-surface) !important; }
-.dark .bg-white\/80,
-.dark .ac-glass { background-color: rgba(17, 26, 46, 0.8) !important; }
-.dark .bg-slate-50,
-.dark .bg-gray-50 { background-color: #0f172a !important; }
-/* Translucent white/slate variants (e.g. bg-white/95, bg-slate-50/80) */
-.dark [class*="bg-white/"]:not(.ac-glass) { background-color: rgba(17, 26, 46, 0.92) !important; }
-.dark [class*="bg-slate-50/"],
-.dark [class*="bg-gray-50/"] { background-color: rgba(15, 23, 42, 0.85) !important; }
-.dark [class*="hover:bg-slate-50"]:hover,
-.dark [class*="hover:bg-slate-100"]:hover,
-.dark [class*="hover:bg-gray-50"]:hover,
-.dark [class*="hover:bg-gray-100"]:hover { background-color: #1e293b !important; }
-/* Light pastel gradients (from-*-50 / to-white) become dark tinted panels */
-.dark [class*="bg-gradient-to"][class*="-50 "],
-.dark [class*="bg-gradient-to"][class$="-50"],
-.dark [class*="bg-gradient-to"][class*="to-white"] {
-  background-image: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(17, 26, 46, 0.95)) !important;
-}
-/* Keep the brand logo readable on dark surfaces */
-.dark .ac-logo {
-  background: #fff;
-  border-radius: 0.6rem;
-  padding: 2px 8px;
-}
-.dark .bg-slate-100,
-.dark .bg-gray-100 { background-color: #1e293b !important; }
-.dark .border-slate-200,
-.dark .border-slate-100,
-.dark .border-gray-200,
-.dark .border-gray-100 { border-color: var(--ac-border) !important; }
-.dark .text-slate-900,
-.dark .text-gray-900,
-.dark .text-slate-800,
-.dark .text-gray-800 { color: #f1f5f9 !important; }
-.dark .text-slate-700,
-.dark .text-gray-700,
-.dark .text-slate-600,
-.dark .text-gray-600 { color: #cbd5e1 !important; }
-.dark .text-slate-500,
-.dark .text-gray-500 { color: #94a3b8 !important; }
-.dark input,
-.dark select,
-.dark textarea {
-  background-color: #0f172a;
-  color: #e2e8f0;
-  border-color: #334155;
-}
-.dark .ac-skeleton {
-  background: linear-gradient(90deg, #1e293b 0px, #273449 120px, #1e293b 240px);
-  background-size: 800px 100%;
-}
+.dark .bg-white, .dark .hover\:bg-white:hover, .dark .focus\:bg-white:focus, .dark .group:hover .group-hover\:bg-white { background-color: var(--ac-surface) !important; }
+.dark .bg-white\/60, .dark .bg-white\/70, .dark .bg-white\/80, .dark .bg-white\/85, .dark .bg-white\/90, .dark .bg-white\/95, .dark .ac-glass { background-color: color-mix(in srgb, var(--ac-surface) 88%, transparent) !important; }
+.dark .from-white { --tw-gradient-from: var(--ac-surface) !important; }
+.dark .via-white { --tw-gradient-via: var(--ac-surface) !important; }
+.dark .to-white { --tw-gradient-to: var(--ac-surface) !important; }
+.dark .bg-slate-200, .dark .bg-gray-200, .dark .hover\:bg-slate-200:hover, .dark .hover\:bg-gray-200:hover { background-color: #334155 !important; }
+/* Dark buttons and boxes stay visible on a dark page */
+.dark .bg-slate-900, .dark .bg-slate-800, .dark .bg-gray-900, .dark .bg-gray-800 { background-color: #334155 !important; }
+.dark .disabled\:bg-gray-300:disabled { background-color: #334155 !important; }
+.dark .border-slate-100, .dark .border-slate-200, .dark .border-slate-300, .dark .border-gray-100, .dark .border-gray-200, .dark .border-gray-300,
+.dark .divide-slate-100 > *, .dark .divide-slate-200 > *, .dark .divide-gray-100 > *, .dark .divide-gray-200 > * { border-color: var(--ac-border); }
+.dark .text-slate-900, .dark .text-gray-900, .dark .text-slate-950, .dark .text-black, .dark .text-slate-800, .dark .text-gray-800,
+.dark .hover\:text-slate-900:hover, .dark .hover\:text-gray-900:hover { color: #f1f5f9 !important; }
+.dark .text-slate-700, .dark .text-gray-700, .dark .text-slate-600, .dark .text-gray-600,
+.dark .hover\:text-slate-700:hover, .dark .hover\:text-gray-700:hover, .dark .hover\:text-slate-600:hover { color: #cbd5e1 !important; }
+.dark .text-slate-500, .dark .text-gray-500, .dark .text-slate-400, .dark .text-gray-400 { color: #9fb0c6 !important; }
+.dark .text-red-600, .dark .text-red-700, .dark .text-red-800, .dark .text-red-900, .dark .text-red-950 { color: color-mix(in oklab, var(--color-red-400) 72%, white) !important; }
+.dark .text-orange-600, .dark .text-orange-700, .dark .text-orange-800, .dark .text-orange-900, .dark .text-orange-950 { color: color-mix(in oklab, var(--color-orange-400) 72%, white) !important; }
+.dark .text-amber-600, .dark .text-amber-700, .dark .text-amber-800, .dark .text-amber-900, .dark .text-amber-950 { color: color-mix(in oklab, var(--color-amber-400) 72%, white) !important; }
+.dark .text-yellow-600, .dark .text-yellow-700, .dark .text-yellow-800, .dark .text-yellow-900, .dark .text-yellow-950 { color: color-mix(in oklab, var(--color-yellow-400) 72%, white) !important; }
+.dark .text-lime-600, .dark .text-lime-700, .dark .text-lime-800, .dark .text-lime-900, .dark .text-lime-950 { color: color-mix(in oklab, var(--color-lime-400) 72%, white) !important; }
+.dark .text-green-600, .dark .text-green-700, .dark .text-green-800, .dark .text-green-900, .dark .text-green-950 { color: color-mix(in oklab, var(--color-green-400) 72%, white) !important; }
+.dark .text-emerald-600, .dark .text-emerald-700, .dark .text-emerald-800, .dark .text-emerald-900, .dark .text-emerald-950 { color: color-mix(in oklab, var(--color-emerald-400) 72%, white) !important; }
+.dark .text-teal-600, .dark .text-teal-700, .dark .text-teal-800, .dark .text-teal-900, .dark .text-teal-950 { color: color-mix(in oklab, var(--color-teal-400) 72%, white) !important; }
+.dark .text-cyan-600, .dark .text-cyan-700, .dark .text-cyan-800, .dark .text-cyan-900, .dark .text-cyan-950 { color: color-mix(in oklab, var(--color-cyan-400) 72%, white) !important; }
+.dark .text-sky-600, .dark .text-sky-700, .dark .text-sky-800, .dark .text-sky-900, .dark .text-sky-950 { color: color-mix(in oklab, var(--color-sky-400) 72%, white) !important; }
+.dark .text-blue-600, .dark .text-blue-700, .dark .text-blue-800, .dark .text-blue-900, .dark .text-blue-950 { color: color-mix(in oklab, var(--color-blue-400) 72%, white) !important; }
+.dark .text-indigo-600, .dark .text-indigo-700, .dark .text-indigo-800, .dark .text-indigo-900, .dark .text-indigo-950 { color: color-mix(in oklab, var(--color-indigo-400) 72%, white) !important; }
+.dark .text-violet-600, .dark .text-violet-700, .dark .text-violet-800, .dark .text-violet-900, .dark .text-violet-950 { color: color-mix(in oklab, var(--color-violet-400) 72%, white) !important; }
+.dark .text-purple-600, .dark .text-purple-700, .dark .text-purple-800, .dark .text-purple-900, .dark .text-purple-950 { color: color-mix(in oklab, var(--color-purple-400) 72%, white) !important; }
+.dark .text-fuchsia-600, .dark .text-fuchsia-700, .dark .text-fuchsia-800, .dark .text-fuchsia-900, .dark .text-fuchsia-950 { color: color-mix(in oklab, var(--color-fuchsia-400) 72%, white) !important; }
+.dark .text-pink-600, .dark .text-pink-700, .dark .text-pink-800, .dark .text-pink-900, .dark .text-pink-950 { color: color-mix(in oklab, var(--color-pink-400) 72%, white) !important; }
+.dark .text-rose-600, .dark .text-rose-700, .dark .text-rose-800, .dark .text-rose-900, .dark .text-rose-950 { color: color-mix(in oklab, var(--color-rose-400) 72%, white) !important; }
+.dark .hover\:text-emerald-600:hover, .dark .hover\:text-emerald-700:hover, .dark .group:hover .group-hover\:text-emerald-600 { color: var(--color-emerald-400) !important; }
+.dark input:not([type="color"]):not([type="range"]), .dark select, .dark textarea { background-color: #0f172a; color: #e2e8f0; border-color: #334155; }
+.dark ::placeholder { color: #8494aa; }
+.dark .md\:ml-64 h1 { color: #f1f5f9 !important; }
+.dark .md\:ml-64 table thead { background-color: #0f172a; }
 .dark table tbody tr:hover { background-color: rgba(16, 185, 129, 0.08); }
-.dark .bg-emerald-50,
-.dark .bg-green-50 { background-color: rgba(16, 185, 129, 0.12) !important; }
-.dark .bg-red-50 { background-color: rgba(239, 68, 68, 0.12) !important; }
-.dark .bg-amber-50 { background-color: rgba(245, 158, 11, 0.12) !important; }
-.dark .bg-blue-50 { background-color: rgba(59, 130, 246, 0.12) !important; }
+.dark .ac-card-hover:hover { border-color: #3b4a62; }
+.dark .ac-skeleton { background: linear-gradient(90deg, #1e293b 0px, #273449 120px, #1e293b 240px); background-size: 800px 100%; }
+.dark [class*="border-slate-200/"], .dark [class*="border-gray-200/"] { border-color: var(--ac-border); }
+html.dark, .dark * { scrollbar-color: #475569 transparent; }
+.dark *::-webkit-scrollbar-thumb { background: #475569; background-clip: padding-box; }
+/* The logo is made for a light page */
+.dark .ac-logo { background: #fff; border-radius: 0.6rem; padding: 2px 8px; }
+.dark .Toastify__toast { background: #1e293b; color: #f1f5f9; }
+.dark .Toastify__close-button { color: #f1f5f9; }
+/* Chats, like WhatsApp's own dark look */
+.dark .bg-\[\#f0f2f5\], .dark .bg-\[\#f7f9f8\], .dark .bg-\[\#f2fff7\], .dark .bg-\[\#f5fff9\] { background-color: #0f172a !important; }
+.dark .bg-\[\#efeae2\], .dark .bg-\[\#e5ddd5\], .dark .ac-chat-bg { background-color: #0b141a !important; }
+.dark .bg-\[\#D9FDD3\], .dark .bg-\[\#d9fdd3\], .dark .bg-\[\#e7f7e1\] { background-color: #064e40 !important; }
+.dark .border-\[\#ced0d4\], .dark .border-\[\#c8fdc6\] { border-color: var(--ac-border) !important; }
+.dark .text-\[\#050505\], .dark .text-\[\#032a1a\] { color: #f1f5f9 !important; }
+.dark .text-\[\#65676b\], .dark .text-\[\#00376b\] { color: #9fb0c6 !important; }
+/* The workflow editor */
+.dark .bg-dots { background-image: radial-gradient(#334155 1px, transparent 1px); }
+.dark .react-flow__controls-button { background: #1e293b; border-color: #334155; fill: #e2e8f0; }
+.dark .react-flow__minimap { background-color: #0f172a; }
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -453,13 +487,3 @@ body.ac-editor-fullscreen .chatbot-window {
     scroll-behavior: auto !important;
   }
 }
-
-
-
-
-
-
-
-
-
-

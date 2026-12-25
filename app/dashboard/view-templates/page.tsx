@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 function templateEditBlocker(tpl: any): string | null {
   const comps: any[] = tpl?.components || [];
   // Commerce templates created in AllChat open in E-commerce → WhatsApp Templates instead.
+  if (tpl?.commerce?.kind === "LTO") return "A limited-time offer can't be changed. Please make a new one in Messaging → Limited-time Offer.";
   if (tpl?.commerce) return null;
   if (comps.some((c) => !["HEADER", "BODY", "FOOTER", "BUTTONS"].includes(c.type)))
     return "This carousel wasn't created in this app, so it can't be edited here.";

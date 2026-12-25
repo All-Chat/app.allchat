@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { chatMatch } from "@/lib/number-owners";
 import Message from "@/models/Message";
+import { onlyChats } from "@/lib/rights";
 import User from "@/models/User";
 import ChatStar from "@/models/ChatStar";
 import ChatTransfer from "@/models/ChatTransfer";
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
     phone = phone.replace(/\+/g, "");
 
     const currentUser = await User.findById(session.user.id)
-      .select("whatsappNumbers isTenant tenantId parentTenantId")
+      .select("whatsappNumbers isTenant tenantId parentTenantId noRights")
       .lean();
     if (!currentUser) {
       return NextResponse.json({ success: false, messages: [] }, { status: 404 });
@@ -89,8 +90,11 @@ export async function GET(req: Request) {
       targetUserIds = userIdsArray;
     }
 
+    const only = await onlyChats(currentUser, String(tenantIdToSearch || currentUser._id));
+    if (only && !only.has(phone.replace(/\D/g, ""))) return NextResponse.json({ success: false, messages: [], message: "This chat belongs to another person of your team." }, { status: 403 });
+
     // ✅ STEP 3: Check if this chat was transferred to the current user
-    const transferRecord = await ChatTransfer.findOne({ phone }).lean();
+    const transferRecord = await ChatTransfer.findOne({ tenantId: String(tenantIdToSearch || currentUser._id), phone }).lean();
     const isTransferredToMe =
       transferRecord && transferRecord.transferredTo.toString() === session.user.id;
 
@@ -123,7 +127,12 @@ export async function GET(req: Request) {
     };
 
     // ✅ STEP 6: Fetch messages
-    const found = await Message.find(filter).sort({ createdAt: 1 }).lean();
+    // Live Chat asks for the newest ones only (`limit`), and for older ones when somebody scrolls up (`before`)
+    const most = Math.min(5000, Math.max(0, Number(searchParams.get("limit")) || 0)), before = new Date(searchParams.get("before") || NaN);
+    if (!isNaN(+before)) filter.createdAt = { $lt: before };
+    const found = most ? (await Message.find(filter).sort({ createdAt: -1 }).limit(most + 1).lean()).reverse() : await Message.find(filter).sort({ createdAt: 1 }).lean();
+    const older = !!most && found.length > most;
+    if (older) found.shift();
     // Each dashboard with the number has its own copy of an incoming message: show it once
     const seen = new Set<string>();
     const messages = found.filter((m) => {
@@ -137,7 +146,11 @@ export async function GET(req: Request) {
     const values = await sentVariables(messages);
     const stars = new Set((await ChatStar.find({ tenantId: String(tenantIdToSearch || currentUser._id), phone: phone.replace(/\D/g, "") }).select("key").lean<{ key: string }[]>()).map((s) => s.key));
 
+    const writers = [...new Set(messages.map((m) => m.sentBy).filter((id): id is string => !!id && mongoose.isValidObjectId(id)))];
+    const names = new Map((writers.length ? await User.find({ _id: { $in: writers } }).select("name").lean() : []).map((u: any) => [String(u._id), u.name]));
     const mapped = messages.map((m) => ({
+      byName: m.sentBy ? names.get(m.sentBy) || undefined : undefined,
+      source: m.direction === "out" ? m.source || undefined : undefined,
       _id: m._id,
       phone: m.phone,
       text: m.text,
@@ -167,7 +180,7 @@ export async function GET(req: Request) {
       senderNumber: m.senderNumber || undefined,
     }));
 
-    return NextResponse.json({ success: true, messages: mapped });
+    return NextResponse.json({ success: true, messages: mapped, older });
   } catch (error) {
     console.error("Error in /api/chat:", error);
     return NextResponse.json({ success: false, messages: [] }, { status: 500 });

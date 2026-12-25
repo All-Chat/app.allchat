@@ -172,6 +172,7 @@ export default function CreateCampaign() {
         }
       }
     } catch (error) { console.error("Failed to fetch settings", error); }
+    finally { setSettingsLoaded(true); }
   };
 
   const chooseSender = (id: string) => {
@@ -230,6 +231,83 @@ export default function CreateCampaign() {
     segmentParamDone.current = true;
     handleSegmentSelect(id);
   }, [optLoaded]);
+
+  // "Copy" on the campaign list: /campaigns/create?copy=<id> fills everything in; nothing is saved or sent yet.
+  const [copyFrom, setCopyFrom] = useState<any>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const id = new URLSearchParams(window.location.search).get("copy");
+    if (!id) return;
+    fetch(`/api/campaigns/list?editId=${encodeURIComponent(id)}`)
+      .then((r) => r.json())
+      .then(async (d) => {
+        if (!d.success || !d.campaigns?.[0]) return toast.error(d.message || "The campaign could not be copied");
+        const c = d.campaigns[0], people = new URLSearchParams(window.location.search).get("people");
+        if (!people) return setCopyFrom(c);
+        // "Send again": only the people of one group
+        const g = await fetch(`/api/campaigns/again?id=${encodeURIComponent(id)}&group=${encodeURIComponent(people)}`).then((r) => r.json());
+        if (!g.success) return toast.error(g.message || "The people could not be loaded");
+        const wanted = new Set<string>(g.phones), places = (c.phoneNumbers as string[]).map((p, i) => (wanted.has(p) ? i : -1)).filter((i) => i >= 0);
+        const pick = (list?: any[]) => (list?.length ? places.map((i) => list[i]) : list);
+        setCopyFrom({ ...c, again: true, phoneNumbers: pick(c.phoneNumbers), names: pick(c.names), mappedVariables: pick(c.mappedVariables), additionalFieldsData: pick(c.additionalFieldsData) });
+      })
+      .catch(() => toast.error("The campaign could not be copied"));
+  }, [status]);
+  useEffect(() => {
+    if (!copyFrom || !optLoaded || !settingsLoaded || !templates.length) return;
+    // Another number can have other templates: choose it first, this runs again when they are loaded
+    if (copyFrom.senderPhoneId && copyFrom.senderPhoneId !== senderRef.current && senders.some((s) => s.id === copyFrom.senderPhoneId)) return chooseSender(copyFrom.senderPhoneId);
+    setCopyFrom(null);
+    applyCopy(copyFrom);
+  }, [copyFrom, optLoaded, settingsLoaded, templates, senders]);
+
+  const applyCopy = async (c: any) => {
+    const tpl = templates.find((t: any) => t.name === c.templateName && t.language === (c.languageCode || "en"));
+    if (tpl) {
+      handleTemplateSelect(c.templateName, tpl.language);
+      if (c.variables?.length) setVariables((v) => v.map((_, i) => c.variables[i] || ""));
+      if (c.generateOtp) { setUseRandomOtp(true); setOtpLength(c.otpLength || 4); }
+      // A photo uploaded for the old campaign is only kept by WhatsApp for some weeks, so it is chosen again
+      if (c.mediaUrl && !/^\d+$/.test(c.mediaUrl)) setMediaUrl(c.mediaUrl);
+      else if (c.mediaUrl) setMediaInputType("upload");
+    } else toast.warn(`The template "${c.templateName}" is not there any more. Please choose another one.`);
+    setTrackLinks(!!c.trackLinks);
+
+    // The people go in like an uploaded file, so tags to leave out and every other choice still work
+    const boxes = Math.max(0, ...(c.mappedVariables || []).map((r: string[]) => r?.length || 0));
+    const extra: string[] = c.additionalFields || [];
+    const heads = ["Phone", "Name", ...Array.from({ length: boxes }, (_, i) => `Box ${i + 1}`)];
+    const names = extra.map((f) => { let n = f; while (heads.includes(n)) n += " "; heads.push(n); return n; });
+    const rows: string[][] = (c.phoneNumbers || []).map((p: string, i: number) => [`+${String(p).replace(/\D/g, "")}`, c.names?.[i] || "", ...Array.from({ length: boxes }, (_, j) => c.mappedVariables?.[i]?.[j] || ""), ...extra.map((_, j) => c.additionalFieldsData?.[i]?.[j] || "")]);
+    const varCols = Array.from({ length: boxes }, (_, i) => `Box ${i + 1}`);
+    setFileName(`People of "${c.name}"`);
+    setFileHeaders(heads);
+    setFileRows(rows);
+    setSelectedPhoneCol("Phone");
+    setSelectedNameCol("Name");
+    setSelectedVarCols((old) => (boxes ? varCols : old));
+    setAdditionalFields(names);
+    setUploadStep(2);
+    setInputMethod("file");
+    const found = cleanAndValidateNumbers(rows.map((r) => r[0]), rows.map((r) => r[1]), rows, boxes ? varCols.map((h) => heads.indexOf(h)) : [], names.map((h) => heads.indexOf(h)), excludedTagNumbers);
+    setRawNumbers(found.finalNumbers);
+    setRawNames(found.finalNames);
+    setRawVariables(boxes ? found.finalVariables : []);
+    setAdditionalFieldsData(found.finalAdditionalData);
+
+    // The first free name: "Diwali (copy)", "Diwali (copy 2)"…
+    const word = c.again ? "again" : "copy", base = String(c.name).replace(/ \((?:copy|again)(?: \d+)?\)$/, "");
+    for (let i = 1; i <= 20; i++) {
+      const name = `${base} (${word}${i > 1 ? ` ${i}` : ""})`;
+      const d = await fetch(`/api/campaigns/list?check=${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => ({}));
+      if (d.exists && i < 20) continue;
+      setCampaignName(name);
+      setNameStatus(d.success && !d.exists ? "available" : "idle");
+      break;
+    }
+    toast.success(c.again ? `Ready for ${rows.length} people. Check everything, then save it.` : "Copied. Check everything, then save it.");
+  };
 
   const handleCampaignNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
@@ -411,7 +489,9 @@ export default function CreateCampaign() {
     setSelectedTemplate(tmpl);
 
     const headerComp = tmpl.components?.find((c: any) => c.type === "HEADER");
-    const hFormat = headerComp?.format || "TEXT";
+    // An offer template brings its own photo and code (lib/offers.ts)
+    const isOffer = tmpl.commerce?.kind === "LTO";
+    const hFormat = (!isOffer && headerComp?.format) || "TEXT";
     setHeaderFormat(hFormat);
     setHeaderText(headerComp?.text || "");
 
@@ -902,7 +982,7 @@ export default function CreateCampaign() {
                       value={`${t.name}|${t.language}`}
                       disabled={String(t.status || "APPROVED").toUpperCase() !== "APPROVED"}
                     >
-                      {t.name} ({t.language || "N/A"}){t.commerce?.kind ? " [SHOP]" : ""}
+                      {t.name} ({t.language || "N/A"}){t.commerce?.kind === "LTO" ? " [OFFER]" : t.commerce?.kind ? " [SHOP]" : ""}
                       {String(t.status || "APPROVED").toUpperCase() !== "APPROVED" ? ` - ${String(t.status).replace(/_/g, " ")}` : ""}
                     </option>
                   ))}
@@ -994,7 +1074,7 @@ export default function CreateCampaign() {
                           <div className="border-t border-slate-100">
                             {buttons.map((btn, i) => (
                               <div key={i} className={`py-2.5 text-center text-emerald-700 font-medium text-xs hover:bg-slate-50 cursor-pointer ${i < buttons.length - 1 ? "border-b border-slate-100" : ""}`}>
-                                {btn.type === "QUICK_REPLY" && btn.text}{btn.type === "URL" && (btn.text || "Visit Link")}{btn.type === "PHONE_NUMBER" && (btn.text || "Call Us")}
+                                {btn.type === "COPY_CODE" && "Copy offer code"}{btn.type === "QUICK_REPLY" && btn.text}{btn.type === "URL" && (btn.text || "Visit Link")}{btn.type === "PHONE_NUMBER" && (btn.text || "Call Us")}
                               </div>
                             ))}
                           </div>

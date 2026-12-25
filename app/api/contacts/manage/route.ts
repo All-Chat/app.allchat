@@ -6,6 +6,7 @@
  * PATCH  bulk actions on { ids }: addTag / removeTag
  * DELETE bulk delete { ids }
  */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import mongoose from "mongoose";
@@ -43,6 +44,7 @@ export async function GET(req: Request) {
     const page = Math.max(1, Number(sp.get("page")) || 1);
     const limit = Math.min(200, Math.max(1, Number(sp.get("limit")) || 25));
     const all = sp.get("all") === "1"; // export: every matching contact
+    if (all) { const no = await rightGuard("export"); if (no) return no; }
 
     const query: any = { userId: { $in: a.userIds } };
     if (q) {
@@ -85,6 +87,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const a = await auth();
@@ -174,6 +178,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const a = await auth();
@@ -192,6 +198,8 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const forbidden = await rightGuard("contacts");
+  if (forbidden) return forbidden;
   try {
     await connectDB();
     const a = await auth();

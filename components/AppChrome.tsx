@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowUp } from "lucide-react";
+import "@/components/phone/install"; // remembers from the start that the site can be installed
 
 /** Thin animated progress bar shown while navigating between pages. */
 export function RouteProgress() {

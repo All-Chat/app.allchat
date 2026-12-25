@@ -69,6 +69,19 @@ import {
   RadioTower,
   Settings2,
   IndianRupee,
+  Timer,
+  Star,
+  Gift,
+  Scissors,
+  Moon,
+  TicketCheck,
+  Phone,
+  Split,
+  Headset,
+  HandCoins,
+  WandSparkles,
+  CalendarSync,
+  Smartphone,
 } from "lucide-react";
 import { MetaIcon } from "@/components/meta/BrandIcons";
 
@@ -105,6 +118,27 @@ export const categories: NavCategory[] = [
     ],
   },
   {
+    title: "Customer Support",
+    icon: Headset,
+    items: [
+      { name: "Chat Settings", icon: SlidersHorizontal, href: "/chat-settings" },
+      { name: "Phone App", icon: Smartphone, href: "/phone-app" },
+      { name: "Tickets", icon: TicketCheck, href: "/tickets" },
+      { name: "WhatsApp Calls", icon: Phone, href: "/calls" },
+      { name: "Away Message", icon: Moon, href: "/away" },
+      { name: "Chat Ratings", icon: Star, href: "/ratings" },
+    ],
+  },
+  {
+    title: "Sales & Reviews",
+    icon: HandCoins,
+    items: [
+      { name: "Quotations", icon: ReceiptText, href: "/quotations" },
+      { name: "Loyalty Points", icon: Gift, href: "/loyalty" },
+      { name: "Google Reviews", icon: Star, href: "/google-reviews" },
+    ],
+  },
+  {
     title: "Telegram",
     icon: Send,
     items: [
@@ -121,6 +155,16 @@ export const categories: NavCategory[] = [
       { name: "Create Campaign", icon: PlusCircle, href: "/campaigns/create" },
       { name: "Campaign Lists", icon: ListChecks, href: "/campaigns/list" },
       { name: "Reports & Analytics", icon: BarChart3, href: "/campaigns/reports" },
+    ],
+  },
+  {
+    title: "Campaign Tools",
+    icon: WandSparkles,
+    items: [
+      { name: "Repeating Campaigns", icon: CalendarSync, href: "/campaigns/repeat" },
+      { name: "Campaign Test (A/B)", icon: Split, href: "/campaigns/ab-test" },
+      { name: "Limited-time Offer", icon: Timer, href: "/dashboard/offer-template" },
+      { name: "Link Shortener", icon: Scissors, href: "/links" },
     ],
   },
   {

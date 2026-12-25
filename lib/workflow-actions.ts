@@ -25,6 +25,9 @@ import { computeNextRunAt } from "@/lib/drip";
 import { getScopeUserIds } from "@/lib/segments";
 import { appendRowToGoogleSheet } from "@/lib/googleSheetSync";
 
+import { businessHours, fillVars, textTest } from "@/lib/workflow-logic";
+export { exitTargets, textTest } from "@/lib/workflow-logic";
+
 const META_API_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || "v21.0";
 
 export const ACTION_STEP_TYPES = [
@@ -38,6 +41,7 @@ export const ACTION_STEP_TYPES = [
   "pipeline_node",
   "sheet_node",
   "webhook_node",
+  "ticket_node",
 ] as const;
 
 export function isActionStep(stepType: string | undefined | null) {
@@ -73,14 +77,6 @@ function tooManyHops(key: string) {
   return h.n > 40;
 }
 
-/** Targets of one exit; Tag / Opt-out steps first so they run before the next message. */
-export function exitTargets(step: any, steps: Record<string, any>, handle: string): string[] {
-  const raw = step?.outputs?.[handle];
-  const list: string[] = (Array.isArray(raw) ? raw : raw ? [raw] : []).filter((id: string) => steps[id]);
-  const side = (id: string) => ["tag_node", "opt_in_node", "remove_tag_node"].includes(steps[id]?.stepType);
-  return [...list.filter(side), ...list.filter((id) => !side(id))];
-}
-
 // ---------------------------------------------------------------------------
 // Contact helpers
 // ---------------------------------------------------------------------------
@@ -105,21 +101,6 @@ async function lastIncomingText(userId: string, phone: string) {
   return String(m?.text || "");
 }
 
-/** Fill {{name}}, {{phone}}, {{message}}, {{date}}, {{time}} and {{field:key}}. */
-function fillVars(text: string, v: { name: string; phone: string; message: string; fields: Record<string, any> }) {
-  const now = new Date();
-  return String(text || "")
-    .replace(/\{\{\s*field:([^}]+?)\s*\}\}/gi, (_m, k) => {
-      const val = v.fields?.[String(k).trim()];
-      return val == null ? "" : String(val);
-    })
-    .replace(/\{\{\s*name\s*\}\}/gi, v.name || "Customer")
-    .replace(/\{\{\s*phone\s*\}\}/gi, v.phone)
-    .replace(/\{\{\s*message\s*\}\}/gi, v.message)
-    .replace(/\{\{\s*date\s*\}\}/gi, now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }))
-    .replace(/\{\{\s*time\s*\}\}/gi, now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }));
-}
-
 async function loadVars(ctx: ActionCtx) {
   const contact: any = await findContact(ctx.userId, ctx.phone);
   return {
@@ -136,24 +117,6 @@ async function loadVars(ctx: ActionCtx) {
 // ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
-/** One text rule of a Condition step. */
-export function textTest(actual: string, op: string, expected: string) {
-  const a = String(actual ?? "").trim().toLowerCase();
-  const e = String(expected ?? "").trim().toLowerCase();
-  switch (op) {
-    case "equals": return a === e;
-    case "not_equals": return a !== e;
-    case "contains": return e !== "" && a.includes(e);
-    case "not_contains": return e === "" || !a.includes(e);
-    case "starts_with": return a.startsWith(e);
-    case "is_empty": return a === "";
-    case "not_empty": return a !== "";
-    case "greater": return Number(a) > Number(e);
-    case "less": return Number(a) < Number(e);
-    default: return false;
-  }
-}
-
 type Rule = { field: string; op: string; value?: string; key?: string };
 
 async function runCondition(step: any, ctx: ActionCtx): Promise<ActionResult> {
@@ -195,28 +158,6 @@ async function runCondition(step: any, ctx: ActionCtx): Promise<ActionResult> {
   for (const r of rules) results.push(await check(r));
   const pass = cfg.match === "any" ? results.some(Boolean) : results.every(Boolean);
   return { handle: pass ? "yes" : "no" };
-}
-
-function runBusinessHours(step: any): ActionResult {
-  const cfg = step.config || {};
-  const tz = cfg.timezone || "Asia/Kolkata";
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(new Date());
-  const day = (parts.find((p) => p.type === "weekday")?.value || "").slice(0, 3).toLowerCase();
-  const hh = Number(parts.find((p) => p.type === "hour")?.value || 0);
-  const mm = Number(parts.find((p) => p.type === "minute")?.value || 0);
-  const now = hh * 60 + mm;
-  const today = (cfg.days || {})[day];
-  if (!today?.enabled) return { handle: "closed" };
-  const toMin = (s: string) => {
-    const [h, m] = String(s || "0:0").split(":").map(Number);
-    return (h || 0) * 60 + (m || 0);
-  };
-  const open = toMin(today.open || "09:00");
-  const close = toMin(today.close || "18:00");
-  // Overnight hours (e.g. 20:00 → 02:00) wrap past midnight.
-  const inside = open <= close ? now >= open && now < close : now >= open || now < close;
-  return { handle: inside ? "open" : "closed" };
 }
 
 function runSplit(step: any): ActionResult {
@@ -471,7 +412,7 @@ export async function runActionStep(step: any, ctx: ActionCtx): Promise<ActionRe
   try {
     switch (step.stepType) {
       case "condition_node": return await runCondition(step, ctx);
-      case "business_hours_node": return runBusinessHours(step);
+      case "business_hours_node": return { handle: businessHours(step.config) };
       case "split_node": return runSplit(step);
       case "goto_node": return await runGoto(step, ctx);
       case "send_template_node": return await runSendTemplate(step, ctx);
@@ -480,6 +421,10 @@ export async function runActionStep(step: any, ctx: ActionCtx): Promise<ActionRe
       case "pipeline_node": return await runPipeline(step, ctx);
       case "sheet_node": return await runSheet(step, ctx);
       case "webhook_node": return await runWebhook(step, ctx);
+      case "ticket_node": {
+        const r = await (await import("@/lib/ticket-step")).startTicketStep(step, ctx);
+        return r === "waiting" ? null : { handle: r };
+      }
       default: return null;
     }
   } catch (e: any) {

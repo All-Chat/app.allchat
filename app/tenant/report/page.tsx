@@ -2,12 +2,13 @@
 
 /** Team → Team Report: how many Live Chat chats each person handled and how fast they answered (lib/team-report.ts). */
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, Gauge, Loader2 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import PageHeader from "@/components/ui/PageHeader";
 
 type Member = { id: string; name: string; owner: boolean; chats: number; replies: number; answered: number; usualMs: number | null; within5: number | null; given: number };
-type Data = { since: string | null; cut: boolean; everyone: boolean; members: Member[]; others: { replies: number } | null };
+type Data = { since: string | null; cut: boolean; everyone: boolean; members: Member[]; others: { replies: number } | null; waiting?: { count: number; long: number; list: { phone: string; number: string; name: string; text: string; since: string }[] } };
 type Key = "name" | "chats" | "replies" | "usualMs" | "within5" | "given";
 
 const PERIODS: [number, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];
@@ -35,6 +36,9 @@ export default function TeamReportPage() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const [allWaiting, setAllWaiting] = useState(false);
+  /** When the page got its data, so the waiting times fit */
+  const [now, setNow] = useState(0);
   const [sort, setSort] = useState<{ key: Key; up: boolean }>({ key: "chats", up: false });
 
   useEffect(() => {
@@ -45,6 +49,7 @@ export default function TeamReportPage() {
         if (!on) return;
         if (!d.success) throw new Error(d.message);
         setData(d);
+        setNow(Date.now());
         setError("");
       })
       .catch((e) => on && setError(e.message || "Could not load the report. Please try again."))
@@ -81,6 +86,14 @@ export default function TeamReportPage() {
           {data && (
             <>
               {nothing && <p className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">No replies are counted in this time yet. Counting starts with the first reply that someone sends in Live Chat after this report was added.</p>}
+              {data.waiting && (
+                <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h2 className="font-bold text-slate-900">Waiting for an answer now: {data.waiting.count}</h2>
+                  <p className="text-sm text-slate-600">{!data.waiting.count ? "Nobody is waiting. Well done!" : data.waiting.long ? `${data.waiting.long} of them for more than one hour. The longest wait is first.` : "Nobody waits longer than one hour."}</p>
+                  {!!data.waiting.list.length && <ul className="mt-2 divide-y divide-slate-100">{data.waiting.list.slice(0, allWaiting ? 30 : 5).map((w) => { const ms = Math.max(0, now - new Date(w.since).getTime()); return <li key={`${w.number}:${w.phone}`}><Link href={`/chat?phone=${w.phone}&number=${w.number}`} className="flex items-center gap-3 rounded-lg py-2 text-sm hover:bg-slate-50"><span className="min-w-0 flex-1"><b className="block truncate text-slate-900">{w.name}</b><span className="block truncate text-slate-600">{w.text}</span></span><span className={`shrink-0 font-semibold ${ms > 3600_000 ? "text-red-700" : "text-slate-700"}`}>{wait(ms)}</span></Link></li>; })}</ul>}
+                  {data.waiting.list.length > 5 && !allWaiting && <button onClick={() => setAllWaiting(true)} className="mt-2 text-sm font-semibold text-emerald-700 hover:underline">Show more</button>}
+                </section>
+              )}
               <section className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${busy ? "opacity-60" : ""}`}>
                 <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-sm">

@@ -1,3 +1,4 @@
+import { rightGuard } from "@/lib/rights";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -29,6 +30,8 @@ export async function GET(_: Request, ctx: Ctx) {
 
 /** A PDF as a form with `file`, or { url } for a website. The same website or file name again replaces the old text. */
 export async function POST(req: Request, ctx: Ctx) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   const who = await mine(ctx);
   if (!who) return fail("Agent not found", 404);
   const isFile = String(req.headers.get("content-type")).includes("multipart/");
@@ -59,6 +62,8 @@ export async function POST(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   const who = await mine(ctx);
   if (!who) return fail("Agent not found", 404);
   const source = new URL(req.url).searchParams.get("source") || "";

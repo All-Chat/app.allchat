@@ -5,6 +5,8 @@ import User from "@/models/User";
 import ChatTransfer from "@/models/ChatTransfer";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { assignChats } from "@/lib/assign";
+import { rightGuard } from "@/lib/rights";
 
 // GET: Check if chat is transferred
 export async function GET(req: Request) {
@@ -64,15 +66,13 @@ export async function POST(req: Request) {
 
     if (!tenantId) return NextResponse.json({ success: false, message: "No tenant context" }, { status: 400 });
 
-    await ChatTransfer.findOneAndUpdate(
-      { tenantId, phone: cleanPhone },
-      { 
-        transferredBy: session.user.id, 
-        transferredTo: targetUserId, 
-        transferredAt: new Date() 
-      },
-      { upsert: true, new: true }
-    );
+    const no = await rightGuard("assign");
+    if (no) return no;
+    try {
+      await assignChats(String(tenantId), [String(cleanPhone).replace(/\D/g, "")], String(targetUserId), session.user.id);
+    } catch (e) {
+      return NextResponse.json({ success: false, message: (e as Error).message }, { status: 400 });
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {

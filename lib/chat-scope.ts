@@ -8,6 +8,7 @@ import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
+import { onlyChats } from "@/lib/rights";
 import User from "@/models/User";
 
 export interface ScopeNumber {
@@ -27,10 +28,12 @@ export interface ChatScope {
   tenantId: string;
   userIds: mongoose.Types.ObjectId[];
   numbers: ScopeNumber[];
+  /** Only these chats (digits); null = all. See lib/rights.ts */
+  only: Set<string> | null;
 }
 
 const FIELDS =
-  "name email isTenant tenantId parentTenantId whatsappPhoneNumberId whatsappAccessToken wabaId whatsappNumbers";
+  "name email isTenant tenantId parentTenantId whatsappPhoneNumberId whatsappAccessToken wabaId whatsappNumbers noRights";
 
 export function numbersOf(user: any): ScopeNumber[] {
   const out: ScopeNumber[] = [];
@@ -81,6 +84,7 @@ export async function getChatScope(): Promise<ChatScope | null> {
     tenantId: tenant || String(me._id),
     userIds: team.map((u) => u._id),
     numbers,
+    only: await onlyChats(me, tenant || String(me._id)),
   };
 }
 
@@ -95,6 +99,7 @@ export function chatTarget(scope: ChatScope, phone: unknown, number: unknown) {
   if (p.length < 8 || p.length > 15) return { error: "A valid phone number is required", status: 400 } as const;
   const n = scope.numbers.find((x) => x.phoneNumberId === String(number || ""));
   if (!n) return { error: "This WhatsApp number is not in your account", status: 403 } as const;
+  if (scope.only && !scope.only.has(p)) return { error: "This chat belongs to another person of your team.", status: 403 } as const;
   return { phone: p, number: n } as const;
 }
 

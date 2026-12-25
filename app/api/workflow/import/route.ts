@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
@@ -39,6 +40,8 @@ const limitResponse = (resource: string, limitCheck: any) =>
   );
 
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   await connectDB();
 
   try {
@@ -48,7 +51,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json();
+    let body = await req.json();
+    // { copyOf: id } copies one of the user's own workflows. The copy starts switched off, so two don't answer at once.
+    if (body?.copyOf) {
+      const from: any = mongoose.isValidObjectId(body.copyOf) ? await Workflow.findOne({ _id: body.copyOf, userId }).lean() : null;
+      if (!from) return NextResponse.json({ success: false, message: "Workflow not found" }, { status: 404 });
+      body = { ...from, name: `${String(from.name || "Workflow").slice(0, 73)} (copy)`, active: false, resources: {}, copied: { number: from.wabaPhoneNumberId || null, label: from.wabaPhoneNumber || null, posts: from.comment?.posts || [] } };
+    }
     const { steps: rawSteps, rootStepId: rawRootId, resources = {}, wabaPhoneNumberId: bodyWabaPhoneNumberId } = body || {};
     const active = body?.active !== false;
 
@@ -216,6 +225,11 @@ export async function POST(req: Request) {
       if (!wabaPhoneNumberId && userDoc.whatsappPhoneNumberId) wabaPhoneNumberId = userDoc.whatsappPhoneNumberId;
     }
 
+    if (body.copied) {
+      wabaPhoneNumberId = body.copied.number || wabaPhoneNumberId;
+      wabaPhoneNumber = body.copied.label || wabaPhoneNumber;
+    }
+
     const wf = await Workflow.create({
       userId,
       tenantId,
@@ -224,7 +238,7 @@ export async function POST(req: Request) {
       wabaPhoneNumber,
       name: typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 80) : "Imported workflow",
       triggers,
-      ...(isSocialChannel(wabaPhoneNumberId) && body?.triggerType === "comment" ? { triggerType: "comment", comment: { ...commentSettings(body.comment), posts: [] } } : {}),
+      ...(isSocialChannel(wabaPhoneNumberId) && body?.triggerType === "comment" ? { triggerType: "comment", comment: { ...commentSettings(body.comment), posts: body.copied?.posts || [] } } : {}),
       steps,
       rootStepId,
       active,

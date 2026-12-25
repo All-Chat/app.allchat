@@ -9,9 +9,11 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { digits } from "@/lib/chat-scope";
-import { chatStates, cleanFilter, fits } from "@/lib/chat-state";
+import { chatStates, cleanFilter, fits, noStates } from "@/lib/chat-state";
 import { chatMatch } from "@/lib/number-owners";
 import Message from "@/models/Message";
+import ChatTransfer from "@/models/ChatTransfer";
+import { onlyChats } from "@/lib/rights";
 import User from "@/models/User";
 import Contact from "@/models/Contact"; 
 import { getServerSession } from "next-auth";
@@ -48,7 +50,7 @@ export async function GET(req: Request) {
     const search = searchParams.get("search") || "";
 
     const currentUser = await User.findById(session.user.id)
-      .select("whatsappNumbers isTenant tenantId parentTenantId")
+      .select("whatsappNumbers isTenant tenantId parentTenantId noRights")
       .lean();
     if (!currentUser)
       return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 404 });
@@ -154,11 +156,24 @@ export async function GET(req: Request) {
 
     // Open, Done or Blocked (only for one number)
     const filter = cleanFilter(searchParams.get("state"));
-    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId) : { done: new Set<string>(), blocked: new Set<string>(), pinned: new Set<string>() };
+    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId) : noStates();
+    // Who takes care of which chat; some people only see their own
+    const team = String(tenantIdToSearch || currentUser._id), given = new Map<string, string>();
+    for (const t of (await ChatTransfer.find({ tenantId: team }).select("phone transferredTo").lean()) as any[]) given.set(digits(t.phone), String(t.transferredTo));
+    const only = await onlyChats(currentUser, team);
+    if (only) allPhones = allPhones.filter((p) => only.has(digits(p)));
+    const who = searchParams.get("who") || "", tag = (searchParams.get("tag") || "").trim();
+    if (who) allPhones = allPhones.filter((p) => (who === "nobody" ? !given.has(digits(p)) : given.get(digits(p)) === (who === "me" ? session.user.id : who)));
+    if (tag) {
+      const tagged = new Set((await Contact.find({ userId: { $in: userIdsArray }, tags: tag }).select("phone").lean()).map((c: any) => digits(c.phone)));
+      allPhones = allPhones.filter((p) => tagged.has(digits(p)));
+    }
+    // How many chats have a message nobody has read
+    const unreadChats = [...states.unread.keys()].filter((p) => !states.blocked.has(p) && !states.later.has(p) && (!only || only.has(p))).length;
     if (filter !== "all") allPhones = allPhones.filter((p) => fits(filter, p, states));
 
     if (allPhones.length === 0)
-      return NextResponse.json({ success: true, chats: [], hasMore: false });
+      return NextResponse.json({ success: true, chats: [], hasMore: false, unreadChats });
 
     // ✅ STEP 5: Aggregate chats
     const aggregateMatch = { ...baseMatch, phone: { $in: allPhones } };
@@ -215,7 +230,10 @@ export async function GET(req: Request) {
 
     const hasMore = skip + rest.length < allPhones.length && rest.length === limit;
 
-    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)), pinned: isPinned(c.phone) })), hasMore });
+    const shown = chats.map((c) => digits(c.phone)), people: any[] = await Contact.find({ userId: { $in: userIdsArray }, phone: { $in: shown.flatMap((p) => [p, `+${p}`]) }, "tags.0": { $exists: true } }).select("phone tags").lean();
+    const tagsOf = new Map<string, string[]>();
+    for (const p of people) tagsOf.set(digits(p.phone), [...new Set([...(tagsOf.get(digits(p.phone)) || []), ...p.tags])].slice(0, 6));
+    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, tags: tagsOf.get(digits(c.phone)) || [], assignedTo: given.get(digits(c.phone)) || "", later: states.later.get(digits(c.phone)) || null, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)), pinned: isPinned(c.phone), unread: states.unread.get(digits(c.phone)) || 0 })), hasMore, unreadChats });
   } catch (error) {
     console.error("Error in /api/chats:", error);
     return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 500 });

@@ -12,6 +12,7 @@ import { BrandProvider } from "@/components/BrandProvider";
 import Chatbot from "@/components/Chatbot";
 import AccountAlerts from "@/components/AccountAlerts";
 import ReminderCenter from "@/components/ReminderCenter";
+import LiveAlerts from "@/components/live/LiveAlerts";
 import TermsGate from "@/components/TermsGate";
 import { RouteProgress, BackToTop, NetworkStatus } from "@/components/AppChrome";
 import { authOptions } from "@/lib/auth";
@@ -39,7 +40,8 @@ export async function generateMetadata(): Promise<Metadata> {
     description: brand.isWhiteLabel
       ? `${brand.name} — WhatsApp marketing and CRM`
       : "Automate WhatsApp Marketing with AI Powered CRM",
-    icons: { icon, apple: icon },
+    icons: { icon, apple: "/api/app-icon?size=180" },
+    appleWebApp: { capable: true, title: brand.name, statusBarStyle: "default" },
   };
 }
 
@@ -71,6 +73,8 @@ export default async function RootLayout({
             {!(brand.isWhiteLabel && brand.hideChatbot) && <Chatbot />}
 
             <ReminderCenter />
+
+            <LiveAlerts />
 
             <TermsGate />
 

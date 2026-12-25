@@ -3,12 +3,16 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Message from "@/models/Message";
 import ChatTransfer from "@/models/ChatTransfer";
+import ChatSetting from "@/models/ChatSetting";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { rightGuard } from "@/lib/rights";
 
 export async function DELETE(req: Request) {
   try {
+    const no = await rightGuard("deleteChats");
+    if (no) return no;
     await connectDB();
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) return NextResponse.json({ success: false }, { status: 401 });
@@ -42,6 +46,10 @@ export async function DELETE(req: Request) {
 
     await Message.deleteMany(filter);
     await ChatTransfer.deleteOne({ tenantId, phone });
+    // Nothing is left to read
+    const mine = await User.find({ _id: { $in: targetUserIds } }).select("whatsappPhoneNumberId whatsappNumbers.whatsappPhoneNumberId").lean<any[]>();
+    const numbers = mine.flatMap((u) => [u.whatsappPhoneNumberId, ...(u.whatsappNumbers || []).map((n: any) => n.whatsappPhoneNumberId)]).filter((id) => id && (!wabaId || wabaId === "all" || id === wabaId));
+    await ChatSetting.updateMany({ phoneNumberId: { $in: numbers }, phone: phone.replace(/\D/g, "") }, { $set: { unread: 0 } });
 
     return NextResponse.json({ success: true });
   } catch (error) {

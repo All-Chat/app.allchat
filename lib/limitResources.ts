@@ -15,6 +15,8 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "scheduledMessages", label: "Send Later Messages", group: "Live Chat", description: "Live Chat messages planned for a later time" },
   { key: "paymentLinks", label: "Payment Links", group: "Live Chat", description: "Razorpay payment links sent from Live Chat" },
   { key: "chatDownloads", label: "Chat Downloads", group: "Live Chat", description: "Chats downloaded as a text or Excel file" },
+  { key: "chatShares", label: "Locations & Contact Cards", group: "Live Chat", description: "Locations and contact cards sent from Live Chat" },
+  { key: "chatRatings", label: "Rating Requests", group: "Live Chat", description: "Messages that ask the customer to rate the chat" },
   { key: "whatsappAlerts", label: "WhatsApp Alerts", group: "Live Chat", description: "Low balance, number and template alerts sent to this account on WhatsApp" },
   // Telegram
   { key: "telegramBroadcasts", label: "Telegram Broadcasts", group: "Telegram", description: "Broadcasts sent to everyone who started the Telegram bot (drafts are free)" },
@@ -31,6 +33,7 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "storeMessages", label: "Store WhatsApp Messages", group: "E-commerce", description: "Order, COD, shipping and cart messages sent to store customers (wallet is charged as well)" },
   // Automation
   { key: "workflows", label: "Workflows", group: "Automation", description: "Automation workflow creation" },
+  { key: "workflowTests", label: "Workflow Tests", group: "Automation", description: "Tests opened in the workflow editor (nothing is sent)" },
   { key: "aiAgents", label: "AI Agents", group: "Automation", description: "AI Agent creation" },
   { key: "aiSources", label: "PDFs & Websites for AI", group: "Automation", description: "PDF files and websites an AI Agent reads to learn from" },
   { key: "aiSocialReplies", label: "AI Replies on Instagram & Facebook", group: "Automation", description: "Answers the AI Agent sends on Instagram and Messenger" },
@@ -43,8 +46,10 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "customFields", label: "Custom Fields", group: "Contacts", description: "Custom contact field creation" },
   { key: "optNumbers", label: "Opted-Out Numbers", group: "Contacts", description: "Opted-out contact numbers" },
   { key: "forms", label: "Forms", group: "Contacts", description: "Form creation" },
+  { key: "loyaltyMembers", label: "Loyalty Customers", group: "Contacts", description: "Customers who collect loyalty points" },
   // QR Codes
   { key: "smartQrs", label: "Smart QR Codes", group: "QR Codes", description: "Smart QR code creation" },
+  { key: "shortLinks", label: "Short Links", group: "Campaigns", description: "Short links made on the Link Shortener page" },
   // Sheets
   { key: "sheetSyncs", label: "Sheet Configurations", group: "Sheets", description: "Google Sheet sync configs" },
   { key: "sheetCampaigns", label: "Sheet Campaigns", group: "Sheets", description: "Sheet sync campaign creation" },
@@ -59,6 +64,25 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "commentWorkflows", label: "Instagram & Facebook Workflow Messages", group: "Social & Meta Ads", description: "Messages and comment answers sent by workflows, e.g. comment to message" },
   { key: "metaAdCampaigns", label: "Meta Ad Campaigns", group: "Social & Meta Ads", description: "Facebook & Instagram ad campaigns created from AllChat" },
   { key: "leadWhatsApp", label: "Lead Ads WhatsApp Messages", group: "Social & Meta Ads", description: "Automatic or manual WhatsApp messages sent to Lead Ads leads (wallet is charged as well)" },
+  { key: "messageAlerts", label: "New Message Alerts", group: "Live Chat", description: "Sound and pop-up when a customer writes (0 = off, any other number = on)" },
+  { key: "awayMessages", label: "Away Messages", group: "Live Chat", description: "Automatic answers sent while the business is closed" },
+  { key: "tickets", label: "Tickets", group: "Live Chat", description: "Tickets made for customers" },
+  { key: "quotations", label: "Quotations", group: "Live Chat", description: "Quotations sent in the chat" },
+  { key: "outgoingCalls", label: "Calls to Customers", group: "Live Chat", description: "WhatsApp calls that your side starts. Meta charges these by the minute, so they are off until you allow them" },
+  { key: "whatsappForms", label: "WhatsApp Forms", group: "Contacts", description: "Forms sent that open inside WhatsApp" },
+  { key: "abTests", label: "Campaign Tests (A/B)", group: "Campaigns", description: "Tests with two versions of a campaign" },
+  { key: "googleReplies", label: "Answers to Google Reviews", group: "Social & Meta Ads", description: "Answers written to Google reviews" },
+  { key: "autoShare", label: "Chats Shared by Themselves", group: "Live Chat", description: "New chats given to a team member by AllChat" },
+  { key: "chatButtons", label: "Messages with Buttons", group: "Live Chat", description: "Messages with buttons, and asking for a location" },
+  { key: "chatForwards", label: "Forwarded Messages", group: "Live Chat", description: "Messages sent on to other chats" },
+  { key: "chatSnoozes", label: "Chats for Later", group: "Live Chat", description: "Chats that come back at a chosen time" },
+  { key: "aiTextFixes", label: "AI Text Improvements", group: "Live Chat", description: "Messages corrected, made friendlier or shorter by AI" },
+  { key: "ticketAlerts", label: "Late Ticket Alerts", group: "Live Chat", description: "Alerts for tickets that are open too long" },
+  { key: "phoneDevices", label: "Phones and Computers with Alerts", group: "Live Chat", description: "Devices that get alerts also when AllChat is closed" },
+  { key: "dailySummaries", label: "Daily Summaries", group: "Live Chat", description: "The day in one message for the owner" },
+  { key: "teamRights", label: "Rights per Team Member", group: "Live Chat", description: "Forbid single things to a team member (0 = off, any other number = on)" },
+  { key: "repeatCampaigns", label: "Repeating Campaigns", group: "Campaigns", description: "Campaigns that are sent again every day, week or month" },
+  { key: "customerCap", label: "Offer Limit per Customer", group: "Campaigns", description: "Not too many offers for one customer (0 = off, any other number = on)" },
 ] as const;
 
 export type LimitResource = (typeof LIMIT_RESOURCE_DEFS)[number]["key"];
@@ -69,8 +93,13 @@ export const LIMIT_PERIODS = ["day", "month", "year", "total", "unlimited"] as c
 
 export type LimitValue = { max: number; period: string };
 
+/** Costs money at Meta, so an account has it only after the admin (or its reseller) sets a limit. */
+const OFF_AT_FIRST: string[] = ["outgoingCalls"];
+/** The limit of an account that nobody set one for. */
+export const firstLimit = (key: string): LimitValue => (OFF_AT_FIRST.includes(key) ? { max: 0, period: "total" } : { max: -1, period: "unlimited" });
+
 export function defaultLimits(): Record<LimitResource, LimitValue> {
-  return Object.fromEntries(LIMIT_RESOURCES.map((k) => [k, { max: -1, period: "unlimited" }])) as Record<
+  return Object.fromEntries(LIMIT_RESOURCES.map((k) => [k, firstLimit(k)])) as Record<
     LimitResource,
     LimitValue
   >;

@@ -10,24 +10,36 @@
 "use client";
 
 import { useBrand } from "@/components/BrandProvider";
-import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { Fragment, useEffect, useMemo, useState, useRef, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
 import { ChatMenu, DoneButton, setChatState } from "@/components/chat/ChatMenu";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Search, Send, Loader2, MessageSquare, CheckCheck,
-  MoreVertical, Paperclip, Smile, Mic, Phone, Video,
+  Paperclip, Smile, Mic, Phone, Video,
   FileText, ArrowDown, X, Lock, Tag, ExternalLink,
   Image as ImageIcon, ArrowLeft, ChevronDown, Radio, AlertCircle,
-  Check, Forward, Pin, Star, UserCheck, Users, Trash2, ShoppingBag,
+  Check, Forward, ListChecks, MessageSquarePlus, Pin, Star, UserCheck, Users, Trash2, ShoppingBag,
 } from "lucide-react";
 import ProductMessageModal from "@/components/ProductMessageModal";
 import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate, needsPreview } from "@/components/chat/fill";
+import { ContactModal, LocationModal, SharedCard } from "@/components/chat/ShareModals";
+import { CHAT_ACCEPT, chatFile, endingOf } from "@/lib/chat-files";
+import { readShared } from "@/lib/shared-card";
+import FormModal from "@/components/chat/FormModal";
+import QuoteModal from "@/components/quotes/QuoteModal";
+import TicketModal from "@/components/tickets/TicketModal";
+import AlertSettings from "@/components/live/AlertSettings";
+import { startWhatsAppCall } from "@/components/calls/CallWindow";
+import CustomerPanel from "@/components/chat/CustomerPanel";
+import FileQueue from "@/components/chat/FileQueue";
+import { AssignModal, BulkBar, NewChatModal, useTeam } from "@/components/chat/ListTools";
+import { ChoicesModal, ForwardModal, LaterModal, Lightbox, MessageInfo, ShortcutsModal } from "@/components/chat/MoreModals";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import VoiceRecorder from "@/components/chat/VoiceRecorder";
 import { PaymentModal, SendLaterModal, WaitingList } from "@/components/chat/LaterAndPay";
-import { ChatFind, Marks, MessageHits, MessageMenu, Quote, ReplyBar, type Hit } from "@/components/chat/MessageTools";
+import { ChatFind, Marks, MessageHits, MessageMenu, type MessageAction, Quote, ReplyBar, type Hit } from "@/components/chat/MessageTools";
 import { AiSwitch, call, ChatBanners, ComposerTools, NoteBubble, TemplateModal, useChatContext, windowText, type ChatNote } from "@/components/chat/ChatTools";
 import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
@@ -72,6 +84,9 @@ type Message = {
   reactionIn?: string;
   reactionOut?: string;
   starred?: boolean;
+  /** The team member who sent it, and which part of AllChat */
+  byName?: string;
+  source?: string;
   /** Private team note shown between the messages */
   note?: ChatNote;
 };
@@ -88,12 +103,24 @@ type Chat = {
   done?: boolean;
   blocked?: boolean;
   pinned?: boolean;
+  /** Messages nobody in the team has opened */
+  unread?: number;
+  tags?: string[];
+  assignedTo?: string;
+  /** "Remind me later" until then */
+  later?: string | null;
 };
 /** Pinned chats first, then the newest */
 const inOrder = (a: Chat, b: Chat) => Number(!!b.pinned) - Number(!!a.pinned) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
 
-type ChatFilter = "all" | "open" | "done" | "blocked";
-const FILTERS: [ChatFilter, string][] = [["all", "All"], ["open", "Open"], ["done", "Done"], ["blocked", "Blocked"]];
+/** The line under the name in the list */
+const lastLine = (text: string) => {
+  const s = readShared(text);
+  return s ? (s.type === "location" ? `📍 ${s.name || "Location"}` : `👤 ${s.name}`) : renderWhatsApp(text || "");
+};
+
+type ChatFilter = "all" | "unread" | "open" | "later" | "done" | "blocked";
+const FILTERS: [ChatFilter, string][] = [["all", "All"], ["unread", "Unread"], ["open", "Open"], ["later", "Later"], ["done", "Done"], ["blocked", "Blocked"]];
 
 type WhatsappNumber = {
   _id: string;
@@ -109,10 +136,18 @@ type ContactDetails = {
   profilePicUrl?: string;
 };
 
-type TeamMember = {
-  _id: string;
-  name: string;
+/** Texts that were started and not sent, for each chat, on this computer */
+const DRAFTS = "ac:drafts";
+const readDrafts = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(DRAFTS) || "{}"); } catch { return {}; } };
+const saveDraft = (key: string, text: string) => {
+  const all = readDrafts();
+  delete all[key];
+  const next = Object.fromEntries([...Object.entries(all), ...(text.trim() ? [[key, text]] : [])].slice(-60));
+  try { localStorage.setItem(DRAFTS, JSON.stringify(next)); } catch { /* private window */ }
+  return next;
 };
+/** How many messages are loaded at once */
+const PART = 150;
 
 /* ========================================================= *
    HELPER FUNCTIONS
@@ -184,20 +219,46 @@ export default function ChatPage() {
   /** A message to show as soon as its chat is loaded */
   const jumpTo = useRef("");
   const messageBox = useRef<HTMLTextAreaElement>(null);
-  const [extra, setExtra] = useState<"later" | "payment" | null>(null);
+  const [extra, setExtra] = useState<"later" | "payment" | "location" | "contact" | "quote" | "form" | "ticket" | "choices" | "snooze" | "assign" | "new" | "keys" | null>(null);
   const [activeChatData, setActiveChatData] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [isTyping, setIsTyping] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const textNow = useRef("");
+  const team = useTeam();
+  /** Whose chats, and with which tag */
+  const [who, setWho] = useState("");
+  const [tag, setTag] = useState("");
+  const [allTags, setAllTags] = useState<string[]>([]);
+  const narrow = useRef({ who: "", tag: "" });
+  /** Many chats at once; null = not choosing */
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadedFor = useRef("");
+  /** The chat whose whole history is wanted (searching in it, or jumping to an old message) */
+  const fullFor = useRef("");
+  const unreadAtOpen = useRef(0);
+  /** The first message nobody had read when the chat was opened */
+  const [newFrom, setNewFrom] = useState("");
+  const [photo, setPhoto] = useState("");
+  const [picked, setPicked] = useState<{ what: MessageAction; msg: Message } | null>(null);
+  /** Team members who have this chat open too */
+  const [here, setHere] = useState<{ name: string; typing: boolean }[]>([]);
+  const lastTyping = useRef(0);
+  const lastKey = useRef(0);
+  const selectedFile = files.length > 0;
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
 
   const [contactDetails, setContactDetails] = useState<Record<string, ContactDetails>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [chatFilter, setChatFilter] = useState<ChatFilter>("all");
+  const [unreadChats, setUnreadChats] = useState(0);
   const chatFilterRef = useRef<ChatFilter>("all");
   const [stateBusy, setStateBusy] = useState(false);
 
@@ -218,21 +279,19 @@ export default function ChatPage() {
   const [loadingMoreChats, setLoadingMoreChats] = useState(false);
 
   // Transfer Chat States
-  const [showTransferModal, setShowTransferModal] = useState(false);
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
-  const [selectedTransferUser, setSelectedTransferUser] = useState<string | null>(null);
   const [transferStatus, setTransferStatus] = useState<{ isTransferred: boolean; transferredToName?: string; transferredToId?: string } | null>(null);
   const [currentUserInfo, setCurrentUserInfo] = useState<{ id: string; isTenant: boolean } | null>(null);
 
   /* -------------------- REFS -------------------- */
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const prevMessageCount = useRef(0);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const chatListRef = useRef<HTMLDivElement>(null);
   const fetchedContacts = useRef<Set<string>>(new Set());
   const isFetchingChats = useRef(false);
-  const isFetchingMessages = useRef(false);
+  /** The chat whose messages are on their way; another chat never waits for it */
+  const isFetchingMessages = useRef("");
+  const [messagesReady, setMessagesReady] = useState(false);
   const isInitialLoad = useRef(false);
 
   const activeChatRef = useRef<string | null>(null);
@@ -300,20 +359,6 @@ export default function ChatPage() {
       console.error("Failed to fetch WhatsApp numbers:", err);
     } finally {
       setLoadingNumbers(false);
-    }
-  }, []);
-
-  /* -------------------- FETCH TEAM MEMBERS -------------------- */
-
-  const fetchTeamMembers = useCallback(async () => {
-    try {
-      const res = await fetch("/api/chat/team", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) setTeamMembers(data.members);
-      }
-    } catch (err) {
-      console.error("Failed to fetch team members:", err);
     }
   }, []);
 
@@ -434,7 +479,7 @@ export default function ChatPage() {
 
   const fetchTransferredChats = useCallback(async () => {
     // Transferred chats are shown in the full list only
-    if (chatFilterRef.current !== "all") return;
+    if (chatFilterRef.current !== "all" || narrow.current.who || narrow.current.tag) return;
     try {
       const res = await fetch("/api/chat/transfer/chats", { cache: "no-store" });
       if (res.ok) {
@@ -472,6 +517,9 @@ export default function ChatPage() {
       params.set("repliedOnly", "true");
       const filter = chatFilterRef.current;
       if (filter !== "all") params.set("state", filter);
+      const { who: whose, tag: tagged } = narrow.current;
+      if (whose) params.set("who", whose);
+      if (tagged) params.set("tag", tagged);
       
       // ✅ Send search query to API
       if (searchTerm) {
@@ -482,8 +530,9 @@ export default function ChatPage() {
       if (handleUnauthorized(res)) return;
       const data = await res.json();
       // The number was switched while this was loading: these chats belong to the old one.
-      if (selectedWabaRef.current !== selectedWabaId || chatFilterRef.current !== filter) return;
+      if (selectedWabaRef.current !== selectedWabaId || chatFilterRef.current !== filter || narrow.current.who !== whose || narrow.current.tag !== tagged) return;
 
+      if (typeof data.unreadChats === "number") setUnreadChats(data.unreadChats);
       if (data.success && Array.isArray(data.chats)) {
         const normalizedChats = data.chats.map((c: Chat) => ({
           ...c,
@@ -499,7 +548,7 @@ export default function ChatPage() {
           }
 
           // In Open, Done or Blocked a chat can also leave the list
-          if (isPolling && filter !== "all" && prev.length <= 20) return normalizedChats;
+          if (isPolling && (filter !== "all" || whose || tagged) && prev.length <= 20) return normalizedChats;
 
           if (isPolling) {
             const existingMap = new Map(prev.map((c) => [c._id, c]));
@@ -508,7 +557,7 @@ export default function ChatPage() {
             normalizedChats.forEach((c: Chat) => {
               if (existingMap.has(c._id)) {
                 const old = existingMap.get(c._id);
-                if (old && (old.lastMessage !== c.lastMessage || old.updatedAt !== c.updatedAt || old.done !== c.done || old.blocked !== c.blocked || old.pinned !== c.pinned)) {
+                if (old && (old.lastMessage !== c.lastMessage || old.updatedAt !== c.updatedAt || old.done !== c.done || old.blocked !== c.blocked || old.pinned !== c.pinned || old.unread !== c.unread || old.assignedTo !== c.assignedTo || old.later !== c.later || String(old.tags) !== String(c.tags))) {
                   existingMap.set(c._id, c);
                   hasChanged = true;
                 }
@@ -577,14 +626,16 @@ export default function ChatPage() {
 
   const loadMessages = useCallback(async () => {
     const currentActiveChat = activeChatRef.current;
-    if (!currentActiveChat || isFetchingMessages.current || !selectedWabaId) return;
-    isFetchingMessages.current = true;
+    if (!currentActiveChat || isFetchingMessages.current === currentActiveChat || !selectedWabaId) return;
+    isFetchingMessages.current = currentActiveChat;
     try {
       const cleanPhone = currentActiveChat.replace(/\+/g, "");
-      const params = new URLSearchParams({ phone: cleanPhone, whatsappPhoneNumberId: selectedWabaId, all: "1" });
+      const params = new URLSearchParams({ phone: cleanPhone, whatsappPhoneNumberId: selectedWabaId, all: "1", limit: String(PART) });
+      const full = fullFor.current === currentActiveChat, first = loadedFor.current !== currentActiveChat;
+      if (full) params.set("limit", "5000");
 
       const res = await fetch(`/api/chat?${params.toString()}`, { cache: "no-store" });
-      if (handleUnauthorized(res)) { isFetchingMessages.current = false; return; }
+      if (handleUnauthorized(res)) return;
       const data = await res.json();
 
       // Another chat was opened while this one was loading.
@@ -593,15 +644,18 @@ export default function ChatPage() {
       if (data.success) {
         const newMessages: Message[] = data.messages || [];
 
-        if (newMessages.length > prevMessageCount.current) {
-          const latest = newMessages[newMessages.length - 1];
-          if (latest.direction === "in") {
-            setIsTyping(true);
-            setTimeout(() => setIsTyping(false), 1500);
-          }
+        if (first || full) setHasOlder(!!data.older);
+        loadedFor.current = currentActiveChat;
+        setMessagesReady(true);
+        if (full) fullFor.current = "";
+        if (first && unreadAtOpen.current) {
+          const unread = newMessages.filter((m) => m.direction === "in").slice(-unreadAtOpen.current)[0];
+          setNewFrom(unread?._id || "");
+          unreadAtOpen.current = 0;
         }
-        prevMessageCount.current = newMessages.length;
-        setMessages(newMessages);
+        // Older messages that were loaded by scrolling up stay
+        const start = newMessages.length ? new Date(getMessageDate(newMessages[0])).getTime() : 0;
+        setMessages((prev) => (first || full ? newMessages : [...prev.filter((m) => new Date(getMessageDate(m)).getTime() < start), ...newMessages]));
 
         for (const msg of newMessages) {
           const templateName = msg.templateName;
@@ -643,9 +697,27 @@ export default function ChatPage() {
     } catch (err) {
       console.error("Failed to load messages:", err);
     } finally {
-      isFetchingMessages.current = false;
+      if (isFetchingMessages.current === currentActiveChat) isFetchingMessages.current = "";
     }
   }, [selectedWabaId]);
+
+  const loadOlder = async () => {
+    const chat = activeChatRef.current, first = messages[0], box = chatContainerRef.current;
+    if (!chat || !first || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const params = new URLSearchParams({ phone: chat.replace(/\+/g, ""), whatsappPhoneNumberId: selectedWabaId, all: "1", limit: String(PART), before: new Date(getMessageDate(first)).toISOString() });
+      const d = await call<{ success: boolean; messages: Message[]; older: boolean }>(`/api/chat?${params}`);
+      if (activeChatRef.current === chat) {
+        const before = box ? box.scrollHeight - box.scrollTop : 0;
+        setMessages((prev) => [...d.messages.filter((m) => !prev.some((x) => x._id === m._id)), ...prev]);
+        setHasOlder(d.older);
+        // The message somebody was reading stays where it is
+        requestAnimationFrame(() => { if (box) box.scrollTop = box.scrollHeight - before; });
+      }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "The older messages could not be loaded"); }
+    setLoadingOlder(false);
+  };
 
   /* -------------------- TRANSFER CHAT -------------------- */
 
@@ -668,23 +740,12 @@ export default function ChatPage() {
     if (activeChat) checkTransferStatus();
   }, [activeChat, checkTransferStatus]);
 
-  const handleTransferChat = async () => {
-    if (!activeChat || !selectedTransferUser) return;
-    try {
-      const res = await fetch("/api/chat/transfer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: activeChat, targetUserId: selectedTransferUser }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast.success("Chat transferred successfully!");
-        setShowTransferModal(false);
-        setSelectedTransferUser(null);
-        checkTransferStatus();
-        fetchTransferredChats();
-      } else { toast.error("Failed to transfer chat."); }
-    } catch { toast.error("Error transferring chat"); }
+  const giveTo = async (id: string) => {
+    if (!activeChat) return;
+    const r = await call<{ success: boolean; name: string }>("/api/chat/assign", "POST", { phone: activeChat.replace(/\D/g, ""), number: selectedWabaId, to: id });
+    toast.success(r.name ? `${r.name} takes care of this chat now` : "Nobody takes care of this chat now");
+    setChats((list) => list.map((c) => (c._id === activeChat ? { ...c, assignedTo: id } : c)));
+    checkTransferStatus();
   };
 
   const handleReclaimChat = async () => {
@@ -742,7 +803,6 @@ export default function ChatPage() {
     setMediaErrors({});
     fetchedTemplates.current.clear();
     setFetchedTemplateData({});
-    prevMessageCount.current = 0;
     setShowChatList(true);
     fetchedContacts.current.clear();
     setContactDetails({});
@@ -756,11 +816,10 @@ export default function ChatPage() {
   useEffect(() => {
     if (status === "authenticated") {
       fetchWhatsappNumbers();
-      fetchTeamMembers();
     } else if (status === "unauthenticated") {
       window.location.href = "/";
     }
-  }, [status, fetchWhatsappNumbers, fetchTeamMembers]);
+  }, [status, fetchWhatsappNumbers]);
 
   useEffect(() => {
     if (status === "authenticated" && !loadingNumbers && selectedWabaId) {
@@ -786,20 +845,36 @@ export default function ChatPage() {
   }, [searchQuery, selectedWabaId, loadChats]);
 
   useEffect(() => {
-    prevMessageCount.current = 0;
     setMessages([]);
     setShowProfile(false);
     setNoteMode(false);
     setShowEmoji(false);
     setReplyTo(null);
     setShowFind(false);
-    setText("");
+    setFiles([]);
+    setHasOlder(false);
+    setNewFrom("");
+    loadedFor.current = "";
+    setMessagesReady(false);
+    const key = `${selectedWabaId}:${activeChat}`;
+    setText(activeChat ? readDrafts()[key] || "" : "");
+    setDrafts(readDrafts());
     isInitialLoad.current = true;
     if (activeChat) {
       loadMessages();
       fetchContactDetails(activeChat.replace(/\D/g, ""));
     }
-  }, [activeChat, loadMessages, fetchContactDetails]);
+    return () => { if (activeChat) saveDraft(key, textNow.current); };
+  }, [activeChat, selectedWabaId, loadMessages, fetchContactDetails]);
+  useEffect(() => { textNow.current = noteMode ? textNow.current : text; }, [text, noteMode]);
+
+  // Team members in the same chat (components/live/LiveAlerts)
+  useEffect(() => {
+    const hear = (e: Event) => setHere((e as CustomEvent).detail);
+    window.addEventListener("ac:here", hear);
+    return () => { window.removeEventListener("ac:here", hear); delete document.body.dataset.typing; };
+  }, []);
+  useEffect(() => { fetch("/api/tags").then((r) => r.json()).then((d) => setAllTags([...new Set<string>((d.tags || []).map((t: any) => t.name))].sort())).catch(() => {}); }, []);
 
   useEffect(() => {
     if (status !== "authenticated" || loadingNumbers || !selectedWabaId) return;
@@ -832,12 +907,26 @@ export default function ChatPage() {
   /* -------------------- SEND MESSAGE -------------------- */
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) setSelectedFile(file);
+    addFiles(Array.from(e.target.files || []));
+    e.target.value = ""; // so the same file can be chosen again
+  };
+  const addFiles = (list: File[]) => {
+    if (!list.length || isInputDisabled) return;
+    const good: File[] = [];
+    for (const file of list) {
+      const checked = chatFile(file.name, file.type, file.size);
+      if ("error" in checked) toast.error(`${file.name}: ${checked.error}`);
+      else good.push(file);
+    }
+    setNoteMode(false);
+    setFiles((old) => {
+      if (old.length + good.length > 10) toast.info("You can send up to 10 files at once.");
+      return [...old, ...good].slice(0, 10);
+    });
   };
 
   const sendMessage = async () => {
-    if (isInputDisabled) { toast.error("Chat is transferred. Reclaim to send messages."); return; }
+    if (isInputDisabled) { toast.error("Someone else takes care of this chat. Click “Take it” first."); return; }
     if ((!text && !selectedFile) || !activeChat || !selectedWabaId) return;
     setSending(true);
     try {
@@ -846,12 +935,21 @@ export default function ChatPage() {
 
       let data;
       if (selectedFile) {
-        const formData = new FormData();
-        Object.entries(baseBody).forEach(([k, v]) => formData.append(k, v));
-        formData.append("file", selectedFile);
-        const res = await fetch("/api/whatsapp", { method: "POST", body: formData });
-        if (handleUnauthorized(res)) return;
-        data = await res.json();
+        // One after another, so they arrive in this order; the text goes with the first
+        for (let i = 0; i < files.length; i++) {
+          const formData = new FormData();
+          Object.entries(baseBody).forEach(([k, v]) => formData.append(k, k === "text" && i ? "" : v));
+          formData.append("file", files[i]);
+          const res = await fetch("/api/whatsapp", { method: "POST", body: formData });
+          if (handleUnauthorized(res)) return;
+          data = await res.json();
+          if (!data.success) {
+            // What was sent already is taken out, the rest can be tried again
+            setFiles(files.slice(i));
+            if (i) setText("");
+            break;
+          }
+        }
       } else {
         const res = await fetch("/api/whatsapp", {
           method: "POST",
@@ -865,7 +963,8 @@ export default function ChatPage() {
       if (data.success) {
         setText("");
         setReplyTo(null);
-        setSelectedFile(null);
+        setFiles([]);
+        setNewFrom("");
         loadMessages();
         fetchContactDetails(activeChat.replace(/\D/g, ""));
         setTimeout(() => loadChats(1, true, searchQueryRef.current), 500);
@@ -877,6 +976,7 @@ export default function ChatPage() {
   /* -------------------- CHAT SELECTION -------------------- */
 
   const handleChatSelect = (chat: Chat) => {
+    unreadAtOpen.current = chat._id === activeChat ? 0 : chat.unread || 0;
     setActiveChat(chat._id);
     setActiveChatData(chat);
     activeChatDataRef.current = chat;
@@ -893,6 +993,7 @@ export default function ChatPage() {
       return;
     }
     jumpTo.current = h.key || h.id;
+    fullFor.current = h.phone; // it can be an old one
     handleChatSelect(chats.find((c) => c._id === h.phone) || { _id: h.phone, phone: h.phone, name: h.name, lastMessage: "", updatedAt: h.at });
   };
   const togglePin = async (chat: Chat) => {
@@ -903,6 +1004,55 @@ export default function ChatPage() {
       setActiveChatData((c) => (c && c._id === chat._id ? { ...c, pinned: pin } : c));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save this. Please try again.");
+    }
+  };
+
+  // The open chat is read as soon as it is on screen, also when a new message comes in
+  const openUnread = chats.find((c) => c._id === activeChat)?.unread || 0;
+  useEffect(() => {
+    if (!activeChat || !openUnread || !selectedWabaId) return;
+    const read = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", read);
+      setChats((list) => list.map((c) => (c._id === activeChat ? { ...c, unread: 0 } : c)));
+      setUnreadChats((n) => Math.max(0, n - 1));
+      setChatState(activeChat.replace(/\D/g, ""), selectedWabaId, "read").catch(() => {});
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [activeChat, openUnread, selectedWabaId]);
+
+  // No sound for the chat that is open on the screen (components/live/LiveAlerts)
+  useEffect(() => {
+    if (activeChat && selectedWabaId) document.body.dataset.openChat = `${selectedWabaId}:${activeChat.replace(/\D/g, "")}`;
+    return () => { delete document.body.dataset.openChat; };
+  }, [activeChat, selectedWabaId]);
+
+  const markUnread = async () => {
+    if (!activeChat) return;
+    const id = activeChat;
+    try {
+      // Closed first, else it would be read again at once
+      setActiveChat(null);
+      setActiveChatData(null);
+      activeChatDataRef.current = null;
+      setShowChatList(true);
+      await setChatState(id.replace(/\D/g, ""), selectedWabaId, "unread");
+      loadChats(1, true, searchQueryRef.current);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save this. Please try again.");
+    }
+  };
+
+  const askForRating = async () => {
+    if (!activeChat) return;
+    try {
+      await call("/api/chat/rating", "POST", { phone: activeChat.replace(/\D/g, ""), number: selectedWabaId, name: activeName });
+      toast.success("The customer was asked for a rating");
+      loadMessages();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not ask for a rating");
     }
   };
 
@@ -922,15 +1072,52 @@ export default function ChatPage() {
     loadChats(1, false, searchQuery);
     fetchTransferredChats();
   };
+  const chooseNarrow = (next: { who: string; tag: string }) => {
+    narrow.current = next;
+    setWho(next.who);
+    setTag(next.tag);
+    isFetchingChats.current = false;
+    setChats([]);
+    setChosen(null);
+    setLoading(true);
+    setChatPage(1);
+    setHasMoreChats(true);
+    loadChats(1, false, searchQuery);
+  };
+  const remindLater = async (until: string, note: string) => {
+    if (!activeChat) return;
+    await setChatState(activeChat.replace(/\D/g, ""), selectedWabaId, "later", activeName, { until, note });
+    toast.success("You will be reminded");
+    reloadContext();
+    loadChats(1, true, searchQueryRef.current);
+  };
+  const messageAction = async (what: MessageAction, msg: Message) => {
+    if (what === "quick") {
+      try { await call("/api/chat/quick-replies", "POST", { title: (msg.text || "").replace(/\s+/g, " ").slice(0, 40), text: msg.text }); toast.success("Saved. Type / to use it."); } catch (e) { toast.error((e as Error).message); }
+    } else if (what === "again") {
+      try { await call("/api/whatsapp", "POST", { phone: activeChat, text: msg.text, whatsappPhoneNumberId: selectedWabaId }); loadMessages(); } catch (e) { toast.error((e as Error).message); }
+    } else if (what === "ticket") { setPicked({ what, msg }); setExtra("ticket"); }
+    else setPicked({ what, msg });
+  };
+  /** The customer sees "typing…" (when switched on), and the team sees who answers */
+  const typed = () => {
+    document.body.dataset.typing = "1";
+    const now = Date.now(), chat = activeChat;
+    setTimeout(() => { if (Date.now() - lastKey.current > 4500) delete document.body.dataset.typing; }, 5000);
+    lastKey.current = now;
+    if (!chatContext?.showTyping || !chatContext.windowEndsAt || noteMode || !chat || now - lastTyping.current < 15_000) return;
+    lastTyping.current = now;
+    call("/api/chat/typing", "POST", { phone: chat.replace(/\D/g, ""), number: selectedWabaId }).catch(() => {});
+  };
   const changeState = async (action: "done" | "open" | "block" | "unblock") => {
     if (!activeChat) return;
     const id = activeChat;
     setStateBusy(true);
     try {
-      await setChatState(id.replace(/\D/g, ""), selectedWabaId, action);
-      toast.success({ done: "Marked as Done", open: "The chat is open again", block: "Customer blocked", unblock: "Customer unblocked" }[action]);
+      const saved = await setChatState(id.replace(/\D/g, ""), selectedWabaId, action, activeName);
+      toast.success({ done: saved.asked ? "Marked as Done. The customer was asked for a rating." : "Marked as Done", open: "The chat is open again", block: "Customer blocked", unblock: "Customer unblocked" }[action]);
       const change = action === "done" ? { done: true } : action === "open" ? { done: false } : { blocked: action === "block", ...(action === "block" ? { done: true } : {}) };
-      setChats((list) => list.map((c) => (c._id === id ? { ...c, ...change } : c)).filter((c) => c._id !== id || chatFilterRef.current === "all" || chatFilterRef.current === (c.blocked ? "blocked" : c.done ? "done" : "open")));
+      setChats((list) => list.map((c) => (c._id === id ? { ...c, ...change } : c)).filter((c) => c._id !== id || chatFilterRef.current === "all" || chatFilterRef.current === "unread" || chatFilterRef.current === (c.blocked ? "blocked" : c.done ? "done" : "open")));
       await reloadContext();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save this. Please try again.");
@@ -1003,6 +1190,35 @@ export default function ChatPage() {
     }
   };
 
+  const openFind = () => {
+    setShowFind(true);
+    if (hasOlder && activeChat) { fullFor.current = activeChat; loadMessages(); }
+  };
+  // Alt + a letter; e.code, because Alt changes the letter on some keyboards
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    keys.current = (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || document.querySelector("[role=dialog]")) return;
+      const at = chats.findIndex((c) => c._id === activeChat), move = (n: number) => { const next = chats[at < 0 ? 0 : at + n]; if (next) handleChatSelect(next); };
+      const act: Record<string, (() => void) | false> = {
+        ArrowDown: () => move(1), ArrowUp: () => move(-1), KeyK: () => setExtra("keys"),
+        KeyD: !!activeChat && (() => changeState(chatContext?.done ? "open" : "done")), KeyU: !!activeChat && markUnread, KeyL: !!activeChat && (() => setExtra("snooze")), KeyG: !!activeChat && (() => setExtra("assign")),
+        KeyN: !!activeChat && (() => { setNoteMode((v) => !v); messageBox.current?.focus(); }), KeyI: !!activeChat && (() => setShowProfile((v) => !v)), KeyF: !!activeChat && openFind,
+      };
+      const run = act[e.code];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    };
+  });
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => keys.current(e);
+    document.addEventListener("keydown", down);
+    return () => document.removeEventListener("keydown", down);
+  }, []);
+  const allPhotos = useMemo(() => messages.filter((m) => m.messageType === "image" && m.mediaUrl).map((m) => (/^https?:/.test(m.mediaUrl!) ? m.mediaUrl! : `/api/chat-media?id=${m.mediaUrl}`)), [messages]);
+  const memberName = (id?: string) => team.list.find((m) => m.id === id)?.name || "";
+
   const submitComposer = () => (noteMode ? saveNote() : sendMessage());
 
   /* -------------------- FORMATTING HELPERS -------------------- */
@@ -1070,7 +1286,7 @@ export default function ChatPage() {
         {t === "image" && <ImageIcon size={32} className="mb-2" />}
         {t === "video" && <Video size={32} className="mb-2" />}
         {(t === "document" || t === "pdf") && <FileText size={32} className="mb-2" />}
-        <span>{t === "document" ? "PDF" : t}</span>
+        <span>{t === "document" ? "File" : t}</span>
       </div>
     );
   };
@@ -1118,7 +1334,7 @@ export default function ChatPage() {
     if (type === "image" && src)
       return (
         <div className="mb-1 max-w-[220px] sm:max-w-[300px]">
-          <img src={src} alt="Image" className="rounded-xl max-w-full object-cover shadow-sm" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
+          <img src={src} alt="Photo, click to open" role="button" tabIndex={0} onClick={() => setPhoto(src)} onKeyDown={(e) => e.key === "Enter" && setPhoto(src)} className="max-w-full cursor-zoom-in rounded-xl object-cover shadow-sm" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
           {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{renderWhatsApp(msg.text)}</p>}
           {renderButtonRow(msg)}
         </div>
@@ -1142,16 +1358,19 @@ export default function ChatPage() {
     if (type === "document" && src)
       return (
         <div className="mb-1">
-          <a href={src} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 bg-white/80 rounded-xl p-3 hover:bg-white transition-colors shadow-sm">
+          <a href={src.startsWith("/api/") && msg.text ? `${src}&name=${encodeURIComponent(msg.text.split("\n")[0])}` : src} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 bg-white/80 rounded-xl p-3 hover:bg-white transition-colors shadow-sm">
             <FileText className="w-8 h-8 text-red-500 shrink-0" />
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-gray-900 truncate">{msg.text || "Document.pdf"}</p>
-              <p className="text-[11px] text-indigo-600 font-medium">Click to download</p>
+              <p className="text-sm font-semibold text-gray-900 truncate">{(msg.text || "Document").split("\n")[0]}</p>
+              <p className="text-[11px] text-indigo-600 font-medium">{endingOf((msg.text || "").split("\n")[0]).toUpperCase() || "File"} · Click to download</p>
             </div>
           </a>
+          {msg.text?.includes("\n") && <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-800">{renderWhatsApp(msg.text.split("\n").slice(1).join("\n"))}</p>}
           {renderButtonRow(msg)}
         </div>
       );
+    const shared = readShared(msg.text);
+    if (shared) return <SharedCard shared={shared} />;
     return (
       <>
         <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words">{renderWhatsApp(msg.text || "")}</p>
@@ -1270,10 +1489,11 @@ export default function ChatPage() {
           {/* ═══════ LEFT PANEL: CHAT LIST ═══════ */}
           <div className={`w-full md:w-[380px] bg-white md:border-r border-gray-200 flex flex-col flex-shrink-0 ${showChatList ? "flex" : "hidden md:flex"}`}>
             <div className="hidden md:flex h-[60px] bg-[#f0f2f5] items-center justify-between px-4 text-gray-600 z-10 flex-shrink-0 border-b border-gray-200">
-              <span className="font-bold text-gray-800 text-lg tracking-tight">Chats</span>
+              <span className="font-bold text-gray-800 text-lg tracking-tight">Chats{unreadChats > 0 && <span className="ml-2 rounded-full bg-emerald-600 px-2 py-0.5 align-middle text-xs font-bold text-white">{unreadChats} unread</span>}</span>
               <div className="flex gap-1">
-                <button className="p-2 hover:bg-gray-200 rounded-full transition-colors"><MessageSquare className="w-5 h-5" /></button>
-                <button className="p-2 hover:bg-gray-200 rounded-full transition-colors"><MoreVertical className="w-5 h-5" /></button>
+                <button type="button" onClick={() => setExtra("new")} aria-label="New chat" title="New chat" className="rounded-full p-2 hover:bg-gray-200"><MessageSquarePlus className="h-5 w-5" /></button>
+                <button type="button" onClick={() => setChosen(chosen ? null : [])} aria-pressed={!!chosen} aria-label="Choose many chats" title="Choose many chats" className={`rounded-full p-2 hover:bg-gray-200 ${chosen ? "text-emerald-700" : ""}`}><ListChecks className="h-5 w-5" /></button>
+                <AlertSettings />
               </div>
             </div>
 
@@ -1328,12 +1548,19 @@ export default function ChatPage() {
               </div>
             </div>
 
-            <div className="flex flex-shrink-0 gap-1.5 overflow-x-auto border-b border-gray-100 bg-white px-3 py-2 [scrollbar-width:none]" role="group" aria-label="Which chats">
+            <div className="flex flex-shrink-0 flex-wrap gap-1.5 border-b border-gray-100 bg-white px-3 py-2" role="group" aria-label="Which chats">
               {FILTERS.map(([id, label]) => (
-                <button key={id} type="button" aria-pressed={!showStars && chatFilter === id} onClick={() => { setShowStars(false); chooseFilter(id); }} className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${!showStars && chatFilter === id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>{label}</button>
+                <button key={id} type="button" aria-pressed={!showStars && chatFilter === id} onClick={() => { setShowStars(false); chooseFilter(id); }} className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${!showStars && chatFilter === id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>{label}{id === "unread" && unreadChats > 0 ? ` ${unreadChats > 99 ? "99+" : unreadChats}` : ""}</button>
               ))}
               <button type="button" aria-pressed={showStars} onClick={() => setShowStars(true)} className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${showStars ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}><Star size={12} /> Starred</button>
+              {(team.list.length > 1 || allTags.length > 0) && (
+                <div className="flex w-full gap-1.5">
+                  {team.list.length > 1 && <select aria-label="Whose chats" value={who} onChange={(e) => chooseNarrow({ who: e.target.value, tag })} className={`min-w-0 flex-1 rounded-lg border px-2 py-1 text-xs font-semibold ${who ? "border-emerald-500 text-emerald-800" : "border-gray-200 text-gray-700"}`}><option value="">Whole team</option><option value="me">My chats</option><option value="nobody">Nobody yet</option>{team.list.filter((m) => m.id !== team.me).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>}
+                  {allTags.length > 0 && <select aria-label="With tag" value={tag} onChange={(e) => chooseNarrow({ who, tag: e.target.value })} className={`min-w-0 flex-1 rounded-lg border px-2 py-1 text-xs font-semibold ${tag ? "border-emerald-500 text-emerald-800" : "border-gray-200 text-gray-700"}`}><option value="">All tags</option>{allTags.map((t) => <option key={t}>{t}</option>)}</select>}
+                </div>
+              )}
             </div>
+            {chosen && <BulkBar phones={chosen} number={selectedWabaId} team={team.list} tags={allTags} onAll={() => setChosen(chats.map((c) => c._id))} onClose={() => setChosen(null)} onDone={() => { setChosen([]); loadChats(1, true, searchQueryRef.current); }} />}
 
             <div ref={chatListRef} onScroll={handleChatListScroll} className="flex-1 overflow-y-auto scrollbar-hide bg-white">
               {loading || loadingNumbers || !selectedWabaId ? (
@@ -1356,15 +1583,16 @@ export default function ChatPage() {
                   {chats.map((chat) => (
                     <div
                       key={chat._id}
-                      onClick={() => handleChatSelect(chat)}
+                      onClick={() => (chosen ? setChosen(chosen.includes(chat._id) ? chosen.filter((p) => p !== chat._id) : [...chosen, chat._id]) : handleChatSelect(chat))}
                       className={`group flex items-center gap-3 px-3 sm:px-4 py-3 cursor-pointer transition-all duration-150 border-b border-gray-50 ${
                         activeChat === chat._id ? "bg-emerald-50 border-l-4 border-l-emerald-500" : "hover:bg-gray-50 border-l-4 border-l-transparent"
                       }`}
                     >
+                      {chosen && <input type="checkbox" readOnly tabIndex={-1} checked={chosen.includes(chat._id)} aria-label={`Choose ${getDisplayName(chat)}`} className="pointer-events-none h-4 w-4 shrink-0 accent-emerald-600" />}
                       {renderAvatar(chat._id, "w-11 h-11 sm:w-12 sm:h-12", "text-sm")}
                       <div className="flex-1 min-w-0 overflow-hidden">
                         <div className="flex justify-between items-center">
-                          <h3 className="font-semibold text-[14px] sm:text-[15px] text-gray-900 truncate">{getDisplayName(chat)}</h3>
+                          <h3 className={`${chat.unread ? "font-extrabold" : "font-semibold"} text-[14px] sm:text-[15px] text-gray-900 truncate`}>{getDisplayName(chat)}</h3>
                           <div className="flex items-center gap-2 ml-2 flex-shrink-0">
                             <button type="button" onClick={(e) => { e.stopPropagation(); togglePin(chat); }} aria-label={chat.pinned ? "Unpin this chat" : "Pin this chat"} title={chat.pinned ? "Unpin" : "Pin to the top"} className={`rounded-full p-0.5 hover:text-emerald-700 focus-visible:opacity-100 ${chat.pinned ? "text-emerald-700" : "text-gray-400 opacity-0 group-hover:opacity-100"}`}><Pin size={14} className={chat.pinned ? "fill-emerald-600" : ""} /></button>
                             {(chat.blocked || chat.done) && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${chat.blocked ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}>{chat.blocked ? "Blocked" : "Done"}</span>}
@@ -1375,10 +1603,19 @@ export default function ChatPage() {
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           {chat.lastDirection === "out" && <CheckCheck className="w-4 h-4 text-blue-500 shrink-0" />}
-                          <p className="text-sm text-gray-500 truncate leading-tight">
-                            {chat.lastMessageType === "template" ? "[Template]" : renderWhatsApp(chat.lastMessage || "")}
+                          <p className={`min-w-0 flex-1 truncate text-sm leading-tight ${chat.unread ? "font-semibold text-gray-800" : "text-gray-500"}`}>
+                            {drafts[`${selectedWabaId}:${chat._id}`] && chat._id !== activeChat ? <><b className="text-red-700">Draft:</b> {drafts[`${selectedWabaId}:${chat._id}`]}</> : chat.lastMessageType === "template" ? "[Template]" : lastLine(chat.lastMessage)}
                           </p>
+                          {!!chat.unread && <span aria-label={`${chat.unread} unread`} className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-bold text-white">{chat.unread > 99 ? "99+" : chat.unread}</span>}
                         </div>
+                        {(!!chat.tags?.length || memberName(chat.assignedTo) || chat.later) && (
+                          <div className="mt-1 flex items-center gap-1 overflow-hidden text-[11px] font-semibold">
+                            {chat.later && <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">{new Date(chat.later).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>}
+                            {memberName(chat.assignedTo) && <span className="max-w-28 shrink-0 truncate rounded bg-sky-50 px-1.5 py-0.5 text-sky-800">{chat.assignedTo === team.me ? "You" : memberName(chat.assignedTo)}</span>}
+                            {chat.tags?.slice(0, 2).map((t) => <span key={t} className="max-w-24 truncate rounded bg-gray-100 px-1.5 py-0.5 text-gray-700">{t}</span>)}
+                            {(chat.tags?.length || 0) > 2 && <span className="shrink-0 text-gray-600">+{chat.tags!.length - 2}</span>}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1391,8 +1628,11 @@ export default function ChatPage() {
                   {!hasMoreChats && chats.length > 0 && (
                     <div className="py-4 text-center text-xs text-gray-400">No more chats to load.</div>
                   )}
+                  {!loadingMoreChats && chats.length === 0 && !searchQuery && (who || tag) && chatFilter === "all" && (
+                    <div className="py-10 text-center text-sm text-gray-500">No chats fit this choice.</div>
+                  )}
                   {!loadingMoreChats && chats.length === 0 && !searchQuery && chatFilter !== "all" && (
-                    <div className="py-10 text-center text-sm text-gray-500">{chatFilter === "open" ? "No open chats. Well done!" : chatFilter === "done" ? "No chat is marked as Done." : "You have not blocked anyone."}</div>
+                    <div className="py-10 text-center text-sm text-gray-500">{chatFilter === "unread" ? "You have read everything." : chatFilter === "open" ? "No open chats. Well done!" : chatFilter === "later" ? "No chats for later." : chatFilter === "done" ? "No chat is marked as Done." : "You have not blocked anyone."}</div>
                   )}
                   {!loadingMoreChats && chats.length === 0 && searchQuery && (
                      <div className="py-4 text-center text-xs text-gray-400">No name or number with "{searchQuery}"</div>
@@ -1424,26 +1664,18 @@ export default function ChatPage() {
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold text-[14px] md:text-[15px] text-gray-900 truncate">{getDisplayName(activeChatData)}</p>
                       <div className="h-4 flex items-center gap-1">
-                        {isTyping ? (
-                          <div className="flex items-center gap-1 text-emerald-600">
-                            <span className="text-xs font-medium">typing</span>
-                            <div className="flex gap-0.5">
-                              <span className="w-1 h-1 bg-emerald-600 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
-                              <span className="w-1 h-1 bg-emerald-600 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
-                              <span className="w-1 h-1 bg-emerald-600 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
-                            </div>
-                          </div>
-                        ) : (<p className="truncate text-[12px] text-gray-500">{windowText(chatContext)}</p>)}
+                        <p className="truncate text-[12px] text-gray-500">{windowText(chatContext)}</p>
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-0.5 md:gap-1 text-gray-500 flex-shrink-0">
                     <AiSwitch context={chatContext} phone={activeChatData._id} number={selectedWabaId} onChange={reloadContext} />
-                    <button onClick={() => setShowTransferModal(true)} className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors" title="Transfer Chat">
+                    {chatContext?.canCall && !chatContext.blocked && <button onClick={() => startWhatsAppCall({ phone: activeChatData._id.replace(/\D/g, ""), number: selectedWabaId, name: activeName })} className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors" title="Call on WhatsApp" aria-label="Call on WhatsApp"><Phone className="w-5 h-5" /></button>}
+                    <button onClick={() => setExtra("assign")} className="p-2 md:p-2.5 hover:bg-gray-200 rounded-full transition-colors" title="Give this chat to someone" aria-label="Give this chat to someone">
                       <Forward className="w-5 h-5" />
                     </button>
                     {chatContext && !chatContext.blocked && <DoneButton done={!!chatContext.done} busy={stateBusy} onClick={() => changeState(chatContext.done ? "open" : "done")} />}
-                    <ChatMenu key={activeChatData._id} phone={activeChatData._id.replace(/\D/g, "")} number={selectedWabaId} name={getDisplayName(activeChatData)} blocked={!!chatContext?.blocked} pinned={!!activeChatData.pinned} onPin={() => togglePin(activeChatData)} onFind={() => setShowFind(true)} onInfo={() => setShowProfile(true)} onBlock={() => changeState(chatContext?.blocked ? "unblock" : "block")} />
+                    <ChatMenu key={activeChatData._id} phone={activeChatData._id.replace(/\D/g, "")} number={selectedWabaId} name={getDisplayName(activeChatData)} blocked={!!chatContext?.blocked} pinned={!!activeChatData.pinned} onPin={() => togglePin(activeChatData)} onUnread={markUnread} onRate={askForRating} onTicket={() => { setPicked(null); setExtra("ticket"); }} onLater={() => setExtra("snooze")} onKeys={() => setExtra("keys")} onFind={openFind} onInfo={() => setShowProfile(true)} onBlock={() => changeState(chatContext?.blocked ? "unblock" : "block")} />
                   </div>
                 </>
               ) : (<div className="text-gray-400 mx-auto font-medium text-sm md:text-base">Select a chat to start messaging</div>)}
@@ -1453,10 +1685,10 @@ export default function ChatPage() {
               <div className="bg-blue-50 border-b border-blue-200 px-4 py-2 flex items-center justify-between z-20">
                 <div className="flex items-center gap-2 text-blue-700 text-sm font-medium">
                   <UserCheck className="w-4 h-4" />
-                  <span>This chat is transferred to {transferStatus.transferredToName}</span>
+                  <span>{transferStatus.transferredToId === currentUserInfo?.id ? "You take care of this chat" : `${transferStatus.transferredToName} takes care of this chat`}</span>
                 </div>
                 {transferStatus.transferredToId !== currentUserInfo?.id && !currentUserInfo?.isTenant && (
-                  <button onClick={handleReclaimChat} className="text-xs font-bold text-white bg-blue-600 px-3 py-1 rounded-full hover:bg-blue-700">Reclaim Chat</button>
+                  <button onClick={handleReclaimChat} className="text-xs font-bold text-white bg-blue-600 px-3 py-1 rounded-full hover:bg-blue-700">Take it</button>
                 )}
               </div>
             )}
@@ -1464,8 +1696,21 @@ export default function ChatPage() {
             {activeChat && showFind && <ChatFind messages={messages} onShow={showMessage} onClose={() => setShowFind(false)} />}
             {activeChat && <ChatBanners context={chatContext} onTemplate={() => setShowTemplateModal(true)} />}
 
-            <div className="flex-1 relative z-10 overflow-hidden">
-              <div ref={chatContainerRef} onScroll={checkScrollPosition} className="h-full overflow-y-auto overflow-x-hidden px-3 sm:px-[6%] py-4">
+            {activeChat && chatContext?.later && (
+              <div className="z-20 flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+                <span className="min-w-0 flex-1 truncate"><b>For later:</b> {new Date(chatContext.later.until).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{chatContext.later.note && `, ${chatContext.later.note}`}</span>
+                <button onClick={async () => { try { await setChatState(activeChat.replace(/\D/g, ""), selectedWabaId, "now"); reloadContext(); loadChats(1, true, searchQueryRef.current); } catch (e) { toast.error((e as Error).message); } }} className="font-bold underline">Bring it back now</button>
+              </div>
+            )}
+
+            <div
+              className="flex-1 relative z-10 overflow-hidden"
+              onDragOver={(e) => { if (activeChat && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node)) setDragging(false); }}
+              onDrop={(e) => { if (!activeChat) return; e.preventDefault(); setDragging(false); addFiles(Array.from(e.dataTransfer.files)); }}
+            >
+              {dragging && <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-emerald-600 bg-emerald-50/95 text-lg font-bold text-emerald-800">Drop the files here</div>}
+              <div ref={chatContainerRef} onScroll={checkScrollPosition} onLoadCapture={() => { const b = chatContainerRef.current; if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 450) b.scrollTop = b.scrollHeight; }} className="h-full overflow-y-auto overflow-x-hidden px-3 sm:px-[6%] py-4">
                 {!activeChat ? (
                   <div className="h-full flex flex-col items-center justify-center text-gray-500 px-4">
                     <div className="w-48 h-48 sm:w-[300px] sm:h-[300px] bg-emerald-100 rounded-full flex items-center justify-center mb-6 opacity-10 shadow-inner">
@@ -1474,10 +1719,13 @@ export default function ChatPage() {
                     <h2 className="text-2xl sm:text-4xl font-light mb-2 text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-500 text-center">{brand.name} Web</h2>
                     <p className="text-sm text-gray-400 flex items-center gap-1.5 mt-1"><Lock size={12} /> End-to-end encrypted</p>
                   </div>
+                ) : messages.length === 0 && !messagesReady ? (
+                  <div role="status" aria-label="Loading the messages" className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-emerald-600" /></div>
                 ) : messages.length === 0 && !chatContext?.notes.length ? (
                   <div className="h-full flex items-center justify-center text-gray-400 text-sm flex-col gap-2 mt-10"><Lock size={16} /> No messages yet. Send one!</div>
                 ) : (
                   <div className="space-y-1 max-w-full overflow-hidden">
+                    {hasOlder && <div className="flex justify-center"><button onClick={loadOlder} disabled={loadingOlder} className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-emerald-700 shadow-sm hover:bg-emerald-50">{loadingOlder && <Loader2 size={13} className="animate-spin" />} Older messages</button></div>}
                     {groupedMessages().map((group, gIndex) => (
                       <div key={gIndex}>
                         <div className="flex justify-center my-5">
@@ -1487,12 +1735,14 @@ export default function ChatPage() {
                           if (msg.note) return <NoteBubble key={msg._id} note={msg.note} onDelete={deleteNote} />;
                           const nextMsg = group.messages[mIndex + 1];
                           const showTail = !nextMsg || nextMsg.direction !== msg.direction;
-                          const senderName = getSenderName(msg);
+                          const senderName = msg.byName || getSenderName(msg);
                           const prevMsg = group.messages[mIndex - 1];
-                          const showSenderName = msg.direction === "out" && senderName && (!prevMsg || prevMsg.direction !== "out" || getSenderName(prevMsg) !== senderName);
+                          const showSenderName = msg.direction === "out" && senderName && (!prevMsg || prevMsg.direction !== "out" || (prevMsg.byName || getSenderName(prevMsg)) !== senderName);
 
                           return (
-                            <div key={msg._id || mIndex} id={`msg-${msg._id}`} className={`flex w-full rounded-xl transition-colors duration-500 ${flash === msg._id ? "bg-emerald-300/50" : ""} relative group ${msg.direction === "out" ? "justify-end" : "justify-start"}`}>
+                            <Fragment key={msg._id || mIndex}>
+                            {newFrom === msg._id && <div role="separator" className="my-3 flex items-center gap-3 text-xs font-bold text-emerald-800"><span className="h-px flex-1 bg-emerald-600/40" />New messages<span className="h-px flex-1 bg-emerald-600/40" /></div>}
+                            <div id={`msg-${msg._id}`} className={`flex w-full rounded-xl transition-colors duration-500 ${flash === msg._id ? "bg-emerald-300/50" : ""} relative group ${msg.direction === "out" ? "justify-end" : "justify-start"}`}>
                               <div className={`relative max-w-[85%] sm:max-w-[65%] px-2.5 py-1.5 shadow-sm mt-0.5 min-w-0 transition-shadow hover:shadow-md ${
                                 msg.direction === "out" ? `bg-[#D9FDD3] ${showTail ? "rounded-t-2xl rounded-l-2xl rounded-br-sm" : "rounded-2xl"}` : `bg-white ${showTail ? "rounded-t-2xl rounded-r-2xl rounded-bl-sm" : "rounded-2xl"}`
                               }`}>
@@ -1523,9 +1773,11 @@ export default function ChatPage() {
                                   msg={msg} phone={(activeChat || "").replace(/\D/g, "")} number={selectedWabaId} open24={!!chatContext?.windowEndsAt && !chatContext.blocked}
                                   onReply={() => { setReplyTo(msg); setNoteMode(false); messageBox.current?.focus(); }}
                                   onChange={(change) => setMessages((list) => list.map((m) => (m._id === msg._id ? { ...m, ...change } : m)))}
+                                  onAction={(what) => messageAction(what, msg)}
                                 />
                               )}
                             </div>
+                            </Fragment>
                           );
                         })}
                       </div>
@@ -1543,13 +1795,9 @@ export default function ChatPage() {
 
             {activeChat && (
               <div className={`bg-[#f0f2f5] px-2 sm:px-4 pt-2 pb-2.5 z-20 border-t border-gray-200 flex-shrink-0 ${isInputDisabled || chatContext?.blocked ? "opacity-50 pointer-events-none" : ""}`}>
-                {selectedFile && (
-                  <div className="flex items-center gap-2 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-full text-xs font-medium border border-emerald-200 w-fit mb-2 shadow-sm">
-                    <ImageIcon size={14} className="shrink-0" />
-                    <span className="truncate max-w-[120px] sm:max-w-[200px]">{selectedFile.name}</span>
-                    <button onClick={() => setSelectedFile(null)} className="ml-1 hover:bg-emerald-200 rounded-full p-0.5 transition-colors"><X size={12} /></button>
-                  </div>
-                )}
+                {here.length > 0 && <p role="status" className="mb-2 rounded-lg bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900">{here.map((h) => h.name).join(" and ")} {here.length > 1 ? "have" : "has"} this chat open too{here.some((h) => h.typing) && " and is writing"}.</p>}
+                <FileQueue files={files} onRemove={(i) => setFiles(files.filter((_, k) => k !== i))} />
+                {noteMode && team.list.length > 1 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-gray-700">Tell someone: {team.list.filter((m) => m.id !== team.me).slice(0, 8).map((m) => <button key={m.id} type="button" onClick={() => { setText(`${text}${text && !text.endsWith(" ") ? " " : ""}@${m.name} `); messageBox.current?.focus(); }} className="rounded-full border border-yellow-300 bg-yellow-50 px-2 py-0.5 font-semibold text-yellow-900 hover:bg-yellow-100">@{m.name}</button>)}</div>}
                 {replyTo && !noteMode && <ReplyBar msg={replyTo} who={activeName} onClose={() => setReplyTo(null)} />}
                 <WaitingList context={chatContext} onChange={reloadContext} />
                 <ComposerTools
@@ -1565,6 +1813,11 @@ export default function ChatPage() {
                   onTemplate={() => setShowTemplateModal(true)}
                   onLater={() => setExtra("later")}
                   onPayment={() => setExtra("payment")}
+                  onLocation={() => setExtra("location")}
+                  onContact={() => setExtra("contact")}
+                  onQuote={() => setExtra("quote")}
+                  onForm={() => setExtra("form")}
+                  onChoices={() => setExtra("choices")}
                 />
                 {!noteMode && !text.startsWith("/") && needsPreview(text) && (
                   <div className="mb-2 rounded-xl rounded-br-sm bg-[#d9fdd3] px-3 py-2 shadow-sm">
@@ -1577,16 +1830,17 @@ export default function ChatPage() {
                   <VoiceRecorder key={activeChat} onSend={sendVoice} onClose={() => setVoiceFor(null)} />
                 ) : (
                 <div className="flex items-center gap-1.5 sm:gap-2.5">
-                  <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*,video/*,audio/*,.pdf" disabled={isInputDisabled} />
+                  <input type="file" multiple ref={fileInputRef} onChange={handleFileChange} className="hidden" accept={CHAT_ACCEPT} disabled={isInputDisabled} />
                   <button type="button" onClick={() => setShowEmoji((v) => !v)} aria-expanded={showEmoji} aria-label="Emojis" title="Emojis" disabled={isInputDisabled} className={`p-2 transition-colors hover:text-emerald-600 ${showEmoji ? "text-emerald-600" : "text-gray-500"}`}><Smile className="w-5 h-5 sm:w-6 sm:h-6" /></button>
-                  <button onClick={() => fileInputRef.current?.click()} className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Paperclip className="w-5 h-5 sm:w-6 sm:h-6 rotate-45" /></button>
+                  <button onClick={() => fileInputRef.current?.click()} aria-label="Attach a file" title="Photo, video, audio, PDF, Word, Excel or PowerPoint" className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><Paperclip className="w-5 h-5 sm:w-6 sm:h-6 rotate-45" /></button>
                   <button onClick={() => setShowProductModal(true)} title="Send products" className="p-2 text-gray-500 hover:text-emerald-600 transition-colors"><ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" /></button>
                   <div className={`flex-1 flex items-center rounded-2xl px-3 sm:px-5 shadow-sm border transition-all min-w-0 focus-within:ring-2 ${noteMode ? "bg-yellow-50 border-yellow-300 focus-within:ring-yellow-400/30" : "bg-white border-gray-100 focus-within:ring-emerald-500/40"}`}>
                     <textarea
                       ref={messageBox}
                       rows={Math.min(5, Math.max(1, text.split("\n").length, Math.ceil(text.length / 70)))}
                       value={text}
-                      onChange={(e) => setText(e.target.value)}
+                      onChange={(e) => { setText(e.target.value); typed(); }}
+                      onPaste={(e) => { const list = Array.from(e.clipboardData.files); if (list.length) { e.preventDefault(); addFiles(list.map((f, i) => (f.name === "image.png" ? new File([f], `photo-${i + 1}.png`, { type: f.type }) : f))); } }}
                       onKeyDown={(e) => {
                         if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
                         e.preventDefault();
@@ -1594,7 +1848,7 @@ export default function ChatPage() {
                       }}
                       aria-label={noteMode ? "Private note" : "Message"}
                       style={{ outline: "none", boxShadow: "none" }} // the round box around it shows the focus instead
-                      placeholder={isInputDisabled ? "Chat transferred. Reclaim to send messages." : noteMode ? "Private note, only your team sees this" : "Type a message"}
+                      placeholder={isInputDisabled ? "Someone else takes care of this chat. Click “Take it” to write." : noteMode ? "Private note, only your team sees this" : "Type a message"}
                       className="flex-1 resize-none py-2.5 bg-transparent border-none focus:outline-none text-[14px] sm:text-[15px] text-gray-800 placeholder:text-gray-400 min-w-0"
                       disabled={isInputDisabled}
                     />
@@ -1615,58 +1869,19 @@ export default function ChatPage() {
 
             {/* Profile Panel */}
             <div className={`absolute right-0 top-0 h-full w-full sm:w-[380px] bg-[#f0f2f5] shadow-2xl z-30 transition-transform duration-300 ease-in-out flex flex-col ${showProfile ? "translate-x-0" : "translate-x-full"}`}>
-              <div className="h-14 md:h-[60px] bg-[#00a884] flex items-center px-4 text-white shadow-sm gap-4 md:gap-6 flex-shrink-0">
-                <button onClick={() => setShowProfile(false)} className="hover:bg-white/10 rounded-full p-1.5 transition-colors"><ArrowLeft className="w-5 h-5" /></button>
-                <p className="font-medium text-lg">Contact info</p>
-              </div>
-              <div className="flex-1 overflow-y-auto">
-                <div className="bg-white p-6 sm:p-8 flex flex-col items-center shadow-sm">
-                  {activeChatData && renderAvatar(activeChatData._id, "w-24 h-24 sm:w-32 sm:h-32", "text-3xl sm:text-5xl")}
-                  <h2 className="text-lg sm:text-xl font-semibold text-gray-900 mt-4">{getDisplayName(activeChatData)}</h2>
-                  <p className="text-sm text-gray-600 mt-1 font-medium">+{activeChatData?._id}</p>
-                </div>
-                <div className="bg-white mt-3 p-4 sm:p-5 shadow-sm">
-                  <p className="text-sm text-emerald-700 font-medium mb-1">About</p>
-                  <p className="text-sm text-gray-600">Hey there! I am using WhatsApp.</p>
-                </div>
-                <div className="bg-white mt-3 p-4 sm:p-5 shadow-sm flex items-center gap-4">
-                  <Lock size={18} className="text-gray-400 shrink-0" />
-                  <div>
-                    <p className="text-sm text-gray-800 font-medium">Encryption</p>
-                    <p className="text-xs text-gray-500">Messages are end-to-end encrypted.</p>
-                  </div>
-                </div>
-              </div>
+              {showProfile && activeChatData && <CustomerPanel key={`${selectedWabaId}:${activeChatData._id}:${transferStatus?.transferredToId || ""}`} phone={activeChatData._id.replace(/\D/g, "")} number={selectedWabaId} avatar={renderAvatar(activeChatData._id, "w-20 h-20", "text-2xl")} onClose={() => setShowProfile(false)} onName={(name) => setContactDetails((d) => ({ ...d, [activeChatData._id]: { ...d[activeChatData._id], name } }))} onImage={setPhoto} onAssign={() => setExtra("assign")} />}
             </div>
           </div>
         </div>
 
-        {/* ═══════ TRANSFER CHAT MODAL ═══════ */}
-        {showTransferModal && (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2"><Users className="w-5 h-5 text-emerald-600" /> Transfer Chat</h3>
-                <button onClick={() => setShowTransferModal(false)} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
-              </div>
-              <p className="text-sm text-gray-500 mb-4">Select a team member to transfer this chat to. They will be able to send and receive messages for this contact.</p>
-              <div className="max-h-64 overflow-y-auto space-y-2 mb-4 border border-gray-100 rounded-xl p-2">
-                {teamMembers.length === 0 ? (
-                  <div className="text-center text-gray-400 text-sm py-4">No team members found.</div>
-                ) : (
-                  teamMembers.map((member) => (
-                    <label key={member._id} className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors ${selectedTransferUser === member._id ? "bg-emerald-50" : "hover:bg-gray-50"}`}>
-                      <input type="radio" name="transferUser" value={member._id} checked={selectedTransferUser === member._id} onChange={(e) => setSelectedTransferUser(e.target.value)} className="w-4 h-4 text-emerald-600 focus:ring-emerald-500" />
-                      <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${getAvatarGradient(member._id)} flex items-center justify-center font-bold text-white text-sm`}>{member.name.charAt(0).toUpperCase()}</div>
-                      <span className="font-medium text-gray-800">{member.name}</span>
-                    </label>
-                  ))
-                )}
-              </div>
-              <button onClick={handleTransferChat} disabled={!selectedTransferUser} className={`w-full py-2.5 rounded-xl font-semibold text-white transition-colors ${selectedTransferUser ? "bg-emerald-500 hover:bg-emerald-600" : "bg-gray-300 cursor-not-allowed"}`}>Transfer Chat</button>
-            </div>
-          </div>
-        )}
+        {extra === "assign" && activeChat && <AssignModal team={team.list} me={team.me} now={transferStatus?.isTransferred ? transferStatus.transferredToId || "" : ""} name={activeName || `+${activeChat}`} onClose={() => setExtra(null)} onPick={giveTo} />}
+        {extra === "new" && <NewChatModal onClose={() => setExtra(null)} onOpen={(phone) => { window.location.href = `/chat?phone=${phone}&number=${encodeURIComponent(selectedWabaId)}`; }} />}
+        {extra === "keys" && <ShortcutsModal onClose={() => setExtra(null)} />}
+        {extra === "snooze" && activeChat && <LaterModal name={activeName || `+${activeChat}`} onClose={() => setExtra(null)} onSave={remindLater} />}
+        {extra === "choices" && activeChat && <ChoicesModal phone={activeChat.replace(/\D/g, "")} number={selectedWabaId} text={noteMode ? "" : text} open24={!!chatContext?.windowEndsAt} onClose={() => setExtra(null)} onSent={() => { if (!noteMode) setText(""); loadMessages(); }} />}
+        {picked?.what === "forward" && activeChat && <ForwardModal id={picked.msg._id} phone={activeChat.replace(/\D/g, "")} number={selectedWabaId} chats={chats.map((c) => ({ phone: c._id, name: getDisplayName(c) }))} onClose={() => setPicked(null)} onSent={() => loadChats(1, true, searchQueryRef.current)} />}
+        {picked?.what === "info" && <MessageInfo msg={picked.msg} onClose={() => setPicked(null)} />}
+        {photo && <Lightbox src={photo} all={allPhotos} onClose={() => setPhoto("")} />}
 
         {showTemplateModal && activeChat && (
           <TemplateModal
@@ -1707,6 +1922,13 @@ export default function ChatPage() {
             }}
           />
         )}
+        {(extra === "location" || extra === "contact") && activeChat && (() => {
+          const Modal = extra === "location" ? LocationModal : ContactModal;
+          return <Modal phone={activeChat.replace(/\D/g, "")} number={selectedWabaId} open24={!!chatContext?.windowEndsAt} onClose={() => setExtra(null)} onSent={loadMessages} />;
+        })()}
+        {extra === "quote" && activeChat && <QuoteModal phone={activeChat.replace(/\D/g, "")} number={selectedWabaId} name={activeName} open24={!!chatContext?.windowEndsAt} onClose={() => setExtra(null)} onSent={loadMessages} />}
+        {extra === "form" && activeChat && <FormModal phone={activeChat.replace(/\D/g, "")} number={selectedWabaId} open24={!!chatContext?.windowEndsAt} onClose={() => setExtra(null)} onSent={loadMessages} />}
+        {extra === "ticket" && activeChat && <TicketModal first={picked?.what === "ticket" ? picked.msg.text || "" : ""} phone={activeChat.replace(/\D/g, "")} number={selectedWabaId} name={activeName} open24={!!chatContext?.windowEndsAt} onClose={() => setExtra(null)} onSaved={() => { reloadContext(); loadMessages(); }} />}
         {showProductModal && activeChat && (
           <ProductMessageModal
             phone={activeChat.replace(/\D/g, "")}

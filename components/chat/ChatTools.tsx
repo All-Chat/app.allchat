@@ -4,7 +4,7 @@
 import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate } from "@/components/chat/fill";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Clock3, FileText, IndianRupee, Loader2, Lock, Megaphone, Pause, Pencil, Play, Plus, Search, Sparkles, StickyNote, Trash2, Upload, X, Zap } from "lucide-react";
+import { Bot, ClipboardList, Clock3, ContactRound, FileText, IndianRupee, Loader2, Lock, MapPin, Megaphone, MousePointerClick, Pause, Pencil, Play, Plus, ReceiptText, Search, Sparkles, StickyNote, TicketCheck, Trash2, Upload, WandSparkles, X, Zap } from "lucide-react";
 import { toast } from "react-toastify";
 
 export type ChatNote = { _id: string; text: string; authorName: string; mine: boolean; createdAt: string };
@@ -23,6 +23,14 @@ export type ChatContext = {
   ad: { headline?: string; body?: string; sourceId?: string; sourceUrl?: string; sourceType?: string; clickedAt: string } | null;
   notes: ChatNote[];
   scheduled?: { _id: string; text: string; sendAt: string; status: "pending" | "sending" | "failed"; error: string; createdByName: string }[];
+  /** Tickets of this customer that are not solved */
+  tickets?: { _id: string; no: number; title: string; urgent: boolean }[];
+  /** "Remind me later" */
+  later?: { until: string; note: string } | null;
+  /** Tell the customer when we are typing */
+  showTyping?: boolean;
+  /** Calling is switched on for this number, and allowed for this account */
+  canCall?: boolean;
   payments?: { _id: string; amount: number; note: string; url: string; status: "PENDING" | "PAID" | "CANCELLED" | "EXPIRED"; createdAt: string; paidAt: string | null }[];
 };
 
@@ -121,6 +129,13 @@ export function ChatBanners({ context, onTemplate }: { context: ChatContext | nu
           You blocked this customer{context.blockedByName ? ` (${context.blockedByName})` : ""}. They can&apos;t write to this number. Unblock them in the menu at the top to write again.
         </div>
       )}
+      {!!context.tickets?.length && (
+        <div className="z-20 flex items-center gap-2 border-b border-violet-200 bg-violet-50 px-4 py-2 text-xs text-violet-900">
+          <TicketCheck size={14} className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate"><b>Ticket {context.tickets[0].no}{context.tickets[0].urgent && " (urgent)"}:</b> {context.tickets[0].title}{context.tickets.length > 1 && ` and ${context.tickets.length - 1} more`}</span>
+          <a href="/tickets" className="shrink-0 font-bold underline">Open</a>
+        </div>
+      )}
       {context.ad && (
         <div className="z-20 flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-800">
           <Megaphone size={14} className="shrink-0" />
@@ -182,6 +197,11 @@ export function ComposerTools({
   onTemplate,
   onLater,
   onPayment,
+  onLocation,
+  onContact,
+  onQuote,
+  onForm,
+  onChoices,
 }: {
   context: ChatContext | null;
   phone: string;
@@ -194,11 +214,18 @@ export function ComposerTools({
   onTemplate: () => void;
   onLater: () => void;
   onPayment: () => void;
+  onLocation: () => void;
+  onContact: () => void;
+  onQuote: () => void;
+  onForm: () => void;
+  onChoices: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Quick[] | null>(null);
   const [form, setForm] = useState<{ id?: string; title: string; text: string } | null>(null);
   const [busy, setBusy] = useState("");
+  /** On a phone only the first tools are shown */
+  const [more, setMore] = useState(false);
   const [summary, setSummary] = useState("");
   const textRef = useRef(text);
   useEffect(() => {
@@ -275,6 +302,22 @@ export function ComposerTools({
     }
   };
 
+  /** The AI writes the text in the box better; the old one can be brought back */
+  const improve = async (mode: "fix" | "friendly" | "short") => {
+    const before = text;
+    setBusy("improve");
+    try {
+      const r = await call<Answer & { text: string }>("/api/chat/assist", "POST", { number, mode, text });
+      if (textRef.current !== before) toast.info("You kept typing, so the text was not changed.");
+      else if (r.text.trim() === before.trim()) toast.info("Your text is already good.");
+      else { setText(r.text); toast.success(<span>Changed. <button className="font-bold underline" onClick={() => setText(before)}>Bring my text back</button></span>); }
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
   const saveSummary = async () => {
     setBusy("note");
     try {
@@ -344,14 +387,25 @@ export function ComposerTools({
         </div>
       )}
 
-      <div className="scrollbar-hide flex gap-1.5 overflow-x-auto">
+      <div className={`flex flex-wrap gap-1.5 ${more ? "" : "max-md:[&>*:nth-child(n+4):not(:last-child)]:hidden"}`}>
         <button onClick={() => setOpen((v) => !v)} className={`${chip} ${open ? "border-emerald-400 bg-emerald-50 text-emerald-700" : plain}`}><Zap size={13} /> Quick replies</button>
         <button onClick={() => setNoteMode(!noteMode)} aria-pressed={noteMode} className={`${chip} ${noteMode ? "border-yellow-400 bg-yellow-100 text-yellow-800" : plain}`}><StickyNote size={13} /> Private note</button>
         <button onClick={() => assist("reply")} disabled={!!busy || !context?.hasReplied} title="Writes a reply for you to check. It is not sent." className={`${chip} ${plain}`}>{busy === "reply" ? spin : <Sparkles size={13} />} Suggest reply</button>
+        {context?.hasProvider && text.trim().length > 3 && !text.startsWith("/") && (
+          <label className={`${chip} ${plain} relative`}>{busy === "improve" ? spin : <WandSparkles size={13} />} Improve my text
+            <select disabled={!!busy} value="" aria-label="Improve my text" onChange={(e) => improve(e.target.value as "fix")} className="absolute inset-0 cursor-pointer opacity-0"><option value="" disabled>Improve my text</option><option value="fix">Correct mistakes</option><option value="friendly">Friendlier</option><option value="short">Shorter</option></select>
+          </label>
+        )}
         <button onClick={() => assist("summary")} disabled={!!busy || !context} title="Short summary of this chat" className={`${chip} ${plain}`}>{busy === "summary" ? spin : <FileText size={13} />} Summary</button>
         <button onClick={onTemplate} className={`${chip} ${plain}`}><Megaphone size={13} /> Template</button>
         <button onClick={onLater} title="Send a message at a time you choose" className={`${chip} ${plain}`}><Clock3 size={13} /> Send later</button>
         <button onClick={onPayment} title="Send a Razorpay payment link" className={`${chip} ${plain}`}><IndianRupee size={13} /> Payment link</button>
+        <button onClick={onQuote} title="Send prices the customer can accept" className={`${chip} ${plain}`}><ReceiptText size={13} /> Quotation</button>
+        <button onClick={onForm} title="Send a form that opens inside WhatsApp" className={`${chip} ${plain}`}><ClipboardList size={13} /> Form</button>
+        <button onClick={onChoices} title="Send a message with buttons to tap" className={`${chip} ${plain}`}><MousePointerClick size={13} /> Buttons</button>
+        <button onClick={onLocation} title="Send a place on the map" className={`${chip} ${plain}`}><MapPin size={13} /> Location</button>
+        <button onClick={onContact} title="Send a name and phone number" className={`${chip} ${plain}`}><ContactRound size={13} /> Contact card</button>
+        <button onClick={() => setMore(!more)} aria-expanded={more} className={`${chip} ${plain} md:hidden`}>{more ? "Less" : "More"}</button>
       </div>
     </div>
   );

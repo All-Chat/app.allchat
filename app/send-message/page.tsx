@@ -205,7 +205,7 @@ export default function SendMessagePage() {
 
     if (template) {
       const headerComp = template.components?.find((c: any) => c.type === "HEADER");
-      if (headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format)) {
+      if (template.commerce?.kind !== "LTO" && headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format)) {
         setHeaderMediaType(headerComp.format);
       } else { setHeaderMediaType("none"); }
 
@@ -520,7 +520,7 @@ export default function SendMessagePage() {
                             const hasMedia = headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format);
                             const mediaLabel = hasMedia ? ` [${headerComp.format}]` : "";
                             const catLabel = t.category ? ` [${t.category}]` : "";
-                            const shopLabel = t.commerce?.kind ? " [SHOP]" : "";
+                            const shopLabel = t.commerce?.kind === "LTO" ? " [OFFER]" : t.commerce?.kind ? " [SHOP]" : "";
                             const statusLabel = approved ? "" : ` - ${String(t.status).replace(/_/g, " ")}`;
                             return (
                               <option key={`${t.name}-${t.language}-${i}`} value={`${t.name}|${t.language}`} disabled={!approved}>
@@ -552,7 +552,8 @@ export default function SendMessagePage() {
                   </div>
                 )}
 
-                {selectedTemplate?.commerce?.kind && (
+                {selectedTemplate?.commerce?.kind === "LTO" && <div className="mt-2 rounded-lg border border-violet-100 bg-violet-50 p-3 text-xs text-violet-700">Limited-time offer. The photo, the code and the end of the offer are filled in by themselves.</div>}
+                {selectedTemplate?.commerce?.kind && selectedTemplate.commerce.kind !== "LTO" && (
                   <div className="mt-2 rounded-lg border border-violet-100 bg-violet-50 p-3 text-xs text-violet-700">
                     🛍️ Commerce template ({String(selectedTemplate.commerce.kind).replace("_", " ").toLowerCase()}). Cards, products and sections are filled in automatically from the setup saved in E-commerce → WhatsApp Templates.
                   </div>

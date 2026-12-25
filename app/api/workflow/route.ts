@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rightGuard } from "@/lib/rights";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Workflow from "@/models/Workflow";
@@ -56,6 +57,8 @@ export async function GET() {
 
 // CREATE WORKFLOW
 export async function POST(req: Request) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   await connectDB();
 
   try {
@@ -211,6 +214,8 @@ export async function POST(req: Request) {
 
 // UPDATE WORKFLOW
 export async function PUT(req: Request) {
+  const forbidden = await rightGuard("automation");
+  if (forbidden) return forbidden;
   await connectDB();
 
   try {
