@@ -4,15 +4,17 @@
 import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useBrand } from "@/components/BrandProvider";
+import CouponBox, { couponBody, type PageCoupon } from "@/components/CouponBox";
+import { discountOn } from "@/lib/coupon-math";
 import { type Buyer, buyerFilled, BuyerFields, inr, openRazorpay, type Paid } from "@/components/pay";
 import { TermButtons } from "@/components/PlanBox";
 import { TERM_NAME } from "@/lib/plan-features";
 
-export type Resume = { planId: string; name: string; months: number; from: string; terms: { months: number; total: number }[] };
-type Props = { resume: Resume; buyer: Buyer; freeLimit: number; call: (method: string, body?: unknown) => Promise<Record<string, unknown> & { paid?: boolean }>; reload: () => Promise<{ auto: unknown } | null>; onDone: (text: string) => void };
+export type Resume = { planId: string; name: string; months: number; from: string; terms: { months: number; price: number; total: number }[] };
+type Props = { resume: Resume; buyer: Buyer; gstPercent: number; freeLimit: number; call: (method: string, body?: unknown) => Promise<Record<string, unknown> & { paid?: boolean }>; reload: () => Promise<{ auto: unknown } | null>; onDone: (text: string) => void };
 const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" });
 
-export default function AutoPayOn({ resume, buyer: known, freeLimit, call, reload, onDone }: Props) {
+export default function AutoPayOn({ resume, buyer: known, gstPercent, freeLimit, call, reload, onDone }: Props) {
   const brand = useBrand();
   const [open, setOpen] = useState(false);
   const [months, setMonths] = useState(resume.months);
@@ -21,7 +23,9 @@ export default function AutoPayOn({ resume, buyer: known, freeLimit, call, reloa
   const [askBuyer] = useState(!buyerFilled(known));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const total = resume.terms.find((t) => t.months === months)?.total || 0;
+  const [coupon, setCoupon] = useState<PageCoupon | null>(null);
+  const price = resume.terms.find((t) => t.months === months)?.price || 0;
+  const total = Math.round((price - discountOn(price, coupon)) * (100 + gstPercent)) / 100;
 
   const good = () => onDone(`Auto-pay is on again. ${inr(total)} is taken on ${day(resume.from)}.`);
   const finish = async (r: Paid) => {
@@ -46,7 +50,7 @@ export default function AutoPayOn({ resume, buyer: known, freeLimit, call, reloa
     setBusy("open");
     setError("");
     try {
-      const d = await call("POST", { resume: true, months, buyer });
+      const d = await call("POST", { resume: true, months, buyer, coupon: couponBody(coupon) });
       const win = await openRazorpay({
         key: d.keyId, subscription_id: d.subscriptionId, name: brand.name, description: `Auto-pay, ${resume.name}, ${TERM_NAME[months]}`,
         prefill: d.prefill, theme: { color: brand.primaryColor }, handler: finish,
@@ -78,6 +82,7 @@ export default function AutoPayOn({ resume, buyer: known, freeLimit, call, reloa
           <p className="mb-3 font-semibold text-slate-900">{resume.name} plan, renew every:</p>
           <TermButtons lengths={resume.terms.map((t) => t.months)} months={months} onChange={setMonths} />
           {askBuyer && <div className="mb-4 -mt-3"><BuyerFields buyer={buyer} onChange={setBuyer} /></div>}
+          <div className="mb-4 -mt-2"><CouponBox coupon={coupon} later onChange={setCoupon} check={async (code) => (await call("PATCH", { code, planId: resume.planId, later: true })).coupon as PageCoupon} /></div>
           <p className="max-w-xl">
             <b className="text-slate-900">You pay nothing for the plan today.</b> {inr(total)} with GST is taken on {day(resume.from)}, and then every {TERM_NAME[months].replace("1 ", "")}, until you turn it off. In the next window, scan the UPI code (on a computer, click <b>Show QR</b>) or add a card. Razorpay takes ₹5 to check your bank and sends it back by itself.
             {total > freeLimit && <> For this amount only a card works, and your bank asks you to <b className="text-slate-900">approve every payment</b>.</>}

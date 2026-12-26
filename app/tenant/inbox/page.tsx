@@ -8,9 +8,10 @@ import PageHeader, { headerBtn } from "@/components/ui/PageHeader";
 import {
   Loader2, Inbox, PenSquare, X, Send, ArrowLeft, Trash2,
   MessageSquare, Users, Mail, MailOpen, Search, ChevronDown, Lock, Globe2,
-  Paperclip, Link, FileText, Image as ImageIcon, Video, Music
+  Download, Paperclip, Link, FileText, Image as ImageIcon, Video, Music
 } from "lucide-react";
 import { toast } from "react-toastify";
+import { downloadFile } from "@/lib/download-file";
 
 type Member = { _id: string; name: string; role: string };
 
@@ -722,18 +723,20 @@ function MessageBubble({
             </div>
           )}
           {mediaSrc && mediaType === "document" && (
-            <a
-              href={mediaSrc}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mb-1.5 flex items-center gap-3 bg-white/80 rounded-xl p-2.5 hover:bg-white transition-colors shadow-sm border border-slate-100"
+            <button
+              type="button"
+              onClick={() => downloadFile(`${mediaSrc}?download=1`)}
+              className="mb-1.5 flex items-center text-left gap-3 bg-white/80 rounded-xl p-2.5 hover:bg-white transition-colors shadow-sm border border-slate-100"
             >
               <FileText className="w-7 h-7 text-rose-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-slate-800 truncate max-w-[160px]">{mediaName || "Document"}</p>
                 <p className="text-[11px] text-emerald-600 font-medium">{formatBytes(mediaSize)} · Click to download</p>
               </div>
-            </a>
+            </button>
+          )}
+          {mediaSrc && mediaType && mediaType !== "document" && (
+            <button type="button" onClick={() => downloadFile(`${mediaSrc}?download=1`)} className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"><Download size={13} /> Download</button>
           )}
 
           {body && <p className="text-sm whitespace-pre-wrap break-words">{body}</p>}

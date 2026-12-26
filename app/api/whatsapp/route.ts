@@ -3,6 +3,7 @@
    ===================================================================== */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { keepFile } from "@/lib/chat-file-store";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
@@ -171,6 +172,7 @@ export async function POST(req: Request) {
         );
       }
       mediaId = ud.id;
+      await keepFile(ud.id, new Uint8Array(await file.arrayBuffer()), file.type);
     }
 
     // ── Build message payload for Meta's schema ──

@@ -14,11 +14,14 @@ import RechargeOrder from "@/models/RechargeOrder";
 import User from "@/models/User";
 import { logActivity } from "@/lib/activity";
 import { billingProfile, makeBill } from "@/lib/bills";
+import { discountOn } from "@/lib/coupon-math";
+import { addSaved, giveBack, takeCoupon, type UsedCoupon } from "@/lib/coupons";
 import { TERM_NAME, termPrice, TERMS, TRIAL_ID } from "@/lib/plan-features";
 import { allPlans, givePlan, minMonthsOf, planAccessOf, type PlanChoice, signupRules } from "@/lib/plans";
 import { type Buyer, keys, priceOf, razorpay } from "@/lib/recharge";
 
 const DAY = 24 * 3600_000;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Above this the bank asks the customer to approve every payment, and UPI auto-pay is not possible (Reserve Bank rule) */
 export const FREE_LIMIT = 15_000;
 /** Banks can take the money some days late: the account keeps working for so long after the due date */
@@ -41,35 +44,48 @@ async function razorpayPlan(name: string, months: number, paise: number): Promis
   return made.id;
 }
 
+/**
+ * Does UPI auto-pay not work for it? UPI looks at today's amount and the regular one together, unless they are the same
+ * payment. The page counts the same way (components/PlanCard.tsx).
+ */
+export async function autoPayBig(t: { price: number; pay: number; startsNow: boolean }, trial: boolean, coupon: UsedCoupon | null) {
+  const off = coupon?.every ? discountOn(t.price, coupon) : 0, offToday = discountOn(t.pay, coupon);
+  const later = (await autoPayPrice(round2(t.price - off))).total, today = (await autoPayPrice(round2(t.pay - offToday))).total;
+  return (trial || (t.startsNow && off === offToday) ? later : later + today) > FREE_LIMIT;
+}
+
 /** What one payment of this plan costs, and if it can run without the bank asking every time. */
 export async function autoPayPrice(price: number) {
   const p = priceOf(price, (await billingProfile())?.gstPercent ?? 18);
   return { ...p, free: p.total <= FREE_LIMIT };
 }
 
-export async function startAutoPay(user: any, choice: PlanChoice & { pay: number; until: Date; startsNow: boolean }, buyer: Buyer, trial: boolean, resume = false) {
-  const { price, gst, gstPercent, total } = await autoPayPrice(choice.price).then((p) => ({ ...p, price: p.amount }));
+export async function startAutoPay(user: any, choice: PlanChoice & { pay: number; until: Date; startsNow: boolean }, buyer: Buyer, trial: boolean, resume = false, coupon: UsedCoupon | null = null) {
+  const off = coupon?.every ? discountOn(choice.price, coupon) : 0, offToday = trial || resume ? 0 : discountOn(choice.pay, coupon);
+  // Today costs less than the later payments: then it goes on top of the agreement, and the regular payments start later
+  const startsNow = choice.startsNow && offToday === off;
+  const { price, gst, gstPercent, total } = await autoPayPrice(round2(choice.price - off)).then((p) => ({ ...p, price: p.amount }));
   const now = Date.now();
   const nextAt = trial ? new Date(now + (await signupRules()).days * DAY) : choice.until;
-  const today = trial || resume ? null : priceOf(choice.pay, gstPercent);
+  const today = trial || resume ? null : priceOf(round2(choice.pay - offToday), gstPercent);
   const sub = await razorpay("/subscriptions", {
     plan_id: await razorpayPlan(choice.plan.name, choice.months, Math.round(total * 100)),
     total_count: TIMES[choice.months], quantity: 1, customer_notify: true,
     // A plan that starts today at its full price: Razorpay takes the first payment at once, so UPI works up to the limit.
     // Else the regular payments start later, and today's amount goes on top of the agreement.
-    ...(choice.startsNow && !trial && !resume ? {} : { start_at: Math.floor(nextAt.getTime() / 1000) }),
-    ...(today && !choice.startsNow ? { addons: [{ item: { name: `${choice.plan.name}, ${TERM_NAME[choice.months]}`, amount: Math.round(today.total * 100), currency: "INR" } }] } : {}),
-    notes: { purpose: trial ? "allchat_trial" : resume ? "allchat_autopay_on" : "allchat_plan", userId: String(user._id), plan: choice.plan.id, months: String(choice.months) },
+    ...(startsNow && !trial && !resume ? {} : { start_at: Math.floor(nextAt.getTime() / 1000) }),
+    ...(today && !startsNow ? { addons: [{ item: { name: `${choice.plan.name}, ${TERM_NAME[choice.months]}`, amount: Math.round(today.total * 100), currency: "INR" } }] } : {}),
+    notes: { purpose: trial ? "allchat_trial" : resume ? "allchat_autopay_on" : "allchat_plan", userId: String(user._id), plan: choice.plan.id, months: String(choice.months), ...(coupon ? { coupon: coupon.code } : {}) },
   });
   await AutoPay.create({
-    userId: String(user._id), subId: sub.id, trial, def: choice.plan, months: choice.months, price, gst, gstPercent, total, buyer, nextAt,
-    first: today && { amount: today.amount, gst: today.gst, total: today.total, price: choice.price, value: choice.price + Math.round((choice.price * choice.extraDays) / (choice.months * 30.4)), credit: choice.credit, creditFrom: choice.creditFrom, extraDays: choice.extraDays },
+    userId: String(user._id), subId: sub.id, trial, def: choice.plan, months: choice.months, price, gst, gstPercent, total, buyer, nextAt, coupon, discount: off,
+    first: today && { amount: today.amount, gst: today.gst, total: today.total, price: choice.price, value: choice.price + Math.round((choice.price * choice.extraDays) / (choice.months * 30.4)) - offToday, credit: choice.credit, creditFrom: choice.creditFrom, extraDays: choice.extraDays, discount: offToday },
     nextCheckAt: new Date(now + 3 * 60_000),
   });
   return { subscriptionId: String(sub.id), keyId: keys().id, today: today?.total || 0, later: total, nextAt };
 }
 
-export type Resume = { planId: string; name: string; months: number; from: string; terms: { months: number; total: number }[] };
+export type Resume = { planId: string; name: string; months: number; from: string; terms: { months: number; price: number; total: number }[] };
 /**
  * What "Turn on auto-pay" offers a running plan that has none: the same plan again when it ends, at today's price. In a
  * trial it is the plan that was chosen for after it. null = nothing to turn on.
@@ -82,7 +98,7 @@ export async function resumeOf(user: any): Promise<Resume | null> {
   if (!rules.autopay || !plan) return null;
   const lengths = TERMS.filter((m) => m >= minMonthsOf(user, rules));
   const had = (last?.def?.id === plan.id && last.months) || ({ "3mo": 3, "6mo": 6 } as Record<string, number>)[user.planDuration] || 12;
-  const terms = await Promise.all(lengths.map(async (months) => ({ months, total: (await autoPayPrice(termPrice(plan, months))).total })));
+  const terms = await Promise.all(lengths.map(async (months) => ({ months, price: termPrice(plan, months), total: (await autoPayPrice(termPrice(plan, months))).total })));
   return { planId: plan.id, name: plan.name, months: (lengths as readonly number[]).includes(had) ? had : lengths[0], from: new Date(end).toISOString(), terms };
 }
 
@@ -99,12 +115,12 @@ const setGrace = async (userId: string, graceUntil: Date | null) => {
 
 /** Turns one payment into a paid order, the plan and a bill. Safe to call again. */
 async function book(a: any, pay: { id: string; at: Date }, today: boolean) {
-  const f = today ? a.first : { amount: a.price, gst: a.gst, total: a.total, price: a.price, value: a.price, credit: 0, creditFrom: [], extraDays: 0 };
+  const f = today ? a.first : { amount: a.price, gst: a.gst, total: a.total, price: round2(a.price + (a.discount || 0)), value: a.price, credit: 0, creditFrom: [], extraDays: 0, discount: a.discount || 0 };
   const done: any = await RechargeOrder.findOne({ orderId: pay.id }).select("status").lean();
   if (done?.status === "paid") return;
   if (!done)
     await RechargeOrder.create({
-      userId: a.userId, orderId: pay.id, paymentId: pay.id, kind: "plan", amount: f.amount, gst: f.gst, gstPercent: a.gstPercent, total: f.total, buyer: a.buyer, nextCheckAt: null,
+      userId: a.userId, orderId: pay.id, paymentId: pay.id, kind: "plan", amount: f.amount, gst: f.gst, gstPercent: a.gstPercent, total: f.total, ...(a.coupon && f.discount ? { discount: f.discount, coupon: a.coupon } : {}), buyer: a.buyer, nextCheckAt: null,
       plan: { id: a.def.id, name: a.def.name, def: a.def, months: a.months, price: f.price, value: f.value, credit: f.credit, creditFrom: f.creditFrom, extraDays: f.extraDays, auto: !today, endedAt: null },
     }).catch((e: any) => {
       if (e?.code !== 11000) throw e; // made by another process at this moment
@@ -118,6 +134,7 @@ async function book(a: any, pay: { id: string; at: Date }, today: boolean) {
   }
   const r = await RechargeOrder.updateOne({ orderId: pay.id, status: { $ne: "paid" } }, { $set: { status: "paid", paidAt: pay.at } });
   if (r.modifiedCount) logActivity({ userId: a.userId, type: "plan", status: "success", actorName: name, message: `${today ? "Paid" : "Auto-pay took"} ₹${f.total} for the ${a.def.name} plan, ${TERM_NAME[a.months]}` });
+  if (a.coupon && f.discount) await addSaved(a.subId, pay.id, f.discount).catch((e) => console.error("[autopay] coupon:", e?.message));
   await makeBill(pay.id).catch((e) => console.error("[autopay] bill:", e?.message));
 }
 
@@ -145,6 +162,7 @@ export async function syncAutoPay(subId: string, paymentId = ""): Promise<"creat
 
   if (a.status === "created" && (a.first ? list.length > 0 : agreed)) {
     if (a.trial) await beginTrial(a);
+    await takeCoupon(a.coupon, a.userId, subId, a.def.name).catch((e) => console.error("[autopay] coupon:", e?.message));
     await AutoPay.updateOne({ subId }, { $set: { status: "on" } });
     a = { ...a, status: "on" };
     // The new one replaces the old one, so the customer never pays for two plans
@@ -206,6 +224,7 @@ async function stopOne(subId: string): Promise<boolean> {
     }
   }
   const a: any = await AutoPay.findOneAndUpdate({ subId }, { $set: { status: "off", stopWanted: false, nextCheckAt: null } }).lean();
+  if (a?.coupon) await giveBack(subId).catch((e) => console.error("[autopay] coupon:", e?.message));
   if (a) await setGraceFor(a.userId, "off", new Date(), subId);
   return true;
 }

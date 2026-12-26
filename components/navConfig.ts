@@ -82,10 +82,6 @@ import {
   WandSparkles,
   CalendarSync,
   Smartphone,
-  MapPinned,
-  Lightbulb,
-  Trophy,
-  TrendingUp,
 } from "lucide-react";
 import { MetaIcon } from "@/components/meta/BrandIcons";
 
@@ -138,16 +134,6 @@ export const categories: NavCategory[] = [
     items: [
       { name: "Quotations", icon: ReceiptText, href: "/quotations" },
       { name: "Loyalty Points", icon: Gift, href: "/loyalty" },
-    ],
-  },
-  {
-    title: "Google Business",
-    icon: MapPinned,
-    items: [
-      { name: "Overview & Tips", icon: Lightbulb, href: "/google-business" },
-      { name: "Google Reviews", icon: Star, href: "/google-reviews" },
-      { name: "Improve My Rating", icon: TrendingUp, href: "/google-business/improve" },
-      { name: "Nearby Comparison", icon: Trophy, href: "/google-business/compare" },
     ],
   },
   {

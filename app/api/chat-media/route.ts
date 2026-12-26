@@ -1,97 +1,53 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// app/api/chat-media/route.ts
-import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { connectDB } from "@/lib/mongodb";
-import User from "@/models/User";
+/** One file of a chat: ?id=<WhatsApp media id>, &download=1 to save it, &name=<file name> */
+import path from "path";
+import { promises as fs } from "fs";
+import { fetchFile, isMediaId, keepFile, keptFile } from "@/lib/chat-file-store";
+import { digits, getChatScope } from "@/lib/chat-scope";
+import { fileResponse } from "@/lib/file-response";
+import Message from "@/models/Message";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
-export async function GET(req: NextRequest) {
+const say = (text: string, status: number) => new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+const LOCAL: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", mp3: "audio/mpeg", ogg: "audio/ogg" };
+
+export async function GET(req: Request) {
   try {
-    const { searchParams } = new URL(req.url);
-    const mediaId = searchParams.get("id");
-    if (!mediaId) return new NextResponse("Missing media ID", { status: 400 });
+    const q = new URL(req.url).searchParams, id = String(q.get("id") || ""), download = q.get("download") === "1", range = req.headers.get("range");
+    const scope = await getChatScope();
+    if (!scope) return say("Please log in again.", 401);
 
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) return new NextResponse("Unauthorized", { status: 401 });
-
-    await connectDB();
-    
-    // ✅ Fetch current user to determine tenant hierarchy
-    const currentUser = await User.findById(session.user.id).select("isTenant tenantId parentTenantId whatsappAccessToken whatsappNumbers").lean();
-    if (!currentUser) return new NextResponse("User not found", { status: 404 });
-
-    // ✅ Find all users in the tenant group to check for the correct access token
-    let tenantIdToSearch = null;
-    if (currentUser.isTenant) {
-      tenantIdToSearch = currentUser.tenantId || currentUser._id.toString();
-    } else if (currentUser.parentTenantId) {
-      tenantIdToSearch = currentUser.parentTenantId;
+    // Files of workflows and templates that were uploaded to this website
+    if (/^\/(public\/)?uploads\//.test(id)) {
+      const root = path.join(process.cwd(), "public", "uploads"), file = path.resolve(root, id.replace(/^\/(public\/)?uploads\//, ""));
+      if (!file.startsWith(root + path.sep)) return say("File not found.", 404);
+      const bytes = await fs.readFile(file).catch(() => null);
+      return bytes ? fileResponse(bytes, LOCAL[path.extname(file).slice(1).toLowerCase()] || "application/octet-stream", q.get("name") || path.basename(file), download, range) : say("This file is no longer on the server.", 404);
     }
+    if (!isMediaId(id)) return say("File not found.", 404);
 
-    const usersToCheck = [currentUser];
-    if (tenantIdToSearch) {
-      const tenantUser = await User.findOne({ tenantId: tenantIdToSearch, isTenant: true }).select("whatsappAccessToken whatsappNumbers").lean();
-      if (tenantUser) usersToCheck.push(tenantUser);
-      
-      const subUsers = await User.find({ parentTenantId: tenantIdToSearch }).select("whatsappAccessToken whatsappNumbers").lean();
-      subUsers.forEach(u => usersToCheck.push(u));
+    const mine = { $or: [{ userId: { $in: scope.userIds } }, { whatsappPhoneNumberId: { $in: scope.numbers.map((n) => n.phoneNumberId) } }] };
+    const found: any[] = await Message.find({ mediaUrl: id, ...mine }).select("phone whatsappPhoneNumberId text messageType").limit(200).lean();
+    // One file can be in many chats (a campaign); one that this person may see is enough
+    const m = found.find((x) => !scope.only || scope.only.has(digits(x.phone)));
+    if (found.length && !m) return say("This chat belongs to another person of your team.", 403);
+
+    let file = m ? await keptFile(id) : null;
+    if (!file) {
+      // A file can only be read with the key of the number it was sent to or from, so that one goes first
+      const own = scope.numbers.filter((n) => n.phoneNumberId === m?.whatsappPhoneNumberId).map((n) => n.token);
+      const got = await fetchFile(id, [...own, ...scope.numbers.map((n) => n.token), ...(m ? [process.env.META_ACCESS_TOKEN || ""] : [])]);
+      if (got === "busy") return say("WhatsApp did not answer. Please try again in a minute.", 503);
+      if (got === "gone") return say("WhatsApp has deleted this file, because it is too old. Please ask for it to be sent again.", 410);
+      file = got;
+      if (m) await keepFile(id, got.bytes, got.mime);
     }
-
-    let accessToken = process.env.META_ACCESS_TOKEN;
-
-    // ✅ Look for the token attached to any user in the tenant group
-    for (const u of usersToCheck) {
-      if (Array.isArray(u?.whatsappNumbers) && u.whatsappNumbers.length > 0) {
-        const active = u.whatsappNumbers.find((n: any) => n.isActive) || u.whatsappNumbers[0];
-        if (active?.whatsappAccessToken) {
-          accessToken = active.whatsappAccessToken;
-          break; // Found a valid token
-        }
-      } else if (u?.whatsappAccessToken) {
-         accessToken = u.whatsappAccessToken;
-         break; 
-      }
-    }
-
-    if (!accessToken) return new NextResponse("Token not configured", { status: 500 });
-
-    // 1. Ask Meta for the temporary media URL
-    const metaRes = await fetch(`https://graph.facebook.com/v21.0/${mediaId}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-
-    if (!metaRes.ok) {
-      return new NextResponse("Failed to fetch media URL from Meta", { status: metaRes.status });
-    }
-
-    const metaData = await metaRes.json();
-    const mediaUrl = metaData.url;
-    const mimeType = metaData.mime_type || "application/octet-stream";
-
-    // 2. Fetch the actual file content using the URL (requires auth header)
-    const fileRes = await fetch(mediaUrl, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-
-    if (!fileRes.ok) {
-      return new NextResponse("Failed to download media file", { status: fileRes.status });
-    }
-
-    // 3. Stream the file back to the browser
-    const arrayBuffer = await fileRes.arrayBuffer();
-    return new NextResponse(arrayBuffer, {
-      status: 200,
-      headers: {
-        "Content-Type": mimeType,
-        ...(searchParams.get("name") ? { "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(String(searchParams.get("name")).slice(0, 200)).replace(/['()*]/g, "_")}` } : {}),
-        "Cache-Control": "public, max-age=3600",
-      },
-    });
+    const first = m?.messageType === "document" ? String(m.text || "").split("\n")[0].replace(/^\[.*\]$/, "") : "";
+    return fileResponse(file.bytes, file.mime, q.get("name") || first || `${m?.messageType || "file"}-${id.slice(-6)}`, download, range);
   } catch (error) {
-    console.error("Media proxy error:", error);
-    return new NextResponse("Internal Server Error", { status: 500 });
+    console.error("[chat-media]", error);
+    return say("The file could not be opened. Please try again.", 500);
   }
 }

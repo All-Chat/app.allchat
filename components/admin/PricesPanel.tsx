@@ -7,7 +7,7 @@ import { toast } from "react-toastify";
 
 type Price = { marketing: number; utility: number; authentication: number };
 type Row = { iso: string; name: string; code: string; meta: Price; own: Price | null };
-type Data = { countries: Row[]; nearbySearch: number; card: string; next: string | null };
+type Data = { countries: Row[]; card: string; next: string | null };
 type Typed = Record<keyof Price, string>;
 const KEYS: [keyof Price, string][] = [["marketing", "Marketing"], ["utility", "Utility"], ["authentication", "Login code"]];
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -18,7 +18,6 @@ export default function PricesPanel() {
   const [typed, setTyped] = useState<Record<string, Typed | null>>({});
   const [search, setSearch] = useState("");
   const [profit, setProfit] = useState("20");
-  const [search1, setSearch1] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
@@ -59,31 +58,8 @@ export default function PricesPanel() {
     }
     setBusy(false);
   };
-  const saveSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const x = await (await fetch("/api/admin/prices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nearbySearch: search1 }) })).json();
-      if (!x.success) throw new Error(x.message || "Could not save. Please try again.");
-      setD(x);
-      setSearch1(null);
-      toast.success("Price saved");
-    } catch (err) {
-      toast.error((err as Error).message);
-    }
-    setBusy(false);
-  };
   return (
     <div className="space-y-5">
-      <form onSubmit={saveSearch} className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-sm">
-        <h2 className="text-base font-bold text-slate-900">Google Business search</h2>
-        <p className="mt-1">What one search costs: loading reviews, comparing with others, or finding the business. It is taken from the customer&apos;s balance. A search that fails or finds nobody costs nothing. 0 = free.</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 font-semibold text-slate-700">₹ <input required inputMode="decimal" aria-label="Price of one Google Business search" value={search1 ?? d.nearbySearch.toFixed(2)} onChange={(e) => setSearch1(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-right font-semibold text-slate-900 outline-none focus:border-emerald-400" /></label>
-          <button disabled={busy || search1 === null} className="rounded-lg bg-emerald-600 px-5 py-2 font-bold text-white hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500">Save</button>
-          <span>For one account only: open it under Users, then Balance and prices, then Normal messages &amp; searches.</span>
-        </div>
-      </form>
       <section className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-sm">
         <p>A country without your own price costs <b className="text-slate-900">what Meta charges you</b> (prices from {day(d.card)}, rounded up to a full paisa). At this price you earn nothing on messages, and Meta&apos;s own GST comes on top for you.</p>
         {d.next && <p className="mt-1.5">Meta changes its prices on <b className="text-slate-900">{day(d.next)}</b>. Countries without your own price change by themselves. Please check your own prices then.</p>}

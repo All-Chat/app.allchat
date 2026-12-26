@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { askWhom, underReseller } from "@/lib/ask-whom";
 import { connectDB } from "@/lib/mongodb";
 import { billingProfile, sellerReady } from "@/lib/bills";
+import { couponOf, findCoupon, forBuyer } from "@/lib/coupons";
 import { accessOf, lastBuyer, MAX_RECHARGE, minOf, payerOf, readBuyer, settleRecharge, signatureOk, startRecharge, tooManyTries } from "@/lib/recharge";
 import RechargeOrder from "@/models/RechargeOrder";
 import User from "@/models/User";
@@ -36,22 +37,33 @@ export async function GET(req: Request) {
   return Response.json({ success: true, access, ask: access === "hide" && !user.parentTenantId && underReseller(user) ? askWhom(user) : "", min: minOf(user), max: MAX_RECHARGE, gstPercent: profile?.gstPercent ?? 18, buyer: lastBuyer(user), ...(await billsOf(String(user._id), 0)) });
 }
 
-/** Start a payment: { amount, buyer } */
+/** Is this coupon good for adding balance? { code } */
+export async function PATCH(req: Request) {
+  const user = await me();
+  if (!user) return fail("Unauthorized", 401);
+  if (accessOf(user) !== "show") return fail(`You can't add balance here. Please ask ${askWhom(user)}.`, 403);
+  const c = await findCoupon((await req.json().catch(() => ({}))).code, String(user._id), { balance: true });
+  return typeof c === "string" ? fail(c) : Response.json({ success: true, coupon: forBuyer(c) });
+}
+
+/** Start a payment: { amount, buyer, coupon?: { code, tag } } */
 export async function POST(req: Request) {
   const user = await me();
   if (!user) return fail("Unauthorized", 401);
   if (accessOf(user) !== "show" || user.accountStatus === "suspended") return fail(`You can't add balance here. Please ask ${askWhom(user)}.`, 403);
   if (!sellerReady(await billingProfile())) return fail("Adding balance is not ready yet. Please ask your admin.", 503);
-  const { amount: raw, buyer: rawBuyer } = await req.json().catch(() => ({}));
+  const { amount: raw, buyer: rawBuyer, coupon: rawCoupon } = await req.json().catch(() => ({}));
   const amount = Number(raw);
   if (!Number.isInteger(amount) || amount < minOf(user) || amount > MAX_RECHARGE)
     return fail(`Enter a full amount from ₹${minOf(user).toLocaleString("en-IN")} to ₹${MAX_RECHARGE.toLocaleString("en-IN")}`);
   if (await tooManyTries(String(user._id))) return fail("Too many tries. Please wait an hour.", 429);
   const buyer = readBuyer(rawBuyer);
   if (typeof buyer === "string") return fail(buyer);
+  const coupon = await couponOf(rawCoupon, String(user._id), { balance: true });
+  if (typeof coupon === "string") return fail(coupon);
   await User.updateOne({ _id: user._id }, { $set: { billTo: buyer } });
   try {
-    return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startRecharge(user, amount, buyer)) });
+    return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startRecharge(user, amount, buyer, undefined, coupon)) });
   } catch (e: any) {
     console.error("[recharge] start:", e?.message);
     return fail("The payment could not be started. Please try again.", 502);

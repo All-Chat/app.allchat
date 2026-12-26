@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, FileText, Link2, Loader2, Pencil, Play, Plus, X } from "lucide-react";
 import { toast } from "react-toastify";
 import { call } from "@/components/chat/ChatTools";
+import { chatFileUrl, downloadFile } from "@/lib/download-file";
 import { rupees } from "@/lib/quote-math";
 
 type Named = { _id: string; name: string };
@@ -18,7 +19,7 @@ type Item = { _id: string; type: string; media: string; text: string; mine: bool
 const card = "mt-3 bg-white p-4 shadow-sm", head = "mb-2 text-xs font-bold text-emerald-700", input = "mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900";
 const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const STATE: Record<string, string> = { sent: "waiting", declined: "not accepted", NEW: "new", CONFIRMED: "confirmed", SHIPPED: "sent", DELIVERED: "delivered", CANCELLED: "cancelled", waiting: "waiting for the customer" };
-export const mediaSrc = (m: string) => (/^https?:\/\//.test(m) ? m : `/api/chat-media?id=${encodeURIComponent(m)}`);
+export const mediaSrc = (m: string) => chatFileUrl(m);
 
 export default function CustomerPanel({ phone, number, avatar, onClose, onName, onImage, onAssign }: { phone: string; number: string; avatar: React.ReactNode; onClose: () => void; onName: (name: string) => void; onImage: (src: string) => void; onAssign: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -104,7 +105,7 @@ export default function CustomerPanel({ phone, number, avatar, onClose, onName, 
                   // eslint-disable-next-line @next/next/no-img-element -- a photo from the chat
                   ? <button key={m._id} onClick={() => onImage(mediaSrc(m.media))} aria-label="Open the photo" className="aspect-square overflow-hidden rounded-lg bg-gray-100"><img src={mediaSrc(m.media)} alt="" loading="lazy" className="h-full w-full object-cover" /></button>
                   : <a key={m._id} href={mediaSrc(m.media)} target="_blank" rel="noopener noreferrer" aria-label="Open the video" className="flex aspect-square items-center justify-center rounded-lg bg-gray-200 text-gray-700"><Play size={22} /></a>)}</div>
-                : <ul className="space-y-2">{shown.map((m) => <li key={m._id}><a href={kind === "links" ? m.text : mediaSrc(m.media)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-gray-800 hover:underline">{kind === "links" ? <Link2 size={15} className="shrink-0" /> : <FileText size={15} className="shrink-0" />}<span className="min-w-0 flex-1 truncate">{m.text || (m.type === "audio" ? "Voice note" : "File")}</span><span className="shrink-0 text-xs text-gray-600">{day(m.at)}</span></a></li>)}</ul>}
+                : <ul className="space-y-2">{shown.map((m) => <li key={m._id}><a href={kind === "links" ? m.text : mediaSrc(m.media)} onClick={(e) => { if (kind === "links") return; e.preventDefault(); downloadFile(chatFileUrl(m.media, true)); }} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-gray-800 hover:underline">{kind === "links" ? <Link2 size={15} className="shrink-0" /> : <FileText size={15} className="shrink-0" />}<span className="min-w-0 flex-1 truncate">{m.text || (m.type === "audio" ? "Voice note" : "File")}</span><span className="shrink-0 text-xs text-gray-600">{day(m.at)}</span></a></li>)}</ul>}
             </div>
           </>
         )}

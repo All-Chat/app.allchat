@@ -16,7 +16,7 @@ import { ChatMenu, DoneButton, setChatState } from "@/components/chat/ChatMenu";
 import PageLoader from "@/components/ui/PageLoader";
 import {
   Search, Send, Loader2, MessageSquare, CheckCheck,
-  Paperclip, Smile, Mic, Phone, Video,
+  Download, Paperclip, Smile, Mic, Phone, Video,
   FileText, ArrowDown, X, Lock, Tag, ExternalLink,
   Image as ImageIcon, ArrowLeft, ChevronDown, Radio, AlertCircle,
   Check, Forward, ListChecks, MessageSquarePlus, Pin, Star, UserCheck, Users, Trash2, ShoppingBag,
@@ -26,6 +26,7 @@ import { renderWhatsApp } from "@/components/WhatsAppText";
 import { fillName, fillTemplate, needsPreview } from "@/components/chat/fill";
 import { ContactModal, LocationModal, SharedCard } from "@/components/chat/ShareModals";
 import { CHAT_ACCEPT, chatFile, endingOf } from "@/lib/chat-files";
+import { chatFileUrl, downloadFile } from "@/lib/download-file";
 import { readShared } from "@/lib/shared-card";
 import FormModal from "@/components/chat/FormModal";
 import QuoteModal from "@/components/quotes/QuoteModal";
@@ -1216,7 +1217,7 @@ export default function ChatPage() {
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
   }, []);
-  const allPhotos = useMemo(() => messages.filter((m) => m.messageType === "image" && m.mediaUrl).map((m) => (/^https?:/.test(m.mediaUrl!) ? m.mediaUrl! : `/api/chat-media?id=${m.mediaUrl}`)), [messages]);
+  const allPhotos = useMemo(() => messages.filter((m) => m.messageType === "image" && m.mediaUrl).map((m) => chatFileUrl(m.mediaUrl!)), [messages]);
   const memberName = (id?: string) => team.list.find((m) => m.id === id)?.name || "";
 
   const submitComposer = () => (noteMode ? saveNote() : sendMessage());
@@ -1260,8 +1261,7 @@ export default function ChatPage() {
 
   const getMediaSrc = (url: string | null | undefined) => {
     if (!url) return null;
-    if (url.startsWith("http://") || url.startsWith("https://")) return url;
-    return `/api/chat-media?id=${url}`;
+    return chatFileUrl(url);
   };
 
   /* -------------------- RENDER HELPERS -------------------- */
@@ -1325,6 +1325,8 @@ export default function ChatPage() {
       return (
         <div className="mb-1">
           {renderPlaceholder(type)}
+          {/* The file did not open here: downloading tells why, or still works (some phones can't show every video) */}
+          {msg.mediaUrl && <button type="button" onClick={() => downloadFile(chatFileUrl(msg.mediaUrl!, true))} className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"><Download size={13} /> Download</button>}
           {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{renderWhatsApp(msg.text)}</p>}
           {renderButtonRow(msg)}
         </div>
@@ -1343,6 +1345,7 @@ export default function ChatPage() {
       return (
         <div className="mb-1 max-w-[220px] sm:max-w-[300px]">
           <video src={src} controls className="rounded-xl max-w-full object-cover shadow-sm" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
+          <button type="button" onClick={() => downloadFile(chatFileUrl(msg.mediaUrl!, true))} className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"><Download size={13} /> Download</button>
           {msg.text && <p className="text-[14px] leading-relaxed text-gray-800 whitespace-pre-wrap break-words mt-1.5">{renderWhatsApp(msg.text)}</p>}
           {renderButtonRow(msg)}
         </div>
@@ -1351,6 +1354,7 @@ export default function ChatPage() {
       return (
         <div className="mb-1 w-56 sm:w-72">
           <audio controls src={src} className="w-full outline-none" onError={() => setMediaErrors((prev) => ({ ...prev, [msg._id]: true }))} />
+          <button type="button" onClick={() => downloadFile(chatFileUrl(msg.mediaUrl!, true))} className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"><Download size={13} /> Download</button>
           {msg.text && <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-800">{msg.text}</p>}
           {renderButtonRow(msg)}
         </div>
@@ -1358,13 +1362,13 @@ export default function ChatPage() {
     if (type === "document" && src)
       return (
         <div className="mb-1">
-          <a href={src.startsWith("/api/") && msg.text ? `${src}&name=${encodeURIComponent(msg.text.split("\n")[0])}` : src} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 bg-white/80 rounded-xl p-3 hover:bg-white transition-colors shadow-sm">
+          <button type="button" onClick={() => downloadFile(chatFileUrl(msg.mediaUrl!, true))} className="flex w-full items-center text-left gap-3 bg-white/80 rounded-xl p-3 hover:bg-white transition-colors shadow-sm">
             <FileText className="w-8 h-8 text-red-500 shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-gray-900 truncate">{(msg.text || "Document").split("\n")[0]}</p>
               <p className="text-[11px] text-indigo-600 font-medium">{endingOf((msg.text || "").split("\n")[0]).toUpperCase() || "File"} · Click to download</p>
             </div>
-          </a>
+          </button>
           {msg.text?.includes("\n") && <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-800">{renderWhatsApp(msg.text.split("\n").slice(1).join("\n"))}</p>}
           {renderButtonRow(msg)}
         </div>
@@ -1410,13 +1414,13 @@ export default function ChatPage() {
           </div>
         )}
         {!hasError && (headerType === "document" || msg.messageType === "document") && src && (
-          <a href={src!} target="_blank" rel="noopener noreferrer" className="mb-2 flex items-center gap-3 bg-white/80 rounded-xl p-3 hover:bg-white transition-colors shadow-sm">
+          <button type="button" onClick={() => downloadFile(chatFileUrl(msg.mediaUrl!, true))} className="mb-2 flex w-full items-center text-left gap-3 bg-white/80 rounded-xl p-3 hover:bg-white transition-colors shadow-sm">
             <FileText className="w-8 h-8 text-red-500 shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-gray-900 truncate">{headerText || "Document"}</p>
               <p className="text-[11px] text-indigo-600 font-medium">Tap to download</p>
             </div>
-          </a>
+          </button>
         )}
 
         {hasError && (headerType === "image" || headerType === "video" || headerType === "document") && (

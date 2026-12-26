@@ -3,21 +3,21 @@ import Message from "@/models/Message";
 import { chatTarget, fail, getChatScope, phoneForms } from "@/lib/chat-scope";
 import { sendChat } from "@/lib/chat-send";
 import { chatWindowEnd } from "@/lib/chat-window";
-import { graphFetch } from "@/lib/commerce";
+import { fetchFile, keepFile, keptFile } from "@/lib/chat-file-store";
 import { checkLimit, incrementUsage } from "@/lib/limits";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 /** A file has to be uploaded again: WhatsApp does not let us send a received one. */
 async function copyFile(id: string, name: string, number: { phoneNumberId: string; token: string }): Promise<string> {
-  const auth = { Authorization: `Bearer ${number.token}` }, info = await graphFetch(id, number.token);
-  const file = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(60_000) });
-  if (!file.ok) throw new Error("WhatsApp does not have this file any more.");
+  const auth = { Authorization: `Bearer ${number.token}` }, file = (await keptFile(id)) || (await fetchFile(id, [number.token]));
+  if (typeof file === "string") throw new Error(file === "gone" ? "WhatsApp does not have this file any more." : "WhatsApp did not answer. Please try again.");
   const form = new FormData();
   form.append("messaging_product", "whatsapp");
-  form.append("file", new File([await file.arrayBuffer()], name || "file", { type: String(info.mime_type || "application/octet-stream").split(";")[0] }));
+  form.append("file", new File([new Uint8Array(file.bytes)], name || "file", { type: file.mime.split(";")[0] }));
   const d: any = await (await fetch(`${GRAPH}/${number.phoneNumberId}/media`, { method: "POST", headers: auth, body: form, signal: AbortSignal.timeout(60_000) })).json();
   if (!d.id) throw new Error(d?.error?.message || "WhatsApp did not take the file.");
+  await keepFile(d.id, file.bytes, file.mime);
   return d.id;
 }
 
