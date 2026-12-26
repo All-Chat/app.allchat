@@ -58,9 +58,6 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
     { id: "ads", label: "Meta ads", what: "Make and follow ads", links: ["/meta-ads", "/meta-ads/create", "/meta-ads/performance", "/meta-ads/results", "/meta-ads/billing"], limits: ["metaAdCampaigns"] },
     { id: "leadads", label: "Lead ads", what: "Leads from Facebook and Instagram forms", links: ["/lead-ads", "/lead-ads/forms", "/lead-ads/settings"], limits: ["leadWhatsApp"] },
   ] },
-  { label: "Google Business", features: [
-    { id: "gbusiness", label: "Google Business", what: "Read Google reviews, tips for a better rating, and a comparison with others nearby", links: ["/google-business", "/google-reviews", "/google-business/improve", "/google-business/compare"], limits: ["googleCompare"] },
-  ] },
   { label: "Account", features: [
     { id: "numbers", label: "WhatsApp numbers", what: "How many numbers, and alerts about them", links: [], limits: ["whatsappNumbers", "whatsappAlerts"] },
     { id: "rights", label: "Rights per team member", what: "Forbid single things to a team member", links: [], limits: ["teamRights"] },
@@ -89,7 +86,7 @@ export function switchFeature(f: Feature, a: Access, on: boolean, most: (key: st
   const limits = { ...a.limits };
   for (const k of f.limits) {
     if (!on) limits[k] = { max: 0, period: "total" };
-    else if (none(limits[k] || firstLimit(k))) limits[k] = most(k) || openLimit(k);
+    else if (none(limits[k] || firstLimit(k))) limits[k] = most(k) || openLimit();
   }
   const rest = (list: string[]) => writtenOut(list).filter((l) => !f.links.includes(l));
   return { limits, removed: rest(a.removed), disabled: on ? rest(a.disabled) : [...rest(a.disabled), ...f.links] };

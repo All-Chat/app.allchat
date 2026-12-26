@@ -23,7 +23,6 @@ export const PLAN_FEATURES: Feature[] = [
   { id: "loyalty", label: "Loyalty points", links: ["/loyalty"], limits: ["loyaltyMembers"] },
   { id: "tickets", label: "Tickets", links: ["/tickets"], limits: ["tickets"] },
   { id: "quotes", label: "Quotations", links: ["/quotations"], limits: ["quotations"] },
-  { id: "gbusiness", label: "Google Business", links: ["/google-business", "/google-reviews", "/google-business/improve", "/google-business/compare"], limits: ["googleCompare"] },
   { id: "abtest", label: "Campaign test (A/B)", links: ["/campaigns/ab-test"], limits: ["abTests"] },
   { id: "waforms", label: "Forms inside WhatsApp", links: [], limits: ["whatsappForms"] },
   { id: "autoshare", label: "Share chats in the team", links: [], limits: ["autoShare"] },
@@ -119,7 +118,7 @@ const total = (n: number): LimitValue => (n < 0 ? FREE : { max: n, period: "tota
 /** Every limit a plan decides about. The others stay as the admin set them. */
 export function planLimits(p: Plan): Partial<Record<LimitResource, LimitValue>> {
   const out: Partial<Record<LimitResource, LimitValue>> = { workflows: total(p.workflows), tags: total(p.tags), whatsappNumbers: total(p.numbers) };
-  for (const f of PLAN_FEATURES) for (const l of f.limits) out[l] = p.features.includes(f.id) ? openLimit(l) : NONE;
+  for (const f of PLAN_FEATURES) for (const l of f.limits) out[l] = p.features.includes(f.id) ? openLimit() : NONE;
   return out;
 }
 

@@ -249,6 +249,7 @@ export async function GET(req: Request) {
         };
       });
 
+      // Google Business moved to its own dashboard. Searches paid before that stay in the list.
       const nearby = (await Transaction.find({ userId: { $in: userIdsToQuery }, "metadata.source": "nearby-search", status: "success" }).select("amount createdAt metadata.query").sort({ createdAt: -1 }).limit(500).lean()).map((t: any) => ({
         _id: t._id, type: "usage", amount: t.amount, description: "Google Business Search", status: "success", createdAt: t.createdAt,
         metadata: { campaignName: `Google Business: ${t.metadata?.query || ""}`, templateName: "", phone: "1 search" },

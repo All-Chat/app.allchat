@@ -20,8 +20,6 @@ const BillingProfileSchema = new mongoose.Schema(
     plans: { type: Object, default: {} },
     /** Our own message prices by country, where they differ from Meta's (lib/price-list.ts) */
     prices: { type: Object, default: {} },
-    /** What one nearby search costs, for accounts without an own price (lib/nearby-price.ts). 0 = free */
-    nearbySearchPrice: { type: Number, default: 0 },
     /** Razorpay plan ids for auto-pay, one for every price (lib/autopay.ts) */
     razorpayPlans: { type: Object, default: {} },
     /** The mail account for codes (lib/mailer.ts): { host, port, user, from, passEnc } */

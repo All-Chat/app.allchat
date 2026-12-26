@@ -11,7 +11,6 @@ import SidebarAccessEditor from "@/components/access/SidebarAccessEditor";
 import PanelPasswordButton from "@/components/PanelPasswordButton";
 import AdminNav from "@/components/admin/AdminNav";
 import FeaturesEditor from "@/components/admin/FeaturesEditor";
-import SearchPrice from "@/components/admin/SearchPrice";
 import UserList, { Avatar, kindOf, mainNames, statusOf } from "@/components/admin/UserList";
 import UserLoginsTab from "@/components/admin/UserLoginsTab";
 import WhiteLabelTab from "@/components/admin/WhiteLabelTab";
@@ -100,7 +99,7 @@ const AREAS: { id: AreaId; label: string; hint: string; icon: any }[] = [
 type Section = { id: EditTab; area: AreaId; label: string; hint: string; adminOnly?: boolean };
 const SECTIONS: Section[] = [
   { id: "billing", area: "money", label: "Balance and prices", hint: "Add balance and set the price of a message." },
-  { id: "msgBilling", area: "money", label: "Normal messages & searches", hint: "Charge for messages that are not templates, or give free ones. Price of a Google Business search." },
+  { id: "msgBilling", area: "money", label: "Normal messages", hint: "Charge for messages that are not templates, or give free ones." },
   { id: "logs", area: "money", label: "History", hint: "When balance was added, and how much." },
   { id: "plan", area: "plan", label: "Plan", hint: "How long they can use the account." },
   { id: "features", area: "features", label: "Features and limits", hint: "Green is on. Open “Limits” to set how much they can use." },
@@ -261,7 +260,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       const data = await res.json();
       if (data.success) {
         setUsers(data.users);
-        setSearchForAll(Number(data.nearbySearchPrice) || 0);
         if (data.reseller) setResellerInfo(data.reseller);
       } else toast.error(data.message || "Failed to fetch users");
     } catch { toast.error("Error fetching users"); } finally { setLoading(false); }
@@ -427,9 +425,8 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     fetch("/api/admin/plans", { cache: "no-store" }).then((r) => r.json()).then((d) => d.success && setPlans(d.plans)).catch(() => {});
   }, [isReseller, editTab, plans.length]);
 
-  const [searchForAll, setSearchForAll] = useState(0);
   /** Switches that change at once on a click and are saved behind it. Put back when saving fails. */
-  const saveNow = async (user: any, field: "usesPriceList" | "prepaid" | "planAccess" | "minPlanMonths" | "rechargeAccess" | "minRecharge" | "leadAlerts" | "nearbySearchPrice", value: string | number | boolean | null) => {
+  const saveNow = async (user: any, field: "usesPriceList" | "prepaid" | "planAccess" | "minPlanMonths" | "rechargeAccess" | "minRecharge" | "leadAlerts", value: string | number | boolean | null) => {
     if (user[field] === value) return;
     const show = (v: any) => setUsers((list: any[]) => list.map((u) => (u._id === user._id ? { ...u, [field]: v } : u)));
     const before = user[field];
@@ -1207,7 +1204,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {/* ==================== ✅ MSG BILLING TAB (with free quota) ==================== */}
                         {editTab === "msgBilling" && (
                           <div className="space-y-5 max-w-3xl">
-                            {!user.parentTenantId && <SearchPrice own={user.nearbySearchPrice ?? null} usual={searchForAll} isReseller={isReseller} busy={saving === user._id + "nearbySearchPrice"} onSave={(price) => saveNow(user, "nearbySearchPrice", price)} />}
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
                               <div className="flex items-center justify-between mb-4">
                                 <div>

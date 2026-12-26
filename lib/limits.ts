@@ -87,7 +87,6 @@ const LABELS: Record<string, string> = {
   outgoingCalls: "WhatsApp calls to customers",
   whatsappForms: "WhatsApp forms",
   abTests: "campaign tests",
-  googleCompare: "Google Business searches",
   leadAlerts: "new lead alerts",
   aiSources: "PDFs and websites for AI",
   aiSocialReplies: "AI replies on Instagram and Facebook",
