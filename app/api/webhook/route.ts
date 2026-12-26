@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { keepSoon } from "@/lib/chat-file-store";
 import { noteUnread } from "@/lib/chat-state";
 import { handleRatingReply } from "@/lib/chat-rating";
 import { handleQuoteReply } from "@/lib/quotes";
@@ -345,6 +346,7 @@ async function processAndSaveMessage(msg: any, num: any) {
   }
   const { text, messageType, mediaId } = parseMessage(msg);
   await Message.create({ userId: num.userId, phone: msg.from, text, direction: "in", messageType, mediaUrl: mediaId, whatsappMessageId: msg.id, status: "delivered", whatsappPhoneNumberId: num.phoneNumberId, senderNumber: msg.from, ...(msg.context?.id ? { replyToId: String(msg.context.id) } : {}), createdAt: msg.timestamp ? new Date(parseInt(msg.timestamp) * 1000) : new Date() });
+  keepSoon(mediaId, num.accessToken);
   await noteUnread(num.phoneNumberId, msg.from);
 }
 

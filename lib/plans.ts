@@ -184,8 +184,9 @@ export async function syncTeam(userId: string, before: Before) {
 /**
  * Gives the plan of a paid order, once: safe to call again after a crash.
  * Returns the user's name, or null when the account no longer exists.
+ * `couponOk` false: the coupon was already used, so only the time that was really paid is given.
  */
-export async function givePlan(order: any): Promise<string | null> {
+export async function givePlan(order: any, couponOk = true): Promise<string | null> {
   const { orderId } = order;
   const userId = String(order.userId);
   const plan: Plan = order.plan.def;
@@ -206,8 +207,9 @@ export async function givePlan(order: any): Promise<string | null> {
       let to = addMonths(from, order.plan.months || 12);
       // The unused days were already used by another payment: then this one only buys what was really paid
       const credited = order.plan.credit > 0 ? (await openOrders(userId, orderId)).filter((o) => (order.plan.creditFrom || []).includes(o.orderId)) : [];
-      if (order.plan.credit > 0 && !credited.length) to = new Date(from.getTime() + (to.getTime() - from.getTime()) * (order.amount / order.plan.price));
+      if (order.plan.credit > 0 && !credited.length) to = new Date(from.getTime() + (to.getTime() - from.getTime()) * ((order.amount + (order.discount || 0)) / order.plan.price));
       else to = new Date(to.getTime() + (order.plan.extraDays || 0) * DAY);
+      if (!couponOk && order.discount > 0) to = new Date(from.getTime() + (to.getTime() - from.getTime()) * (order.amount / (order.amount + order.discount)));
       saved = { ...order.plan, from, to, before: snapshot(user), upgrade: active && !renew && !!old };
       await RechargeOrder.updateOne({ orderId }, { $set: { plan: saved } });
       const set: Record<string, any> = { ...(renew ? {} : planFields(user, plan, old)), planExpiry: to, planDuration: (order.plan.months || 12) === 12 ? "1y" : `${order.plan.months}mo`, planActivatedAt: now, trialWaiting: false };

@@ -108,6 +108,8 @@ const MessageSchema = new Schema<IMessage>(
 MessageSchema.index({ whatsappMessageId: 1 }, { sparse: true });
 MessageSchema.index({ metaMessageId: 1 }, { sparse: true });
 MessageSchema.index({ whatsappPhoneNumberId: 1 }, { sparse: true });
+// The file someone downloads in Live Chat
+MessageSchema.index({ mediaUrl: 1 }, { partialFilterExpression: { mediaUrl: { $gt: "" } } });
 // Daily message limit: sends of one number in the last 24 hours
 MessageSchema.index({ whatsappPhoneNumberId: 1, createdAt: -1 });
 

@@ -16,8 +16,11 @@ const AutoPaySchema = new mongoose.Schema(
     gst: { type: Number, required: true },
     gstPercent: { type: Number, required: true },
     total: { type: Number, required: true },
+    /** The coupon, and what it takes off every later payment (already taken off in price) */
+    coupon: { type: Object, default: null },
+    discount: { type: Number, default: 0 },
     buyer: { type: Object, required: true },
-    /** What is paid at once when it is turned on; empty for a trial: { amount, gst, total, price, value, credit, creditFrom, extraDays } */
+    /** What is paid at once when it is turned on; empty for a trial: { amount, gst, total, price, value, credit, creditFrom, extraDays, discount } */
     first: { type: Object, default: null },
     /** When the next payment is taken */
     nextAt: { type: Date, required: true },

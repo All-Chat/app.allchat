@@ -3,8 +3,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { billingProfile, sellerReady } from "@/lib/bills";
 import { askWhom } from "@/lib/ask-whom";
+import { COUPON_PLANS } from "@/lib/coupon-math";
 import { connectDB } from "@/lib/mongodb";
-import { agreementOk, autoPayOf, autoPayPrice, FREE_LIMIT, resumeOf, startAutoPay, stopAutoPay, syncAutoPay } from "@/lib/autopay";
+import { couponOf, findCoupon, forBuyer } from "@/lib/coupons";
+import { agreementOk, autoPayBig, autoPayOf, FREE_LIMIT, resumeOf, startAutoPay, stopAutoPay, syncAutoPay } from "@/lib/autopay";
 import { planOver } from "@/lib/plan-over";
 import { allPlans, offersFor, planAccessOf, signupRules } from "@/lib/plans";
 import { termPrice, TRIAL_ID } from "@/lib/plan-features";
@@ -59,7 +61,19 @@ export async function GET(req: Request) {
   });
 }
 
-/** { resume: true, months, buyer } turns auto-pay on for the running plan. Start a payment: { planId, months, buyer, pay, auto } (pay = the price the person saw, so it never changes silently) */
+/** Is this coupon good for this plan? { code, planId, later } (later = nothing is paid today) */
+export async function PATCH(req: Request) {
+  const user = await me(req);
+  if (!user) return fail("Please log in again", 401);
+  if (planAccessOf(user) !== "show") return fail(`You can't buy a plan here. Please ask ${askWhom(user)}.`, 403);
+  const b = await req.json().catch(() => ({}));
+  const plan = COUPON_PLANS.find((p) => p === b.planId);
+  if (!plan) return fail("Choose a plan first");
+  const c = await findCoupon(b.code, String(user._id), { plan, later: b.later === true });
+  return typeof c === "string" ? fail(c) : Response.json({ success: true, coupon: forBuyer(c) });
+}
+
+/** Every payment can have coupon: { code, tag }. { resume: true, months, buyer } turns auto-pay on for the running plan. Start a payment: { planId, months, buyer, pay, auto } (pay = the price the person saw, so it never changes silently) */
 export async function POST(req: Request) {
   const user = await me(req);
   if (!user) return fail("Please log in again", 401);
@@ -74,11 +88,13 @@ export async function POST(req: Request) {
     if (!r || !plan || !r.terms.some((x) => x.months === months)) return fail("Auto-pay can't be turned on for this plan. Please renew it instead.");
     const buyer = readBuyer(body.buyer);
     if (typeof buyer === "string") return fail(buyer);
+    const coupon = await couponOf(body.coupon, String(user._id), { plan: plan.id, later: true });
+    if (typeof coupon === "string") return fail(coupon);
     if ((await AutoPay.countDocuments({ userId: String(user._id), createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 15) return fail("Too many tries. Please wait an hour.", 429);
     await User.updateOne({ _id: user._id }, { $set: { billTo: buyer } });
     try {
       const price = termPrice(plan, months);
-      return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startAutoPay(user, { plan, months, price, credit: 0, extraDays: 0, creditFrom: [], pay: price, until: new Date(r.from), startsNow: false }, buyer, false, true)) });
+      return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startAutoPay(user, { plan, months, price, credit: 0, extraDays: 0, creditFrom: [], pay: price, until: new Date(r.from), startsNow: false }, buyer, false, true, coupon)) });
     } catch (e: any) {
       console.error("[plans] auto-pay on:", e?.message);
       return fail(`The payment window could not be opened. Please try again. (Razorpay: ${String(e?.message || "no answer").slice(0, 150)})`, 502);
@@ -94,21 +110,22 @@ export async function POST(req: Request) {
   if (Math.abs(Number(body.pay) - term.pay) > Math.max(1, term.credit * 0.02)) return fail("The price has changed. Please reload the page and look again.", 409);
   if (await tooManyTries(String(user._id))) return fail("Too many tries. Please wait an hour.", 429);
   const { action, why, terms, creditFrom, ...plan } = offer;
-  void [action, why, terms, creditFrom];
+  void [why, terms, creditFrom];
   const buyer = readBuyer(body.buyer);
   if (typeof buyer === "string") return fail(buyer);
+  const coupon = await couponOf(body.coupon, String(user._id), { plan: plan.id, later: action === "trial" });
+  if (typeof coupon === "string") return fail(coupon);
   await User.updateOne({ _id: user._id }, { $set: { billTo: buyer } });
   const choice = { plan, months: term.months, price: term.price, credit: term.credit, extraDays: term.extraDays, creditFrom: term.credit ? offer.creditFrom || [] : [] };
   try {
     const trial = offer.action === "trial";
     // Auto-pay belongs to every plan. Only above the free limit the customer may pay once instead (UPI can't do it then).
     if (trial || (await signupRules()).autopay) {
-      const later = (await autoPayPrice(term.price)).total, today = (await autoPayPrice(term.pay)).total;
-      const big = (trial || term.startsNow ? later : later + today) > FREE_LIMIT;
+      const big = await autoPayBig(term, trial, coupon);
       if (trial || !big || body.auto === true) {
         if ((await AutoPay.countDocuments({ userId: String(user._id), createdAt: { $gt: new Date(Date.now() - 3600_000) } })) >= 15) return fail("Too many tries. Please wait an hour.", 429);
         try {
-          return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startAutoPay(user, { ...choice, pay: term.pay, until: new Date(term.until), startsNow: term.startsNow }, buyer, trial)) });
+          return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startAutoPay(user, { ...choice, pay: term.pay, until: new Date(term.until), startsNow: term.startsNow }, buyer, trial, false, coupon)) });
         } catch (e: any) {
           // A trial needs the agreement. A plan can still be paid once, so nobody is stuck.
           if (trial) throw e;
@@ -116,7 +133,7 @@ export async function POST(req: Request) {
         }
       }
     }
-    return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startRecharge(user, term.pay, buyer, choice)) });
+    return Response.json({ success: true, prefill: payerOf(user, buyer.name), ...(await startRecharge(user, term.pay, buyer, choice, coupon)) });
   } catch (e: any) {
     console.error("[plans] start:", e?.message);
     return fail(`The payment window could not be opened. Please try again. (Razorpay: ${String(e?.message || "no answer").slice(0, 150)})`, 502);

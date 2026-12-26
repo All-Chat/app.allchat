@@ -1,57 +1,39 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
-import type { Session } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { fileResponse } from "@/lib/file-response";
 import { connectDB } from "@/lib/mongodb";
-import mongoose from "mongoose";
+import { TeamMessage, TeamMessageMedia } from "@/models/TeamMessage";
+import User from "@/models/User";
 
-type TenantSessionUser = Session["user"] & {
-  id: string;
-  tenantId?: string | null;
-  isTenant?: boolean;
-};
-type TenantSession = Session & { user: TenantSessionUser };
+const say = (message: string, status: number) => Response.json({ success: false, message }, { status });
 
-// Re-use the same schema/model name registered in the main inbox route so
-// mongoose doesn't try to redefine the model.
-const TeamMessageMediaSchema = new mongoose.Schema({
-  teamId: { type: String, index: true },
-  data: { type: Buffer, required: true },
-  mime: { type: String, required: true },
-  createdAt: { type: Date, default: Date.now },
-});
-const TeamMessageMedia =
-  mongoose.models.TeamMessageMedia || mongoose.model("TeamMessageMedia", TeamMessageMediaSchema);
-
+/** A file of the team inbox, for the people who can read its message. &download=1 saves it. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = (await getServerSession(authOptions)) as TenantSession | null;
-    if (!session?.user?.id) {
-      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
-    }
-
-    await connectDB();
+    const session: any = await getServerSession(authOptions);
+    if (!session?.user?.id) return say("Please log in again.", 401);
     const { id } = await params;
+    if (!/^[a-f\d]{24}$/i.test(id)) return say("File not found.", 404);
+    await connectDB();
+    const me = String(session.user.id);
+    const user: any = await User.findById(me).select("isTenant tenantId parentTenantId").lean();
+    const teamId = user?.isTenant && user.tenantId ? user.tenantId : user?.parentTenantId;
+    const message: any = teamId ? await TeamMessage.findOne({ mediaId: id, teamId: String(teamId) }).lean() : null;
+    if (!message || (message.recipientId && ![String(message.senderId), String(message.recipientId)].includes(me) && !(await startedBy(message, me)))) return say("File not found.", 404);
 
-    const media = await TeamMessageMedia.findById(id).lean();
-    if (!media) {
-      return NextResponse.json({ success: false, message: "Not found" }, { status: 404 });
-    }
-
-    const buffer = Buffer.isBuffer((media as any).data)
-      ? (media as any).data
-      : Buffer.from((media as any).data?.buffer || (media as any).data);
-
-    return new NextResponse(buffer, {
-      status: 200,
-      headers: {
-        "Content-Type": (media as any).mime || "application/octet-stream",
-        "Cache-Control": "private, max-age=86400",
-      },
-    });
-  } catch (error: any) {
+    const media: any = await TeamMessageMedia.findById(id).lean();
+    if (!media?.data) return say("This file is no longer there.", 404);
+    // The database gives a Buffer or its own Binary type
+    const bytes = media.data instanceof Uint8Array ? media.data : new Uint8Array(media.data.buffer).subarray(0, media.data.length());
+    return fileResponse(bytes, media.mime, message.mediaName || "file", new URL(req.url).searchParams.get("download") === "1", req.headers.get("range"));
+  } catch (error) {
     console.error("Error serving team inbox media:", error);
-    return NextResponse.json({ success: false, message: error.message || "Server error" }, { status: 500 });
+    return say("The file could not be opened. Please try again.", 500);
   }
+}
+
+/** A private answer keeps the first message's receiver, so the person who started the conversation is looked up there. */
+async function startedBy(message: any, me: string) {
+  return !!message.parentMessageId && !!(await TeamMessage.exists({ _id: message.parentMessageId, senderId: me }));
 }

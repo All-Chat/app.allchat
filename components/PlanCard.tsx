@@ -10,6 +10,8 @@ import { useBrand } from "@/components/BrandProvider";
 import AutoPayOn, { type Resume } from "@/components/AutoPayOn";
 import PlanBox, { boxGrid, TermButtons } from "@/components/PlanBox";
 import { TERM_NAME } from "@/lib/plan-features";
+import CouponBox, { couponBody, type PageCoupon } from "@/components/CouponBox";
+import { discountOn } from "@/lib/coupon-math";
 import { type Buyer, buyerFilled, BuyerFields, inr, NO_BUYER, openRazorpay, type Paid } from "@/components/pay";
 
 type Term = { months: number; price: number; credit: number; pay: number; until: string; extraDays: number; startsNow: boolean };
@@ -34,6 +36,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
   const [pick, setPick] = useState(only?.plan || "");
   const [wanted, setWanted] = useState(only?.months || 12);
   const [buyer, setBuyer] = useState<Buyer>(NO_BUYER);
+  const [coupon, setCoupon] = useState<PageCoupon | null>(null);
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -74,10 +77,14 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
   const months = lengths.includes(wanted) ? wanted : lengths[lengths.length - 1] || 12;
   const t = p?.terms.find((x) => x.months === months);
   const withGst = (n: number) => Math.round(n * (100 + info.gstPercent)) / 100;
-  const total = t ? withGst(t.pay) : 0, later = t ? withGst(t.price) : 0;
   const trial = p?.action === "trial";
+  // A coupon stays when another plan is chosen, but only counts where it fits
+  const couponWhy = !coupon || !p ? "" : !(coupon.plans as string[]).includes(p.id) ? `does not work for the ${p.name} plan.` : trial && !coupon.every ? "works when you pay for a plan, not for a plan that starts later." : "";
+  const used = couponWhy ? null : coupon;
+  const offToday = t && !trial ? discountOn(t.pay, used) : 0, offLater = t && used?.every ? discountOn(t.price, used) : 0;
+  const total = t ? withGst(t.pay - offToday) : 0, later = t ? withGst(t.price - offLater) : 0;
   // UPI auto-pay looks at today's amount and the regular one together, unless they are the same payment
-  const big = (trial || t?.startsNow ? later : later + total) > info.freeLimit;
+  const big = (trial || (t?.startsNow && offToday === offLater) ? later : later + total) > info.freeLimit;
   const useAuto = info.autoPay && (trial || !big || auto);
   const left = now.expiry ? daysLeft(now.expiry) : null;
   const sellable = info.access !== "hide" && info.plans.length > 0;
@@ -94,6 +101,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
       }
       if (!ok) throw new Error();
       setDone(trial ? `Your free trial is on until ${day(inDays(info.trialDays))}.` : `Thank you! Your ${p?.name} plan is active until ${t ? day(t.until) : ""}. ${pass ? "Your dashboard opens now." : "Your bill is in Billing."}`);
+      setCoupon(null);
       setPick("");
     } catch {
       // The money is safe: the server asks Razorpay again by itself
@@ -113,7 +121,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
     setNote("");
     setDone("");
     try {
-      const d = await call("POST", { planId: p.id, months, buyer, pay: t.pay, auto: useAuto });
+      const d = await call("POST", { planId: p.id, months, buyer, pay: t.pay, auto: useAuto, coupon: couponBody(used) });
       const win = await openRazorpay({
         key: d.keyId, ...(d.subscriptionId ? { subscription_id: d.subscriptionId } : { order_id: d.orderId, amount: d.paise, currency: "INR" }),
         name: brand.name, description: `${p.name} plan, ${TERM_NAME[months]}`,
@@ -179,7 +187,7 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
               <button type="button" disabled={busy} onClick={stop} className="rounded-lg border border-current/30 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Turn off auto-pay</button>
             </div>
           )}
-          {!info.auto && info.resume && <AutoPayOn key={`${info.resume.planId}${info.resume.from}`} resume={info.resume} buyer={info.buyer} freeLimit={info.freeLimit} call={call} reload={load} onDone={(text) => { setDone(text); setNote(""); onPaid?.(); }} />}
+          {!info.auto && info.resume && <AutoPayOn key={`${info.resume.planId}${info.resume.from}`} resume={info.resume} buyer={info.buyer} gstPercent={info.gstPercent} freeLimit={info.freeLimit} call={call} reload={load} onDone={(text) => { setDone(text); setNote(""); onPaid?.(); }} />}
         </>
       )}
       {!sellable && !pass && (now.expiry || info.ask !== "your admin") && <p className="mt-3 text-sm text-slate-600">To renew or change it, please ask {info.ask}.</p>}
@@ -202,10 +210,12 @@ export default function PlanCard({ pass = "", only, onPaid }: { pass?: string; o
           {p && t && !off && (
             <div className={only ? "" : "mt-6 border-t border-slate-100 pt-1"}>
               <BuyerFields buyer={buyer} onChange={setBuyer} />
+              <CouponBox coupon={coupon} why={couponWhy} later={useAuto} onChange={setCoupon} check={async (code) => (await call("PATCH", { code, planId: p.id, later: trial })).coupon} />
               <dl className="mt-5 max-w-md space-y-1.5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
                 <div className="flex justify-between gap-3"><dt>{p.name} plan, {TERM_NAME[months]}</dt><dd className="tabular-nums">{inr(t.price)}</dd></div>
                 {t.credit > 0 && <div className="flex justify-between gap-3 text-emerald-700"><dt>Unused days of your {now.name} plan</dt><dd className="tabular-nums">- {inr(t.credit)}</dd></div>}
-                <div className="flex justify-between gap-3"><dt>GST {info.gstPercent}%</dt><dd className="tabular-nums">+ {inr(Math.round((total - t.pay) * 100) / 100)}</dd></div>
+                {used && <div className="flex justify-between gap-3 text-emerald-700"><dt>Coupon {used.code}</dt><dd className="tabular-nums">- {inr(trial ? offLater : offToday)}</dd></div>}
+                <div className="flex justify-between gap-3"><dt>GST {info.gstPercent}%</dt><dd className="tabular-nums">+ {inr(Math.round((trial ? later - (t.price - offLater) : total - (t.pay - offToday)) * 100) / 100)}</dd></div>
                 {trial ? (
                   <>
                     <div className="flex justify-between gap-3 border-t border-slate-200 pt-1.5 text-base font-bold text-slate-900"><dt>You pay today</dt><dd className="tabular-nums">{inr(0)}</dd></div>

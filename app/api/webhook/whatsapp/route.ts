@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { keepSoon } from "@/lib/chat-file-store";
 import { isClientVerifyToken } from "@/lib/meta-app";
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
 import { NextRequest, NextResponse, after } from "next/server";
@@ -484,6 +485,7 @@ async function processAndSaveMessage(msg: any, num: any) {
       ? new Date(parseInt(msg.timestamp) * 1000)
       : new Date(),
   });
+  keepSoon(mediaId, num.accessToken);
 
   return { text, messageType };
 }

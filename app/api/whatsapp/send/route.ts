@@ -1,5 +1,6 @@
 /* eslint-disable no-var */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { keepFile } from "@/lib/chat-file-store";
 import { isOffer, offerOver } from "@/lib/offers";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
@@ -294,6 +295,7 @@ async function uploadFileToMeta(
     const data = await res.json();
     if (data.id) {
       console.log(`✅ Media uploaded to Meta: ${data.id}`);
+      await keepFile(data.id, new Uint8Array(await file.arrayBuffer()), file.type);
       return data.id;
     }
     console.error("❌ Media upload failed:", data);
@@ -358,7 +360,10 @@ async function uploadMediaToMetaFromUrl(
     });
 
     const uploadData = await uploadRes.json();
-    if (uploadData.id) return uploadData.id;
+    if (uploadData.id) {
+      if (blob.type) await keepFile(uploadData.id, new Uint8Array(await blob.arrayBuffer()), blob.type);
+      return uploadData.id;
+    }
     
     return null;
   } catch (err) {

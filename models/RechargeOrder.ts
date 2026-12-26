@@ -10,12 +10,15 @@ const RechargeOrderSchema = new mongoose.Schema(
     kind: { type: String, enum: ["balance", "plan"], default: "balance" },
     /** Only for a plan (lib/plans.ts): { id, name, def, value, credit, from, to, before, upgrade, endedAt } */
     plan: { type: Object, default: undefined },
-    /** Added to the wallet, or the price of the plan, in rupees */
+    /** What is paid before GST, in rupees. The wallet or plan gets amount + discount. */
     amount: { type: Number, required: true },
     gst: { type: Number, default: 0 },
     gstPercent: { type: Number, default: 0 },
     /** What the customer pays: amount + gst */
     total: { type: Number, required: true },
+    /** Taken off by a coupon, before GST, and the coupon as it was (lib/coupons.ts) */
+    discount: { type: Number, default: 0 },
+    coupon: { type: Object, default: undefined },
     status: { type: String, enum: ["created", "paid", "closed"], default: "created" },
     paymentId: { type: String, default: "" },
     paidAt: { type: Date, default: null },

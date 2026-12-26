@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, FileText, Loader2, Lock, PlusCircle } from "lucide-react";
 import { toast } from "react-toastify";
 import { useBrand } from "@/components/BrandProvider";
+import CouponBox, { couponBody, type PageCoupon } from "@/components/CouponBox";
+import { discountOn } from "@/lib/coupon-math";
 import { type Buyer, buyerFilled, BuyerFields, inr, NO_BUYER, openRazorpay, type Paid, payBox } from "@/components/pay";
 
 type Bill = { orderId: string; billNo: string; amount: number; total: number; paidAt: string; kind?: string; plan?: { name?: string } };
@@ -23,6 +25,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
   const [note, setNote] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [buyer, setBuyer] = useState<Buyer>(NO_BUYER);
+  const [coupon, setCoupon] = useState<PageCoupon | null>(null);
   const load = useCallback(async (first?: boolean) => {
     try {
       const d = await (await fetch("/api/recharge", { cache: "no-store" })).json();
@@ -43,7 +46,15 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
   const off = info.access === "disable";
   const n = Number(amount);
   const ok = n >= info.min && n <= info.max;
-  const gst = Math.round(n * info.gstPercent) / 100;
+  const discount = ok ? discountOn(n, coupon) : 0;
+  const gst = Math.round((n - discount) * info.gstPercent) / 100;
+  const total = Math.round((n - discount + gst) * 100) / 100;
+
+  const checkCoupon = async (code: string) => {
+    const d = await (await fetch("/api/recharge", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) })).json();
+    if (!d.success) throw new Error(d.message || "The coupon could not be checked. Please try again.");
+    return d.coupon as PageCoupon;
+  };
 
   const showOlder = async () => {
     setLoadingOlder(true);
@@ -63,6 +74,7 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
       const d = await (await fetch("/api/recharge", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) })).json();
       if (!d.success || !d.paid) throw new Error();
       toast.success(`${inr(n)} was added to your balance. You can download your bill below.`);
+      setCoupon(null);
     } catch {
       // The money is safe: the server asks Razorpay again by itself
       setNote("Your payment is being checked. The balance is added by itself in a few minutes, so please don't pay again.");
@@ -76,11 +88,11 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
     setError("");
     setNote("");
     try {
-      const d = await (await fetch("/api/recharge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: n, buyer }) })).json();
+      const d = await (await fetch("/api/recharge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: n, buyer, coupon: couponBody(coupon) }) })).json();
       if (!d.success) throw new Error(d.message || "The payment could not be started.");
       const win = await openRazorpay({
         key: d.keyId, order_id: d.orderId, amount: d.paise, currency: "INR",
-        name: brand.name, description: `Add ${inr(d.amount)} balance`,
+        name: brand.name, description: `Add ${inr(n)} balance`,
         prefill: d.prefill, theme: { color: brand.primaryColor },
         handler: finish,
         modal: { ondismiss: () => setBusy(false) },
@@ -113,16 +125,18 @@ export default function AddBalanceCard({ onAdded }: { onAdded: () => void }) {
         {!ok && amount !== "" && <p className="mt-2 text-xs text-amber-700">{n < info.min ? `The least you can add is ${inr(info.min)}.` : `The most you can add at once is ${inr(info.max)}.`}</p>}
 
         <BuyerFields buyer={buyer} onChange={setBuyer} />
+        <CouponBox coupon={coupon} check={checkCoupon} onChange={setCoupon} />
 
         {ok && (
           <dl className="mt-5 max-w-sm space-y-1.5 rounded-xl bg-slate-50 p-4 text-sm">
             <div className="flex justify-between text-slate-600"><dt>Balance you get</dt><dd className="tabular-nums">{inr(n)}</dd></div>
+            {discount > 0 && <div className="flex justify-between text-emerald-700"><dt>Coupon {coupon?.code}</dt><dd className="tabular-nums">- {inr(discount)}</dd></div>}
             <div className="flex justify-between text-slate-600"><dt>GST {info.gstPercent}%</dt><dd className="tabular-nums">+ {inr(gst)}</dd></div>
-            <div className="flex justify-between border-t border-slate-200 pt-1.5 text-base font-bold text-slate-900"><dt>You pay</dt><dd className="tabular-nums">{inr(n + gst)}</dd></div>
+            <div className="flex justify-between border-t border-slate-200 pt-1.5 text-base font-bold text-slate-900"><dt>You pay</dt><dd className="tabular-nums">{inr(total)}</dd></div>
           </dl>
         )}
         <button type="button" onClick={pay} disabled={!ok || !filled} className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:bg-slate-300">
-          {busy ? <Loader2 size={16} className="animate-spin" /> : off ? <Lock size={16} /> : <PlusCircle size={16} />} {ok ? `Pay ${inr(n + gst)}` : "Add balance"}
+          {busy ? <Loader2 size={16} className="animate-spin" /> : off ? <Lock size={16} /> : <PlusCircle size={16} />} {ok ? `Pay ${inr(total)}` : "Add balance"}
         </button>
         {ok && !filled && !off && <p className="mt-2 text-xs text-slate-500">Fill in the name and state to pay.</p>}
       </fieldset>

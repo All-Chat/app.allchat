@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Building2, CheckCircle2, Download, FileSpreadsheet, FileText, FolderDown, Loader2, Search } from "lucide-react";
 import { toast } from "react-toastify";
 
-type Row = { orderId: string; user: string; billNo: string; amount: number; gst: number; total: number; paidAt: string; buyer?: { name: string }; kind?: string; plan?: { name?: string } };
+type Row = { orderId: string; user: string; billNo: string; amount: number; gst: number; total: number; paidAt: string; buyer?: { name: string }; kind?: string; plan?: { name?: string }; discount?: number; coupon?: { code?: string; lost?: boolean } };
 type Data = {
   seller: Record<string, string>; gstPercent: number; prefix: string;
   ready: { razorpay: boolean; seller: boolean }; bills: Row[]; total: number; page: number; pages: number; sum: { amount: number; gst: number };
@@ -163,7 +163,7 @@ export default function BillsPanel() {
           <ul className="divide-y divide-slate-100">
             {d.bills.map((r) => (
               <li key={r.orderId} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
-                <div className="min-w-0 flex-1 basis-52"><p className="text-sm font-semibold text-slate-900">{r.user}</p><p className="truncate text-xs text-slate-500">{r.kind === "plan" ? `${r.plan?.name || ""} plan` : "Balance"} · {r.billNo || "No bill"} · {new Date(r.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}{r.buyer?.name && r.buyer.name !== r.user ? ` · ${r.buyer.name}` : ""}</p></div>
+                <div className="min-w-0 flex-1 basis-52"><p className="text-sm font-semibold text-slate-900">{r.user}</p><p className="truncate text-xs text-slate-500">{r.kind === "plan" ? `${r.plan?.name || ""} plan` : "Balance"}{r.discount && !r.coupon?.lost ? ` · ${r.coupon?.code} (${inr(r.discount)} off)` : ""} · {r.billNo || "No bill"} · {new Date(r.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}{r.buyer?.name && r.buyer.name !== r.user ? ` · ${r.buyer.name}` : ""}</p></div>
                 <p className="text-right text-sm"><b className="tabular-nums text-slate-900">{inr(r.total)}</b><span className="block text-xs text-slate-500">{inr(r.amount)} + {inr(r.gst)} GST</span></p>
                 {r.billNo && (
                   <div className="flex gap-2">

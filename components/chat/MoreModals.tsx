@@ -3,6 +3,7 @@
 /** Live Chat windows: buttons to tap, forward a message, remind me later, message details, shortcuts, and photos in full size. */
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
+import { downloadFile } from "@/lib/download-file";
 import { toast } from "react-toastify";
 import { call } from "@/components/chat/ChatTools";
 import { Box, field, label } from "@/components/chat/ShareModals";
@@ -90,7 +91,7 @@ export function Lightbox({ src, all, onClose }: { src: string; all: string[]; on
     <div role="dialog" aria-modal="true" aria-label="Photo" onClick={onClose} className="fixed inset-0 z-[95] flex items-center justify-center bg-black/85 p-4">
       {/* eslint-disable-next-line @next/next/no-img-element -- a photo from the chat */}
       <img src={now} alt="" onClick={(e) => e.stopPropagation()} className="max-h-full max-w-full rounded-lg object-contain" />
-      <a href={now} download="photo.jpg" onClick={(e) => e.stopPropagation()} aria-label="Download the photo" className={`${b} right-20 top-4`}><Download size={20} /></a>
+      <button type="button" onClick={(e) => { e.stopPropagation(); downloadFile(now.startsWith("/api/chat-media") ? `${now}&download=1` : now); }} aria-label="Download the photo" className={`${b} right-20 top-4`}><Download size={20} /></button>
       <button onClick={onClose} aria-label="Close" className={`${b} right-4 top-4`}><X size={20} /></button>
       {all.length > 1 && i >= 0 && <><button disabled={i <= 0} onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Older photo" className={`${b} left-4 top-1/2`}><ChevronLeft size={22} /></button><button disabled={i >= all.length - 1} onClick={(e) => { e.stopPropagation(); go(1); }} aria-label="Newer photo" className={`${b} right-4 top-1/2`}><ChevronRight size={22} /></button></>}
     </div>
