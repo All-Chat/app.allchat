@@ -1,7 +1,8 @@
 import LegalPage from "@/components/LegalPage";
 import { LEGAL, TERMS_VERSION } from "@/lib/legal";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Privacy Policy" };
+export const generateMetadata = () => pageMeta("/privacy", { title: "Privacy Policy", description: "Which personal data AllChat keeps, why it is used, who sees it, and how you can have it deleted.", own: true });
 
 export default function PrivacyPage() {
   return (

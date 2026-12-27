@@ -1,7 +1,8 @@
 import LegalPage from "@/components/LegalPage";
 import { LEGAL, TERMS_VERSION } from "@/lib/legal";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Terms of Service" };
+export const generateMetadata = () => pageMeta("/terms", { title: "Terms of Service", description: "The rules for using AllChat: your account, your responsibilities, payments and WhatsApp policies.", own: true });
 
 export default function TermsPage() {
   const co = LEGAL.companyName;

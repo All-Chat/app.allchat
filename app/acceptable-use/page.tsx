@@ -1,7 +1,8 @@
 import LegalPage from "@/components/LegalPage";
 import { LEGAL, TERMS_VERSION } from "@/lib/legal";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Acceptable Use Policy" };
+export const generateMetadata = () => pageMeta("/acceptable-use", { title: "Acceptable Use Policy", description: "What you may not do with AllChat: spam, forbidden content and misuse of the platform.", own: true });
 
 export default function AcceptableUsePage() {
   return (
