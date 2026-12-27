@@ -16,7 +16,9 @@ const nextConfig = {
   // A page opened before shows at once when you come back (its data is always loaded fresh).
   experimental: { staleTimes: { dynamic: 300 } },
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    // Answers of the app and files of customers stay out of Google. The app icon must stay visible.
+    const hide = ["/api/((?!app-icon).*)", "/uploads/:path*"].map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] }));
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }, ...hide];
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   webpack: (config: any, { isServer }: { isServer: boolean }) => {

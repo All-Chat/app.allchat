@@ -40,6 +40,8 @@ export async function generateMetadata(): Promise<Metadata> {
     description: brand.isWhiteLabel
       ? `${brand.name} — WhatsApp marketing and CRM`
       : "Automate WhatsApp Marketing with AI Powered CRM",
+    // Closed for Google unless a page opens itself with pageMeta (lib/seo.ts)
+    robots: { index: false, follow: false },
     icons: { icon, apple: "/api/app-icon?size=180" },
     appleWebApp: { capable: true, title: brand.name, statusBarStyle: "default" },
   };
