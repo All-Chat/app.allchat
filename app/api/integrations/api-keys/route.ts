@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import ApiKey from "@/models/ApiKey";
-import { newApiKey, sessionUserId } from "@/lib/integrations/api-auth";
+import { createApiKey, sessionUserId, showApiKey } from "@/lib/integrations/api-auth";
+import { decrementUsage } from "@/lib/limits";
 import { isAppBlocked } from "@/lib/integration-access";
 
 const unauthorized = () => NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
@@ -12,27 +13,26 @@ export async function GET() {
   const userId = await sessionUserId();
   if (!userId) return unauthorized();
   await connectDB();
-  const keys = await ApiKey.find({ userId, revokedAt: null }).select("name prefix lastUsedAt createdAt").sort({ createdAt: -1 }).lean();
+  const keys = await ApiKey.find({ userId, revokedAt: null }).select("name prefix lastUsedAt createdAt +viewPassword").sort({ createdAt: -1 }).lean();
   return NextResponse.json({
     success: true,
-    keys: (keys as any[]).map((k) => ({ id: String(k._id), name: k.name, prefix: k.prefix, lastUsedAt: k.lastUsedAt, createdAt: k.createdAt })),
+    keys: (keys as any[]).map((k) => ({ id: String(k._id), name: k.name, prefix: k.prefix, canShow: !!k.viewPassword, lastUsedAt: k.lastUsedAt, createdAt: k.createdAt })),
   });
 }
 
-/** Creates a key. The full key is returned only in this response. */
+/** Creates a key { name, password }, or shows one again { show: id, password }. */
 export async function POST(req: NextRequest) {
   const userId = await sessionUserId();
   if (!userId) return unauthorized();
-  const { name } = await req.json().catch(() => ({}));
+  const { name, password, show } = await req.json().catch(() => ({}));
   if (await isAppBlocked(userId, "rest-api"))
-    return NextResponse.json({ success: false, message: "The REST API isn't available on your plan. Contact your admin to turn it on." }, { status: 403 });
+    return NextResponse.json({ success: false, message: "This is not available for your account." }, { status: 403 });
   await connectDB();
-  if ((await ApiKey.countDocuments({ userId, revokedAt: null })) >= 10) {
-    return NextResponse.json({ success: false, message: "You can have up to 10 active keys. Revoke one first." }, { status: 400 });
-  }
-  const { key, prefix, hash } = newApiKey();
-  const doc: any = await ApiKey.create({ userId, name: String(name || "API key").trim().slice(0, 60) || "API key", prefix, hash });
-  return NextResponse.json({ success: true, key, item: { id: String(doc._id), name: doc.name, prefix, lastUsedAt: null, createdAt: doc.createdAt } });
+  if (show) return showApiKey(req, String(show), password, userId);
+  const made = await createApiKey(userId, name, password);
+  if (made instanceof NextResponse) return made;
+  const { key, doc } = made;
+  return NextResponse.json({ success: true, key, item: { id: String(doc._id), name: doc.name, prefix: doc.prefix, lastUsedAt: null, createdAt: doc.createdAt } });
 }
 
 export async function DELETE(req: NextRequest) {
@@ -41,6 +41,7 @@ export async function DELETE(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id") || "";
   if (!mongoose.Types.ObjectId.isValid(id)) return NextResponse.json({ success: false, message: "Invalid key" }, { status: 400 });
   await connectDB();
-  await ApiKey.updateOne({ _id: id, userId }, { $set: { revokedAt: new Date() } });
+  const done = await ApiKey.updateOne({ _id: id, userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
+  if (done.modifiedCount) await decrementUsage(userId, "apiKeys");
   return NextResponse.json({ success: true });
 }

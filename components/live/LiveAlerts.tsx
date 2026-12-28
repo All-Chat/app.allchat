@@ -10,7 +10,7 @@ import { play, readChoice } from "@/components/live/sound";
 
 type Item = { phone: string; number: string; name: string; text: string; at: number };
 type Live = { success: boolean; now: number; allowed: boolean; /** switched off in Settings → Alerts */ off?: boolean; items: Item[]; more: number; calls: Ringing[]; everyMs: number; here?: { name: string; typing: boolean }[] };
-const PLAIN = /^\/($|signup|download|f\/|s\/|privacy|terms|acceptable-use|reseller-agreement|meta-data-deletion)/;
+const PLAIN = /^\/($|signup|download|f\/|s\/|privacy|terms|acceptable-use|reseller-agreement|meta-data-deletion|connect-whatsapp)/;
 const SEEN = "ac-alert-seen";
 
 /** Several open tabs: only the first one makes the sound. */

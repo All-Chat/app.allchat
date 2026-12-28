@@ -8,6 +8,7 @@ import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { rightGuard } from "@/lib/rights";
+import { forgetChatList } from "@/lib/chat-list";
 
 export async function DELETE(req: Request) {
   try {
@@ -45,6 +46,7 @@ export async function DELETE(req: Request) {
     }
 
     await Message.deleteMany(filter);
+    forgetChatList();
     await ChatTransfer.deleteOne({ tenantId, phone });
     // Nothing is left to read
     const mine = await User.find({ _id: { $in: targetUserIds } }).select("whatsappPhoneNumberId whatsappNumbers.whatsappPhoneNumberId").lean<any[]>();

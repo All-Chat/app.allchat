@@ -17,6 +17,7 @@ const RANGES: [number, string][] = [
   [30, "Last 30 days"],
   [90, "Last 90 days"],
   [365, "Last 12 months"],
+  [0, "Lifetime"],
 ];
 
 const money = (m: Money) => {

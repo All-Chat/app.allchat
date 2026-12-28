@@ -20,10 +20,12 @@ export function inOrder<T>(usual: T[], saved: string[] | undefined, key: (x: T) 
   return out;
 }
 export function orderedMenu<L extends Link, C extends { title: string; items: L[] }>(usual: Menu<L, C>, o?: MenuOrder | null): Menu<L, C> {
+  // An order saved before Telegram moved to "Social Accounts" still has it below Customer Support
+  const cats = o?.categories?.filter((t, i, all) => !(t === "Telegram" && all[i - 1] === "Customer Support"));
   const links = (list: L[], saved?: string[]) => inOrder(list, saved, (l) => l.href);
   return {
     top: links(usual.top, o?.top), bottom: links(usual.bottom, o?.bottom),
-    categories: inOrder(usual.categories, o?.categories, (c) => c.title).map((c) => ({ ...c, items: links(c.items, o?.links?.[c.title]) })),
+    categories: inOrder(usual.categories, cats, (c) => c.title).map((c) => ({ ...c, items: links(c.items, o?.links?.[c.title]) })),
   };
 }
 /** What is saved: only names and addresses that exist in the menu */

@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { takePaymentNews } from "@/lib/payment-requests";
+import { saveCardTap, takeCard } from "@/lib/card-taps";
 import { keepSoon } from "@/lib/chat-file-store";
 import { isClientVerifyToken } from "@/lib/meta-app";
 import { getNextAutoAssignedUser } from "@/lib/autoAssignment";
@@ -1900,6 +1902,7 @@ export async function POST(req: NextRequest) {
           if (msg.type === "reaction" && msg.reaction?.message_id)
             await Message.collection.updateMany({ whatsappMessageId: String(msg.reaction.message_id), whatsappPhoneNumberId: phoneNumberId }, { $set: { reactionIn: String(msg.reaction.emoji || "").slice(0, 16) } }).catch((e: any) => console.error("[WEBHOOK] reaction:", e?.message));
           if (msg.type === "reaction" || msg.type === "system") continue;
+          const card = takeCard(msg);
 
           // ADDED: Find the WhatsApp profile name belonging to this sender.
           const senderInfo = (value.contacts || []).find(
@@ -1936,6 +1939,7 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
+          await saveCardTap(msg, card, owners.map((o) => o.userId)).catch((e: any) => console.error("[WEBHOOK] card:", e?.message));
           // Stars for a chat: nothing to answer, so it is not unread either
           if (await handleRatingReply(msg, owners).catch((e: any) => { console.error("[WEBHOOK] rating:", e?.message); return false; })) continue;
           await noteUnread(phoneNumberId, msg.from);
@@ -2034,7 +2038,8 @@ export async function POST(req: NextRequest) {
 
         // -------------------- Status callbacks --------------------
         // Only stored here; the delivery worker saves them (lib/delivery-updates.ts)
-        if (value.statuses?.length) await storeDeliveryUpdates(owners[0].userId, value.statuses);
+        const deliveries = await takePaymentNews(value.statuses);
+        if (deliveries.length) await storeDeliveryUpdates(owners[0].userId, deliveries);
       }
     }
 

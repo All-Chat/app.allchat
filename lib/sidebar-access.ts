@@ -7,7 +7,13 @@
  *    its sub-users pages it doesn't have itself).
  * A link that is hidden anywhere is hidden; otherwise disabled anywhere means disabled.
  */
-const list = (v: any): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
+/** Dropdowns that were divided. A lock saved for the old one still closes everything that was in it. */
+const DIVIDED: Record<string, string[]> = {
+  "category:Messaging": ["category:Chats", "category:Templates", "/dashboard/flows", "/dashboard/flows/responses"],
+  "category:Contacts": ["category:Customers", "/forms", "/forms/responses"],
+};
+export const currentLocks = (v: any): string[] => [...new Set((Array.isArray(v) ? v : []).filter((x) => typeof x === "string" && x).flatMap((x: string) => DIVIDED[x] || [x]))];
+const list = currentLocks;
 
 export function effectiveSidebar(user: any, parent?: any | null) {
   const removed = new Set<string>([

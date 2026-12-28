@@ -7,8 +7,10 @@ import { CheckCircle2, Circle, Loader2 } from "lucide-react";
 type Row = { numberId: string; phone: string; steps: Record<string, boolean>; working: boolean; failed: boolean; needsPin: boolean; retry: boolean };
 const STEPS: [string, string][] = [["details", "Tell our WhatsApp partner"], ["credit", "Add the credit line"], ["subscribe", "Connect the app"], ["register", "Register the number"]];
 
-/** `newest` = the number that was connected just now */
-export default function NumberSetupSteps({ newest, onReady }: { newest: string; onReady: () => void }) {
+const own = async (body?: object) => (await fetch("/api/settings/number-setup", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" })).json();
+
+/** `newest` = the number that was connected just now; `send` = how the server is asked, when nobody is signed in (never a new function each time) */
+export default function NumberSetupSteps({ newest, onReady, send = own }: { newest: string; onReady: () => void; send?: typeof own }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
@@ -17,7 +19,7 @@ export default function NumberSetupSteps({ newest, onReady }: { newest: string; 
 
   const load = useCallback(async () => {
     try {
-      const d = await (await fetch("/api/settings/number-setup", { cache: "no-store" })).json();
+      const d = await send();
       if (!d.success) return;
       setRows(d.numbers);
       if (had.current > d.numbers.length) onReady();
@@ -25,19 +27,19 @@ export default function NumberSetupSteps({ newest, onReady }: { newest: string; 
     } catch {
       /* the next look tries again */
     }
-  }, [onReady]);
+  }, [onReady, send]);
   const run = useCallback(async (numberId: string, typed = "") => {
     setRunning(numberId);
     setError("");
     try {
-      const d = await (await fetch("/api/settings/number-setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ numberId, pin: typed }) })).json();
+      const d = await send({ numberId, pin: typed });
       if (!d.success) setError(d.message);
     } catch {
       /* it goes on by itself on the server */
     }
     setRunning("");
     load();
-  }, [load]);
+  }, [load, send]);
 
   useEffect(() => {
     const t = setTimeout(load, 0);

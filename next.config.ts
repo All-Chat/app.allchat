@@ -1,3 +1,9 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+/** The logo for the dark look: put public/logo-dark.svg (or .png) there and build again. Without it the normal logo stays. */
+const LOGO_DARK = ["logo-dark.svg", "logo-dark.png"].find((f) => existsSync(join(process.cwd(), "public", f)));
+
 /** @type {import('next').NextConfig} */
 // Browser security headers for every page and API response
 const SECURITY_HEADERS = [
@@ -11,6 +17,7 @@ const SECURITY_HEADERS = [
 
 const nextConfig = {
   poweredByHeader: false,
+  env: { LOGO_DARK: LOGO_DARK ? `/${LOGO_DARK}` : "" },
   // They read their own files, so they are not bundled
   serverExternalPackages: ['pdfkit', 'nodemailer'],
   // A page opened before shows at once when you come back (its data is always loaded fresh).

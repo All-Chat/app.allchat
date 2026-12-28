@@ -12,14 +12,19 @@ export async function blockedApps(userId: string): Promise<Set<string>> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 30_000) return hit.set;
   await connectDB();
-  const u: any = await User.findById(key).select("disabledIntegrations parentTenantId").lean().catch(() => null);
+  const u: any = await User.findById(key).select("disabledIntegrations parentTenantId restApi").lean().catch(() => null);
   const set = new Set<string>(Array.isArray(u?.disabledIntegrations) ? u.disabledIntegrations : []);
+  let restApi = u?.restApi === true;
   if (u?.parentTenantId) {
     const parent: any =
-      (await User.findOne({ tenantId: u.parentTenantId, isTenant: true }).select("disabledIntegrations").lean().catch(() => null)) ||
-      (await User.findOne({ tenantId: u.parentTenantId }).select("disabledIntegrations").lean().catch(() => null));
+      (await User.findOne({ tenantId: u.parentTenantId, isTenant: true }).select("disabledIntegrations restApi").lean().catch(() => null)) ||
+      (await User.findOne({ tenantId: u.parentTenantId }).select("disabledIntegrations restApi").lean().catch(() => null));
     for (const a of parent?.disabledIntegrations || []) set.add(a);
+    if (parent?.restApi === true) restApi = true;
   }
+  // Hidden for everyone except the customers the admin chose
+  if (restApi) set.delete("rest-api");
+  else set.add("rest-api");
   cache.set(key, { at: Date.now(), set });
   return set;
 }

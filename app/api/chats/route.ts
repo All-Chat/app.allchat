@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* =====================================================================
    GET /api/chats - UNIFIED TENANT VIEW WITH WABA ISOLATION
-   ✅ repliedOnly parameter — only shows chats where contact replied
+   Only chats where the contact wrote at least once
    ✅ search parameter — global live search (optimized for numbers & names)
    ===================================================================== */
 
@@ -10,15 +10,14 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { digits } from "@/lib/chat-scope";
 import { chatStates, cleanFilter, fits, noStates } from "@/lib/chat-state";
-import { chatMatch } from "@/lib/number-owners";
+import { chatList } from "@/lib/chat-list";
+import { chatView } from "@/lib/chat-view";
 import Message from "@/models/Message";
 import ChatTransfer from "@/models/ChatTransfer";
 import { onlyChats } from "@/lib/rights";
-import User from "@/models/User";
 import Contact from "@/models/Contact"; 
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import mongoose from "mongoose";
 
 const getCoreNumber = (phone: string) => {
   if (!phone) return "";
@@ -46,121 +45,34 @@ export async function GET(req: Request) {
     const limit = parseInt(searchParams.get("limit") || "20");
     const skip = (page - 1) * limit;
 
-    const repliedOnly = searchParams.get("repliedOnly") === "true";
     const search = searchParams.get("search") || "";
 
-    const currentUser = await User.findById(session.user.id)
-      .select("whatsappNumbers isTenant tenantId parentTenantId noRights")
-      .lean();
-    if (!currentUser)
-      return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 404 });
+    const view = await chatView(session.user.id, wabaId);
+    if (!view) return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 404 });
+    if (view === "no") return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 403 });
+    const { me: currentUser, team, userIds: userIdsArray, targets: targetUserIds, match: baseMatch } = view;
 
-    // ✅ STEP 1: Resolve ALL Tenant Users
-    const userIdsArray: mongoose.Types.ObjectId[] = [currentUser._id];
-    let tenantIdToSearch = null;
+    // Everybody who wrote, newest chat first (lib/chat-list.ts), and who takes care of which chat; some people only see their own
+    const [found, transfers, only] = await Promise.all([
+      chatList(baseMatch as { $or: any[] }),
+      ChatTransfer.find({ tenantId: team }).select("phone transferredTo").lean() as Promise<any[]>,
+      onlyChats(currentUser, team),
+    ]);
+    const lastIn = new Map<string, number>(), lastAt = new Map(found.map((c) => [c.phone, c.at]));
+    for (const c of found) lastIn.set(digits(c.phone), Math.max(lastIn.get(digits(c.phone)) || 0, c.lastIn));
 
-    if (currentUser.isTenant) tenantIdToSearch = currentUser.tenantId || currentUser._id.toString();
-    else if (currentUser.parentTenantId) tenantIdToSearch = currentUser.parentTenantId;
-
-    if (tenantIdToSearch) {
-      const tenantUser = await User.findOne({ tenantId: tenantIdToSearch, isTenant: true }).select("_id").lean();
-      if (tenantUser && !userIdsArray.some((id) => id.equals(tenantUser._id)))
-        userIdsArray.push(tenantUser._id);
-
-      const subUsers = await User.find({ parentTenantId: tenantIdToSearch }).select("_id").lean();
-      subUsers.forEach((u) => {
-        if (!userIdsArray.some((id) => id.equals(u._id))) userIdsArray.push(u._id);
-      });
-    }
-
-    // ✅ STEP 2: Resolve Target Users for the selected WABA
-    let targetUserIds: mongoose.Types.ObjectId[] = [];
-
-    if (wabaId && wabaId !== "all") {
-      const owners = await User.find({
-        _id: { $in: userIdsArray },
-        "whatsappNumbers.whatsappPhoneNumberId": wabaId,
-      }).select("_id").lean();
-
-      if (owners.length > 0) {
-        targetUserIds = owners.map((o) => o._id);
-      } else {
-        const adminOwnsIt = currentUser.whatsappNumbers?.some(
-          (n: any) => n.whatsappPhoneNumberId === wabaId
-        );
-        if (adminOwnsIt) {
-          targetUserIds = [currentUser._id];
-        } else {
-          // Never another account's number
-          return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 403 });
-        }
-      }
-
-      if (currentUser.isTenant && !targetUserIds.some((id) => id.equals(currentUser._id))) {
-        targetUserIds.push(currentUser._id);
-      }
-    } else {
-      targetUserIds = userIdsArray;
-    }
-
-    // ✅ STEP 3 + 4: this number's messages, also those another dashboard with the same number saved
-    const baseMatch = await chatMatch(targetUserIds, userIdsArray, wabaId);
-
-    // ✅ NEW: Build Search Filter (Optimized for Numbers & Names)
-    let searchMatch = {};
+    let allPhones = found.map((c) => c.phone);
     if (search) {
-      const safeSearch = escapeRegex(search);
-      const searchRegex = new RegExp(safeSearch, "i");
-      
-      // Check if the search query is purely numbers (fast phone search)
-      const isNumericSearch = /^\d+$/.test(search);
-      
-      if (isNumericSearch) {
-        // ✅ FAST PATH: If typing numbers, skip Contact DB and search Messages directly
-        searchMatch = { phone: searchRegex };
-      } else {
-        // ✅ NAME PATH: Search Contacts collection for names
-        const matchedContacts = await Contact.find({
-          userId: { $in: targetUserIds },
-          name: searchRegex
-        }).select("phone").lean();
-        
-        const matchedPhones = matchedContacts.map(c => c.phone);
-        
-        searchMatch = {
-          $or: [
-            { phone: searchRegex },
-            { phone: { $in: matchedPhones } }
-          ]
-        };
-      }
-    }
-
-    // ✅ FIX: If repliedOnly, ONLY fetch phones with incoming messages
-    const matchingPhones = await Message.distinct("phone", {
-      $and: [baseMatch, searchMatch],
-      direction: "in",
-    }).lean();
-
-    let allPhones: string[];
-
-    if (repliedOnly) {
-      allPhones = matchingPhones;
-    } else {
-      const outPhones = await Message.distinct("phone", {
-        $and: [baseMatch, searchMatch],
-        direction: "out",
-      }).lean();
-      allPhones = [...new Set([...matchingPhones, ...outPhones])];
+      const words = new RegExp(escapeRegex(search), "i");
+      // Only digits: a number. Else also a name.
+      const named = /^\d+$/.test(search) ? new Set<string>() : new Set((await Contact.find({ userId: { $in: targetUserIds }, name: words }).select("phone").lean()).map((c: any) => digits(c.phone)));
+      allPhones = allPhones.filter((p) => words.test(p) || named.has(digits(p)));
     }
 
     // Open, Done or Blocked (only for one number)
     const filter = cleanFilter(searchParams.get("state"));
-    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId) : noStates();
-    // Who takes care of which chat; some people only see their own
-    const team = String(tenantIdToSearch || currentUser._id), given = new Map<string, string>();
-    for (const t of (await ChatTransfer.find({ tenantId: team }).select("phone transferredTo").lean()) as any[]) given.set(digits(t.phone), String(t.transferredTo));
-    const only = await onlyChats(currentUser, team);
+    const states = wabaId && wabaId !== "all" ? await chatStates(wabaId, lastIn) : noStates();
+    const given = new Map<string, string>(transfers.map((t) => [digits(t.phone), String(t.transferredTo)]));
     if (only) allPhones = allPhones.filter((p) => only.has(digits(p)));
     const who = searchParams.get("who") || "", tag = (searchParams.get("tag") || "").trim();
     if (who) allPhones = allPhones.filter((p) => (who === "nobody" ? !given.has(digits(p)) : given.get(digits(p)) === (who === "me" ? session.user.id : who)));
@@ -175,34 +87,17 @@ export async function GET(req: Request) {
     if (allPhones.length === 0)
       return NextResponse.json({ success: true, chats: [], hasMore: false, unreadChats });
 
-    // ✅ STEP 5: Aggregate chats
-    const aggregateMatch = { ...baseMatch, phone: { $in: allPhones } };
-
     // Pinned chats come first, all on page 1; the others follow page by page
     const isPinned = (p: unknown) => states.pinned.has(digits(String(p)));
     const pinnedPhones = allPhones.filter(isPinned);
     allPhones = allPhones.filter((p) => !isPinned(p));
-    const listOf = (phones: string[], from: number, most: number) => (!phones.length ? [] : Message.aggregate([
-      { $match: { ...aggregateMatch, phone: { $in: phones } } },
-      { $sort: { createdAt: -1 } },
-      {
-        $group: {
-          _id: "$phone",
-          phone: { $first: "$phone" },
-          name: { $first: "$contactName" },
-          lastMessage: { $first: "$text" },
-          lastDirection: { $first: "$direction" },
-          lastMessageType: { $first: "$messageType" },
-          updatedAt: { $first: "$createdAt" },
-          whatsappPhoneNumberId: { $first: "$whatsappPhoneNumberId" },
-        },
-      },
-      { $sort: { updatedAt: -1 } },
-      { $skip: from },
-      { $limit: most },
-    ]));
-    const [top, rest] = await Promise.all([page === 1 ? listOf(pinnedPhones, 0, 40) : [], listOf(allPhones, skip, limit)]);
-    const rawChats: any[] = [...top, ...rest];
+    const rest = allPhones.slice(skip, skip + limit), onPage = [...(page === 1 ? pinnedPhones.slice(0, 40) : []), ...rest];
+    // Only the last message of these chats
+    const lasts: any[] = !onPage.length ? [] : await Message.find({ $and: [baseMatch, { phone: { $in: onPage }, createdAt: { $in: onPage.map((p) => new Date(lastAt.get(p)!)) } }] }).select("phone contactName text direction messageType createdAt whatsappPhoneNumberId").lean();
+    const rawChats: any[] = onPage.flatMap((p) => {
+      const m = lasts.find((x) => x.phone === p && +new Date(x.createdAt) === lastAt.get(p));
+      return m ? [{ _id: p, phone: p, name: m.contactName, lastMessage: m.text, lastDirection: m.direction, lastMessageType: m.messageType, updatedAt: m.createdAt, whatsappPhoneNumberId: m.whatsappPhoneNumberId }] : [];
+    });
 
     // ✅ STEP 6: Deduplicate
     const uniqueChatsMap = new Map();
@@ -230,10 +125,14 @@ export async function GET(req: Request) {
 
     const hasMore = skip + rest.length < allPhones.length && rest.length === limit;
 
-    const shown = chats.map((c) => digits(c.phone)), people: any[] = await Contact.find({ userId: { $in: userIdsArray }, phone: { $in: shown.flatMap((p) => [p, `+${p}`]) }, "tags.0": { $exists: true } }).select("phone tags").lean();
-    const tagsOf = new Map<string, string[]>();
-    for (const p of people) tagsOf.set(digits(p.phone), [...new Set([...(tagsOf.get(digits(p.phone)) || []), ...p.tags])].slice(0, 6));
-    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, tags: tagsOf.get(digits(c.phone)) || [], assignedTo: given.get(digits(c.phone)) || "", later: states.later.get(digits(c.phone)) || null, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)), pinned: isPinned(c.phone), unread: states.unread.get(digits(c.phone)) || 0 })), hasMore, unreadChats });
+    // Saved names and tags. A number can be saved with + or without the country code; the exact one goes first
+    const shown = chats.map((c) => digits(c.phone));
+    const people: any[] = await Contact.find({ userId: { $in: userIdsArray }, phone: { $in: [...new Set(shown.flatMap((p) => [p, `+${p}`, p.slice(-10)]))] } }).select("phone name tags").lean();
+    const saved = new Map(shown.map((p) => {
+      const exact = people.filter((x) => digits(x.phone) === p), same = exact.length ? exact : people.filter((x) => digits(x.phone) === p.slice(-10));
+      return [p, { contactName: same.map((x) => String(x.name || "").trim()).find((n) => n && n !== "Unknown") || "", tags: [...new Set<string>(exact.flatMap((x) => x.tags || []))].slice(0, 6) }];
+    }));
+    return NextResponse.json({ success: true, chats: chats.map((c) => ({ ...c, ...saved.get(digits(c.phone)), assignedTo: given.get(digits(c.phone)) || "", later: states.later.get(digits(c.phone)) || null, done: states.done.has(digits(c.phone)), blocked: states.blocked.has(digits(c.phone)), pinned: isPinned(c.phone), unread: states.unread.get(digits(c.phone)) || 0 })), hasMore, unreadChats });
   } catch (error) {
     console.error("Error in /api/chats:", error);
     return NextResponse.json({ success: false, chats: [], hasMore: false }, { status: 500 });

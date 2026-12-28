@@ -28,6 +28,7 @@ import DashboardSwitcher, { type Account } from "./DashboardSwitcher";
 import CommandPalette, { pushRecent } from "./CommandPalette";
 import { pageMeta } from "./navConfig";
 import { useBrand } from "./BrandProvider";
+import BrandLogo from "@/components/ui/BrandLogo";
 
 function greeting() {
   const h = new Date().getHours();
@@ -185,11 +186,7 @@ export default function Navbar() {
           {/* Logo */}
           <Link href={isLoggedIn ? "/dashboard" : "/"} className="flex items-center group shrink-0 md:w-56">
             {navbarLogo ? (
-              <img
-                src={navbarLogo}
-                alt={navbarAppName}
-                className="ac-logo h-10 w-auto max-w-[200px] object-contain transition-transform duration-300 group-hover:scale-105"
-              />
+              <BrandLogo brand={brand} className="h-10 w-auto max-w-[200px] object-contain transition-transform duration-300 group-hover:scale-105" />
             ) : (
               <span className="text-lg font-bold tracking-tight text-slate-900 truncate">{navbarAppName}</span>
             )}

@@ -14,6 +14,7 @@ import {
   Image as ImageIcon, Video, File, Phone, ExternalLink, CheckCheck,
   ArrowLeft, MoreVertical, ScanEye, Pencil, Trash2, AlertTriangle } from "lucide-react";
 import { toast } from "react-toastify";
+import { buttonText, canEditButton, FILLED_KINDS } from "@/lib/template-kinds";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
@@ -21,8 +22,11 @@ import { useRouter } from "next/navigation";
 function templateEditBlocker(tpl: any): string | null {
   const comps: any[] = tpl?.components || [];
   // Commerce templates created in AllChat open in E-commerce → WhatsApp Templates instead.
-  if (tpl?.commerce?.kind === "LTO") return "A limited-time offer can't be changed. Please make a new one in Messaging → Limited-time Offer.";
+  if (tpl?.commerce?.kind === "LTO") return "A limited-time offer can't be changed. Please make a new one in Campaign Tools → Limited-time Offer.";
+  if (FILLED_KINDS.includes(tpl?.commerce?.kind)) return "Form, payment and order templates can't be changed. Please make a new one in Create Templates.";
   if (tpl?.commerce) return null;
+  if (tpl?.library) return "Templates from Meta's library can't be changed. Please choose another one in Template Library.";
+  if (comps.some((c) => String(c.type).toUpperCase() === "CALL_PERMISSION_REQUEST")) return "Calling permission templates can't be changed. Please make a new one in Create Templates.";
   if (comps.some((c) => !["HEADER", "BODY", "FOOTER", "BUTTONS"].includes(c.type)))
     return "This carousel wasn't created in this app, so it can't be edited here.";
   if (comps.some((c) => c.type === "HEADER" && c.format && !["TEXT", "IMAGE", "VIDEO", "DOCUMENT"].includes(c.format)))
@@ -30,7 +34,7 @@ function templateEditBlocker(tpl: any): string | null {
   if (tpl?.parameter_format === "NAMED") return "Templates with named variables can't be edited here.";
   const buttons: any[] = comps.find((c) => c.type === "BUTTONS")?.buttons || [];
   const isAuth = String(tpl?.category || "").toUpperCase() === "AUTHENTICATION";
-  if (!isAuth && buttons.some((b) => !["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(b.type)))
+  if (!isAuth && buttons.some((b) => !canEditButton(b.type)))
     return "Templates with this kind of button can't be edited here.";
   return null;
 }
@@ -202,7 +206,9 @@ export default function AllTemplatesPage() {
   const openEdit = (tpl: any) => {
     const blocker = templateEditBlocker(tpl);
     if (blocker) return toast.info(blocker);
-    const editor = tpl.commerce ? "/ecommerce/templates" : "/dashboard/templates";
+    // A carousel without products opens on its own page, which every plan has
+    const plainCarousel = tpl.commerce?.kind === "MEDIA_CAROUSEL" && !tpl.commerce.catalogueId && !tpl.commerce.cards?.some((c: any) => c.productId);
+    const editor = plainCarousel ? "/dashboard/carousel-template" : tpl.commerce ? "/ecommerce/templates" : "/dashboard/templates";
     router.push(`${editor}?edit=${encodeURIComponent(String(tpl.id))}`);
   };
 
@@ -691,8 +697,8 @@ export default function AllTemplatesPage() {
                             {buttonsComp.buttons.map((btn: any, idx: number) => (
                               <div key={idx} className="flex items-center justify-center gap-1.5 text-[#00a5f4] font-medium text-sm py-2.5 border-b border-[#c8fdc6] last:border-b-0 cursor-pointer hover:bg-black/5 transition-colors">
                                 {btn.type === "URL" && <ExternalLink size={14} />}
-                                {btn.type === "PHONE_NUMBER" && <Phone size={14} />}
-                                {btn.text}
+                                {["PHONE_NUMBER", "VOICE_CALL"].includes(btn.type) && <Phone size={14} />}
+                                {buttonText(btn)}
                               </div>
                             ))}
                           </div>

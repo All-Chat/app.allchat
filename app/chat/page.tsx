@@ -12,6 +12,7 @@
 import { useBrand } from "@/components/BrandProvider";
 import { Fragment, useEffect, useMemo, useState, useRef, useCallback } from "react";
 import Sidebar from "@/components/Sidebar";
+import { ListLoading, MessagesLoading } from "@/components/chat/ChatLoading";
 import { ChatMenu, DoneButton, setChatState } from "@/components/chat/ChatMenu";
 import PageLoader from "@/components/ui/PageLoader";
 import {
@@ -107,6 +108,8 @@ type Chat = {
   /** Messages nobody in the team has opened */
   unread?: number;
   tags?: string[];
+  /** The name saved in Contacts */
+  contactName?: string;
   assignedTo?: string;
   /** "Remind me later" until then */
   later?: string | null;
@@ -275,7 +278,7 @@ export default function ChatPage() {
   const [picErrors, setPicErrors] = useState<Record<string, boolean>>({});
   const [showChatList, setShowChatList] = useState(true);
 
-  const [_chatPage, setChatPage] = useState(1);
+  const [chatPage, setChatPage] = useState(1);
   const [hasMoreChats, setHasMoreChats] = useState(true);
   const [loadingMoreChats, setLoadingMoreChats] = useState(false);
 
@@ -289,20 +292,31 @@ export default function ChatPage() {
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const chatListRef = useRef<HTMLDivElement>(null);
   const fetchedContacts = useRef<Set<string>>(new Set());
-  const isFetchingChats = useRef(false);
+  /** The newest question for the chat list; answers to older ones are thrown away */
+  const chatsAsked = useRef(0);
+  const chatsBusy = useRef(false);
+  /** Which list is on the screen (number, filter, search), and its search words */
+  const listOf = useRef("");
+  const [listSearch, setListSearch] = useState("");
+  const startedFor = useRef("");
+  const lastGiven = useRef(0);
+  const [listError, setListError] = useState(false);
   /** The chat whose messages are on their way; another chat never waits for it */
   const isFetchingMessages = useRef("");
-  const [messagesReady, setMessagesReady] = useState(false);
+  /** The chat whose messages are on the screen */
+  const [readyFor, setReadyFor] = useState("");
+  const [messagesError, setMessagesError] = useState("");
+  /** Chats opened before, so they are there at once when somebody goes back to them */
+  const openedChats = useRef(new Map<string, { messages: Message[]; older: boolean }>());
+  const lastAnswer = useRef("");
   const isInitialLoad = useRef(false);
 
   const activeChatRef = useRef<string | null>(null);
-  const contactDetailsRef = useRef<Record<string, ContactDetails>>({});
   const activeChatDataRef = useRef<Chat | null>(null);
   const selectedWabaRef = useRef("");
   const searchQueryRef = useRef<string>(""); // ✅ Ref to hold current search for polling
 
   useEffect(() => { activeChatRef.current = activeChat; }, [activeChat]);
-  useEffect(() => { contactDetailsRef.current = contactDetails; }, [contactDetails]);
   useEffect(() => { activeChatDataRef.current = activeChatData; }, [activeChatData]);
   useEffect(() => { searchQueryRef.current = searchQuery; }, [searchQuery]);
   useEffect(() => { selectedWabaRef.current = selectedWabaId; }, [selectedWabaId]);
@@ -480,7 +494,8 @@ export default function ChatPage() {
 
   const fetchTransferredChats = useCallback(async () => {
     // Transferred chats are shown in the full list only
-    if (chatFilterRef.current !== "all" || narrow.current.who || narrow.current.tag) return;
+    if (chatFilterRef.current !== "all" || narrow.current.who || narrow.current.tag || searchQueryRef.current) return;
+    lastGiven.current = Date.now();
     try {
       const res = await fetch("/api/chat/transfer/chats", { cache: "no-store" });
       if (res.ok) {
@@ -505,8 +520,10 @@ export default function ChatPage() {
   // ✅ ADDED: searchTerm parameter to send to API
 
   const loadChats = useCallback(async (pageNum = 1, isPolling = false, searchTerm = "") => {
-    if (isFetchingChats.current || !selectedWabaId) return;
-    isFetchingChats.current = true;
+    // The regular look for news waits for its turn; what somebody asked for never waits
+    if (!selectedWabaId || (isPolling && chatsBusy.current)) return;
+    const asked = ++chatsAsked.current;
+    chatsBusy.current = true;
 
     if (pageNum > 1) setLoadingMoreChats(true);
 
@@ -519,6 +536,7 @@ export default function ChatPage() {
       const filter = chatFilterRef.current;
       if (filter !== "all") params.set("state", filter);
       const { who: whose, tag: tagged } = narrow.current;
+      const list = [selectedWabaId, filter, whose, tagged, searchTerm].join("|");
       if (whose) params.set("who", whose);
       if (tagged) params.set("tag", tagged);
       
@@ -530,8 +548,14 @@ export default function ChatPage() {
       const res = await fetch(`/api/chats?${params.toString()}`, { cache: "no-store" });
       if (handleUnauthorized(res)) return;
       const data = await res.json();
-      // The number was switched while this was loading: these chats belong to the old one.
-      if (selectedWabaRef.current !== selectedWabaId || chatFilterRef.current !== filter || narrow.current.who !== whose || narrow.current.tag !== tagged) return;
+      // Something else was asked in the meantime, or the number was switched
+      if (chatsAsked.current !== asked || selectedWabaRef.current !== selectedWabaId) return;
+      if (!res.ok || !data.success) throw new Error("no list");
+      const isNew = listOf.current !== list;
+      listOf.current = list;
+      setListSearch(searchTerm);
+      setListError(false);
+      setLoading(false);
 
       if (typeof data.unreadChats === "number") setUnreadChats(data.unreadChats);
       if (data.success && Array.isArray(data.chats)) {
@@ -542,7 +566,7 @@ export default function ChatPage() {
         }));
 
         setChats((prev) => {
-          if (pageNum === 1 && !isPolling) {
+          if (pageNum === 1 && (!isPolling || isNew)) {
             const map = new Map<string, Chat>();
             normalizedChats.forEach((c: Chat) => map.set(c._id, c));
             return Array.from(map.values());
@@ -578,13 +602,13 @@ export default function ChatPage() {
         });
 
         if (pageNum > 1) setChatPage(pageNum);
-        setHasMoreChats(data.hasMore !== false);
+        // The regular look only sees the first 20
+        if (!isPolling || isNew) setHasMoreChats(data.hasMore !== false);
 
-        const currentContactDetails = contactDetailsRef.current;
-        normalizedChats.forEach((chat: Chat) => {
-          if (!currentContactDetails[chat._id]) {
-            fetchContactDetails(chat._id);
-          }
+        // The saved names come with the chats
+        setContactDetails((prev) => {
+          const changed = normalizedChats.filter((c: Chat) => c.contactName && prev[c._id]?.name !== c.contactName);
+          return changed.length ? { ...prev, ...Object.fromEntries(changed.map((c: Chat) => [c._id, { ...prev[c._id], name: c.contactName! }])) } : prev;
         });
 
         const currentActiveChat = activeChatRef.current;
@@ -596,30 +620,24 @@ export default function ChatPage() {
             activeChatDataRef.current = current;
           }
         }
-      } else {
-        setHasMoreChats(false);
       }
     } catch (err) {
       console.error("Failed to load chats:", err);
+      if (chatsAsked.current === asked) setListError(true);
     } finally {
-      setLoading(false);
-      setLoadingMoreChats(false);
-      isFetchingChats.current = false;
+      if (chatsAsked.current === asked) {
+        setLoadingMoreChats(false);
+        chatsBusy.current = false;
+      }
     }
-  }, [selectedWabaId, fetchContactDetails]);
+  }, [selectedWabaId]);
 
   const handleChatListScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const target = e.currentTarget;
     const { scrollTop, scrollHeight, clientHeight } = target;
 
-    if (scrollHeight - scrollTop - clientHeight < 100 && !loadingMoreChats && hasMoreChats) {
-      setLoadingMoreChats(true);
-      setChatPage((prev) => {
-        const next = prev + 1;
-        // ✅ Pass searchQuery when scrolling for pagination
-        loadChats(next, false, searchQuery);
-        return next;
-      });
+    if (scrollHeight - scrollTop - clientHeight < 100 && !loadingMoreChats && !loading && hasMoreChats && listSearch === searchQuery) {
+      loadChats(chatPage + 1, false, searchQuery);
     }
   };
 
@@ -627,8 +645,9 @@ export default function ChatPage() {
 
   const loadMessages = useCallback(async () => {
     const currentActiveChat = activeChatRef.current;
-    if (!currentActiveChat || isFetchingMessages.current === currentActiveChat || !selectedWabaId) return;
-    isFetchingMessages.current = currentActiveChat;
+    const key = `${selectedWabaId}:${currentActiveChat}`;
+    if (!currentActiveChat || isFetchingMessages.current === key || !selectedWabaId) return;
+    isFetchingMessages.current = key;
     try {
       const cleanPhone = currentActiveChat.replace(/\+/g, "");
       const params = new URLSearchParams({ phone: cleanPhone, whatsappPhoneNumberId: selectedWabaId, all: "1", limit: String(PART) });
@@ -637,17 +656,23 @@ export default function ChatPage() {
 
       const res = await fetch(`/api/chat?${params.toString()}`, { cache: "no-store" });
       if (handleUnauthorized(res)) return;
-      const data = await res.json();
+      const answer = await res.text();
 
-      // Another chat was opened while this one was loading.
-      if (activeChatRef.current !== currentActiveChat) return;
+      // Another chat or number was opened while this one was loading.
+      if (activeChatRef.current !== currentActiveChat || selectedWabaRef.current !== selectedWabaId) return;
+      // Nothing new
+      if (res.ok && !first && !full && answer === lastAnswer.current) return;
+      const data = JSON.parse(answer);
 
-      if (data.success) {
+      if (!data.success) setMessagesError(data.message || "The messages could not be loaded. Trying again…");
+      else {
+        lastAnswer.current = answer;
+        setMessagesError("");
         const newMessages: Message[] = data.messages || [];
 
         if (first || full) setHasOlder(!!data.older);
         loadedFor.current = currentActiveChat;
-        setMessagesReady(true);
+        setReadyFor(key);
         if (full) fullFor.current = "";
         if (first && unreadAtOpen.current) {
           const unread = newMessages.filter((m) => m.direction === "in").slice(-unreadAtOpen.current)[0];
@@ -690,15 +715,17 @@ export default function ChatPage() {
           if (msg.contactName?.trim() && msg.contactName !== "Unknown") {
             const key = currentActiveChat.replace(/\D/g, "");
             const contactName = msg.contactName.trim();
-            setContactDetails((prev) => ({ ...prev, [key]: { ...prev[key], name: contactName } }));
+            // The saved name wins
+            setContactDetails((prev) => (prev[key]?.name ? prev : { ...prev, [key]: { ...prev[key], name: contactName } }));
             break;
           }
         }
       }
     } catch (err) {
       console.error("Failed to load messages:", err);
+      if (activeChatRef.current === currentActiveChat) setMessagesError("The messages could not be loaded. Trying again…");
     } finally {
-      if (isFetchingMessages.current === currentActiveChat) isFetchingMessages.current = "";
+      if (isFetchingMessages.current === key) isFetchingMessages.current = "";
     }
   }, [selectedWabaId]);
 
@@ -775,6 +802,7 @@ export default function ChatPage() {
       if (data.success) {
         toast.success("Chat deleted");
         setChats((prev) => prev.filter((c) => c._id !== chatId));
+        openedChats.current.delete(`${selectedWabaId}:${chatId}`);
         if (activeChat === chatId) {
           setActiveChat(null);
           setActiveChatData(null);
@@ -810,6 +838,7 @@ export default function ChatPage() {
     setChatPage(1);
     setHasMoreChats(true);
     setChats([]);
+    setLoading(true);
   };
 
   /* -------------------- EFFECTS -------------------- */
@@ -822,41 +851,41 @@ export default function ChatPage() {
     }
   }, [status, fetchWhatsappNumbers]);
 
-  useEffect(() => {
-    if (status === "authenticated" && !loadingNumbers && selectedWabaId) {
-      setChatPage(1);
-      setHasMoreChats(true);
-      loadChats(1, false, "");
-      fetchTransferredChats();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, loadingNumbers, selectedWabaId]);
-
-  // ✅ ADDED: Debounce search effect (Sped up to 300ms)
+  // A number opens at once; a search waits until somebody stops typing
   useEffect(() => {
     if (!selectedWabaId) return;
-    
     const timer = setTimeout(() => {
+      startedFor.current = selectedWabaId;
       setChatPage(1);
-      setHasMoreChats(true);
-      loadChats(1, false, searchQuery);
-    }, 300); // Changed from 500 to 300 for instant feel
-
+      loadChats(1, false, searchQuery).then(fetchTransferredChats);
+    }, startedFor.current === selectedWabaId ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedWabaId, loadChats]);
+  }, [searchQuery, selectedWabaId, loadChats, fetchTransferredChats]);
+
+  // Remember what is open
+  useEffect(() => {
+    if (!readyFor || readyFor !== `${selectedWabaRef.current}:${activeChatRef.current}`) return;
+    const kept = openedChats.current;
+    kept.delete(readyFor);
+    kept.set(readyFor, { messages, older: hasOlder });
+    if (kept.size > 30) kept.delete(kept.keys().next().value!);
+  }, [readyFor, messages, hasOlder]);
 
   useEffect(() => {
-    setMessages([]);
+    // Opened before: show it at once, the newest messages follow
+    const before = activeChat && fullFor.current !== activeChat ? openedChats.current.get(`${selectedWabaId}:${activeChat}`) : undefined;
+    setMessages(before?.messages.slice(-PART) || []);
+    setMessagesError("");
     setShowProfile(false);
     setNoteMode(false);
     setShowEmoji(false);
     setReplyTo(null);
     setShowFind(false);
     setFiles([]);
-    setHasOlder(false);
+    setHasOlder(!!before && (before.older || before.messages.length > PART));
     setNewFrom("");
     loadedFor.current = "";
-    setMessagesReady(false);
+    setReadyFor(before ? `${selectedWabaId}:${activeChat}` : "");
     const key = `${selectedWabaId}:${activeChat}`;
     setText(activeChat ? readDrafts()[key] || "" : "");
     setDrafts(readDrafts());
@@ -889,7 +918,7 @@ export default function ChatPage() {
       // ✅ Pass the current search query to the polling so it doesn't overwrite search results
       await Promise.allSettled([
         loadChats(1, true, searchQueryRef.current),
-        fetchTransferredChats(),
+        Date.now() - lastGiven.current > 30_000 ? fetchTransferredChats() : null,
         activeChatRef.current ? loadMessages() : null,
       ]);
       busy = false;
@@ -1064,20 +1093,17 @@ export default function ChatPage() {
   const chooseFilter = (f: ChatFilter) => {
     if (f === chatFilter) return;
     chatFilterRef.current = f;
-    isFetchingChats.current = false; // the answer of the old filter is thrown away
     setChatFilter(f);
     setChats([]);
     setLoading(true);
     setChatPage(1);
     setHasMoreChats(true);
-    loadChats(1, false, searchQuery);
-    fetchTransferredChats();
+    loadChats(1, false, searchQuery).then(fetchTransferredChats);
   };
   const chooseNarrow = (next: { who: string; tag: string }) => {
     narrow.current = next;
     setWho(next.who);
     setTag(next.tag);
-    isFetchingChats.current = false;
     setChats([]);
     setChosen(null);
     setLoading(true);
@@ -1567,10 +1593,9 @@ export default function ChatPage() {
             {chosen && <BulkBar phones={chosen} number={selectedWabaId} team={team.list} tags={allTags} onAll={() => setChosen(chats.map((c) => c._id))} onClose={() => setChosen(null)} onDone={() => { setChosen([]); loadChats(1, true, searchQueryRef.current); }} />}
 
             <div ref={chatListRef} onScroll={handleChatListScroll} className="flex-1 overflow-y-auto scrollbar-hide bg-white">
-              {loading || loadingNumbers || !selectedWabaId ? (
-                <div className="p-6 text-center">
-                  <Loader2 className="w-6 h-6 animate-spin mx-auto text-emerald-600" />
-                </div>
+              {listError && loading && <p role="alert" className="bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">The chats could not be loaded. Trying again…</p>}
+              {loadingNumbers || (whatsappNumbers.length > 0 && !showStars && (loading || (!chats.length && listSearch !== searchQuery))) ? (
+                <ListLoading />
               ) : whatsappNumbers.length === 0 ? (
                 <div className="p-6 text-center">
                   <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -1624,13 +1649,12 @@ export default function ChatPage() {
                     </div>
                   ))}
 
-                  {loadingMoreChats && (
-                    <div className="py-4 flex justify-center">
-                      <Loader2 className="w-5 h-5 animate-spin text-emerald-500" />
-                    </div>
-                  )}
+                  {loadingMoreChats && <ListLoading rows={2} />}
                   {!hasMoreChats && chats.length > 0 && (
                     <div className="py-4 text-center text-xs text-gray-400">No more chats to load.</div>
+                  )}
+                  {!loadingMoreChats && chats.length === 0 && !searchQuery && !who && !tag && chatFilter === "all" && (
+                    <div className="px-6 py-10 text-center text-sm text-gray-600">No chats yet. When somebody writes to this number, the chat comes here.</div>
                   )}
                   {!loadingMoreChats && chats.length === 0 && !searchQuery && (who || tag) && chatFilter === "all" && (
                     <div className="py-10 text-center text-sm text-gray-500">No chats fit this choice.</div>
@@ -1723,8 +1747,8 @@ export default function ChatPage() {
                     <h2 className="text-2xl sm:text-4xl font-light mb-2 text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-500 text-center">{brand.name} Web</h2>
                     <p className="text-sm text-gray-400 flex items-center gap-1.5 mt-1"><Lock size={12} /> End-to-end encrypted</p>
                   </div>
-                ) : messages.length === 0 && !messagesReady ? (
-                  <div role="status" aria-label="Loading the messages" className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-emerald-600" /></div>
+                ) : readyFor !== `${selectedWabaId}:${activeChat}` ? (
+                  messagesError ? <p role="alert" className="mx-auto mt-10 w-fit rounded-xl bg-white px-4 py-3 text-center text-sm text-gray-700 shadow-sm">{messagesError}</p> : <MessagesLoading />
                 ) : messages.length === 0 && !chatContext?.notes.length ? (
                   <div className="h-full flex items-center justify-center text-gray-400 text-sm flex-col gap-2 mt-10"><Lock size={16} /> No messages yet. Send one!</div>
                 ) : (

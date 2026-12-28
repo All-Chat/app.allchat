@@ -9,6 +9,10 @@ const TrackedButtonSchema = new mongoose.Schema(
     templateName: { type: String, required: true },
     language: { type: String, required: true },
     index: { type: Number, required: true }, // position of the button in the template
+    /** Carousel: the card the button is on, from 0 */
+    card: { type: Number, default: null },
+    /** "code" = a copy-code button: `target` is the offer code, which WhatsApp wants with every message */
+    kind: { type: String, default: "link" },
     label: { type: String, default: "" },
     target: { type: String, required: true },
     /** Only the template's current buttons are active. Old codes keep redirecting. */
@@ -17,5 +21,8 @@ const TrackedButtonSchema = new mongoose.Schema(
   { timestamps: true },
 );
 TrackedButtonSchema.index({ wabaId: 1, templateName: 1, language: 1, active: 1 });
+
+// A dev server can hold the model from before `card` existed, and would drop it without a word
+if (mongoose.models.TrackedButton && !mongoose.models.TrackedButton.schema.path("card")) mongoose.deleteModel("TrackedButton");
 
 export default mongoose.models.TrackedButton || mongoose.model("TrackedButton", TrackedButtonSchema);

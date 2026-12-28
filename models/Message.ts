@@ -116,6 +116,9 @@ MessageSchema.index({ whatsappPhoneNumberId: 1, createdAt: -1 });
 // Primary query index
 MessageSchema.index({ userId: 1, phone: 1, createdAt: -1 });
 
+// Chat list: the last message time of every chat, answered from the index alone (lib/chat-list.ts)
+MessageSchema.index({ userId: 1, direction: 1, phone: 1, whatsappPhoneNumberId: 1, createdAt: -1 });
+
 // Secondary index
 MessageSchema.index({ userId: 1, createdAt: -1 });
 

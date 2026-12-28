@@ -337,6 +337,8 @@ export async function sendTemplateForUser(opts: {
   headerMedia?: { id: string; type: "image" | "video" | "document"; filename?: string };
   /** Optional button parameters: quick-reply payloads, or a URL button's {{1}} suffix. */
   buttons?: ({ index: number; type: "quick_reply"; payload: string } | { index: number; type: "url"; text: string })[];
+  /** REST API: the parts exactly as Meta wants them, in place of everything above */
+  components?: any[];
 }) {
   await connectDB();
   const filter: any = { userId: opts.userId, name: opts.templateName };
@@ -356,7 +358,9 @@ export async function sendTemplateForUser(opts: {
     .map((_, i) => ({ type: "text", text: String(vars[i] ?? (i === 0 ? opts.contactName : "") ?? "").trim() || "-" }));
 
   const { phoneNumberId, token } = await credentialsFor(opts.userId, opts.phoneNumberId);
-  const header = opts.headerMedia
+  const header = opts.components
+    ? null
+    : opts.headerMedia
     ? { type: "header", parameters: [{ type: opts.headerMedia.type, [opts.headerMedia.type]: { id: opts.headerMedia.id, ...(opts.headerMedia.type === "document" ? { filename: opts.headerMedia.filename || "document.pdf" } : {}) } }] }
     : await savedHeader(template, phoneNumberId, token);
   const media = header?.parameters[0] as any;
@@ -367,7 +371,7 @@ export async function sendTemplateForUser(opts: {
     template: {
       name: template.name,
       language: { code: language },
-      components: [
+      components: opts.components || [
         ...(header ? [header] : []),
         ...(parameters.length ? [{ type: "body", parameters }] : []),
         ...(opts.buttons || []).map((b) =>
@@ -420,8 +424,36 @@ export async function sendTextForUser(opts: { userId: string; to: string; text: 
     source: opts.source,
     ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
   }).catch((e: any) => console.warn("[integrations] message log failed:", e?.message));
+  if (opts.source === "api") await chargeNormalMessage(opts.userId, opts.to, "REST API Message Charge", { from: "api" });
   // From Live Chat: planned messages and payment links
   if (opts.source.startsWith("chat")) await chargeNormalMessage(opts.userId, opts.to, opts.source === "chat-payment" ? "Live Chat Payment Link Charge" : "Live Chat Message Charge", { from: opts.source });
+  return { wamid };
+}
+
+/** What the REST API may send besides templates and text. Each is written as in Meta's own API. */
+export const API_KINDS = ["image", "video", "audio", "document", "sticker", "location", "contacts", "interactive"];
+
+/** Any normal message from the REST API; WhatsApp only delivers it within 24 hours of the customer's last message. */
+export async function sendAnyForUser(opts: { userId: string; to: string; type: string; content: any; phoneNumberId?: string; replyTo?: string }) {
+  await connectDB();
+  const { phoneNumberId, token } = await credentialsFor(opts.userId, opts.phoneNumberId);
+  const c = opts.content;
+  const wamid = await graphSend(phoneNumberId, token, { to: opts.to, type: opts.type, [opts.type]: c, ...(opts.replyTo ? { context: { message_id: opts.replyTo } } : {}) });
+  const place = opts.type === "location" ? [c.name, c.address, `${c.latitude}, ${c.longitude}`].filter(Boolean).join(" · ") : "";
+  await Message.create({
+    userId: opts.userId,
+    phone: opts.to,
+    text: String(c.caption || c.body?.text || place || (opts.type === "contacts" ? "[Contact card]" : "")),
+    direction: "out",
+    messageType: opts.type === "location" || opts.type === "contacts" ? "text" : opts.type,
+    ...(c.id || c.link ? { mediaUrl: String(c.id || c.link) } : {}),
+    ...(opts.replyTo ? { replyToId: opts.replyTo } : {}),
+    whatsappMessageId: wamid,
+    status: "sent",
+    whatsappPhoneNumberId: phoneNumberId,
+    source: "api",
+  }).catch((e: any) => console.warn("[integrations] message log failed:", e?.message));
+  await chargeNormalMessage(opts.userId, opts.to, "REST API Message Charge", { from: "api" });
   return { wamid };
 }
 

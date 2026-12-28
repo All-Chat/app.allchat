@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/** Sends the emails with a code. The mail account is set in Admin Panel → Email; its password is kept encrypted. */
+/** Sends our emails: codes and API keys. The mail account is set in Admin Panel → Email; its password is kept encrypted. */
 import nodemailer from "nodemailer";
 import BillingProfile from "@/models/BillingProfile";
 import { decryptSecret } from "@/lib/totp";
@@ -12,11 +12,11 @@ export const mailReady = async () => {
   return !!(m.host && m.user && m.passEnc);
 };
 
-export async function sendMail(to: string, subject: string, text: string, senderName = "AllChat") {
+export async function sendMail(to: string, subject: string, text: string, senderName = "AllChat", extra: { html?: string; attachments?: { filename: string; content: Buffer; contentType: string }[] } = {}) {
   const m = await load();
   if (!m.host || !m.user || !m.passEnc) throw new Error("No mail account is set up");
   const t = nodemailer.createTransport({ host: m.host, port: m.port, secure: m.port === 465, requireTLS: m.port !== 465, auth: { user: m.user, pass: decryptSecret(m.passEnc) }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 25_000 });
-  await t.sendMail({ from: { name: senderName, address: m.from || m.user }, to, subject, text });
+  await t.sendMail({ from: { name: senderName, address: m.from || m.user }, to, subject, text, ...extra });
 }
 
 /** The reason in easy words, for the admin */

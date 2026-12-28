@@ -1,5 +1,6 @@
 /** Every feature of AllChat in plain words, with its menu pages and limits, for the Features page of the admin and reseller panels. Safe for the browser. */
 import { categories } from "@/components/navConfig";
+import { currentLocks } from "@/lib/sidebar-access";
 import { firstLimit, openLimit, type LimitResource } from "@/lib/limitResources";
 
 export type Feature = { id: string; label: string; what: string; links: string[]; limits: LimitResource[] };
@@ -18,7 +19,11 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
     { id: "callout", label: "Calling customers", what: "Meta charges these calls by the minute, so this is off at first", links: [], limits: ["outgoingCalls"] },
     { id: "ratings", label: "Chat ratings", what: "Customers give 1 to 5 stars", links: ["/ratings"], limits: ["chatRatings"] },
     { id: "templates", label: "Templates", what: "Messages approved by Meta, in 111 languages", links: ["/dashboard/templates", "/dashboard/view-templates"], limits: ["templates"] },
-    { id: "offers", label: "Limited-time offers", what: "Templates with a countdown and a code", links: ["/dashboard/offer-template"], limits: [] },
+    { id: "carousel", label: "Carousel templates", what: "Templates with cards to swipe, with or without products", links: ["/dashboard/carousel-template"], limits: [] },
+    { id: "library", label: "Template library", what: "Meta's ready-made templates", links: ["/dashboard/template-library"], limits: ["libraryTemplates"] },
+    { id: "groups", label: "Template groups", what: "Templates put together, with their numbers", links: ["/dashboard/template-groups"], limits: ["templateGroups"] },
+    { id: "flows", label: "Flows", what: "Screens with questions that open inside WhatsApp, for templates, and their answers", links: ["/dashboard/flows", "/dashboard/flows/responses"], limits: ["metaFlows"] },
+    { id: "offers", label: "Limited-time offers", what: "Templates with a countdown and a code", links: ["/dashboard/offer-template"], limits: ["offerTemplates"] },
     { id: "test", label: "Test messages", what: "Send one template to one number", links: ["/send-message", "/test-messages"], limits: ["testMessages"] },
     { id: "widget", label: "Website chat button", what: "A WhatsApp button for their website", links: ["/web-widget"], limits: ["webWidgets"] },
     { id: "telegram", label: "Telegram", what: "Inbox and broadcasts with a Telegram bot", links: ["/telegram", "/telegram/broadcasts", "/telegram/broadcasts/reports", "/telegram/settings"], limits: ["telegramBroadcasts", "telegramReplies"] },
@@ -38,6 +43,7 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
     { id: "ai", label: "AI Agent", what: "AI that answers customers", links: ["/agents"], limits: ["aiAgents", "aiSources", "aiSocialReplies", "aiVoiceNotes"] },
     { id: "appointments", label: "Appointments", what: "Customers book a day and time", links: ["/appointments"], limits: ["appointments"] },
     { id: "apps", label: "Other apps", what: "Connect Zapier, calendars and more", links: ["/integrations"], limits: [] },
+    { id: "restapi", label: "REST API use", what: "Keys and calls for their own software. It only shows after you allow it under Integrations", links: [], limits: ["apiCalls", "apiKeys"] },
   ] },
   { label: "Customers", features: [
     { id: "contacts", label: "Contacts", what: "All saved people, with import and merge", links: ["/contacts"], limits: ["contacts", "customFields"] },
@@ -71,7 +77,7 @@ export type Limit = { max: number; period: string };
 export type Access = { disabled: string[]; removed: string[]; limits: Record<string, Limit> };
 
 /** "category:Sheets" stands for all pages of a section. Written out, so one of them can be switched on alone. */
-export const writtenOut = (list: string[]) => [...new Set(list.flatMap((k) => (k.startsWith("category:") ? categories.find((c) => c.title === k.slice(9))?.items.map((i) => i.href) || [] : [k])))];
+export const writtenOut = (list: string[]) => [...new Set(currentLocks(list).flatMap((k) => (k.startsWith("category:") ? categories.find((c) => c.title === k.slice(9))?.items.map((i) => i.href) || [] : [k])))];
 const none = (l?: Limit) => !!l && l.period !== "unlimited" && l.max === 0;
 
 export function featureState(f: Feature, a: Access): "on" | "part" | "off" {

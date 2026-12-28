@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   const examples = (Array.isArray(b.examples) ? b.examples : []).slice(0, count).map((v: unknown) => String(v ?? "").trim());
   if (examples.length < count || examples.some((v: string) => !v)) return fail("Write an example for every box in the message. Meta needs it to check the template.");
   if (await Template.exists({ userId, name })) return fail(`You already have a template with the name "${name}". Please choose another name.`);
-  const blocked = await limitGuard(userId, "templates");
+  const blocked = (await limitGuard(userId, "templates")) || (await limitGuard(userId, "offerTemplates"));
   if (blocked) return blocked;
 
   const user: any = await User.findById(userId).lean();
@@ -75,6 +75,7 @@ export async function POST(req: Request) {
       status: String(made.status || "submitted").toLowerCase(), metaTemplateId: made.id, commerce: { kind: "LTO", offer: { ...offer, media } },
     });
     await incrementUsage(userId, "templates");
+    await incrementUsage(userId, "offerTemplates");
     return Response.json({ success: true, name });
   } catch (e: any) {
     if (mediaId) await CommerceMedia.deleteOne({ _id: mediaId }).catch(() => {});

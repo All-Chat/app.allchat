@@ -9,6 +9,8 @@ import { getConnection, graphAll, metaRoute, unseal } from "@/lib/meta-social";
 
 const DAY = 24 * 60 * 60 * 1000;
 const RANGES = [7, 30, 90, 365];
+/** Lifetime: Meta shows ad spend of the last 37 months at most */
+const LIFETIME = 1120;
 const MAX_PEOPLE = 1000;
 
 /** YYYY-MM-DD in India time, the time zone the rest of the dashboard uses. */
@@ -64,8 +66,8 @@ export const GET = metaRoute(
   async (actor, req: Request) => {
     const scope = await getChatScope();
     if (!scope) return Response.json({ error: "Unauthorized" }, { status: 401 });
-    const asked = Number(new URL(req.url).searchParams.get("days"));
-    const days = RANGES.includes(asked) ? asked : 30;
+    const asked = new URL(req.url).searchParams.get("days");
+    const days = asked === "0" ? LIFETIME : RANGES.includes(Number(asked)) ? Number(asked) : 30;
     const now = Date.now();
     const since = day(now - (days - 1) * DAY);
     const from = new Date(`${since}T00:00:00+05:30`);

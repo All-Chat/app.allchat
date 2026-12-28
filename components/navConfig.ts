@@ -2,6 +2,7 @@ import {
   LayoutGrid,
   MessageCircle,
   LayoutTemplate,
+  LibraryBig,
   FlaskConical,
   Megaphone,
   PlusCircle,
@@ -39,6 +40,8 @@ import {
   CalendarCheck,
   ShoppingBag,
   Package,
+  FolderOpen,
+  PanelsTopLeft,
   FolderTree,
   Boxes,
   GalleryHorizontal,
@@ -95,6 +98,8 @@ export interface NavLink {
 
 export interface NavCategory {
   title: string;
+  /** The small heading it stands under in the menu */
+  under: string;
   icon: IconType;
   items: NavLink[];
 }
@@ -105,19 +110,19 @@ export const topLinks: NavLink[] = [
 
 export const categories: NavCategory[] = [
   {
-    title: "Messaging",
+    title: "Chats",
+    under: "Talk to customers",
     icon: MessagesSquare,
     items: [
       { name: "Live Chat", icon: MessageCircle, href: "/chat" },
-      { name: "Create Templates", icon: LayoutTemplate, href: "/dashboard/templates" },
-      { name: "View Templates", icon: ScanEye, href: "/dashboard/view-templates" },
+      { name: "Website Chat Widget", icon: MessageCircleCode, href: "/web-widget" },
       { name: "Send Test Message", icon: FlaskConical, href: "/send-message" },
       { name: "Test Message Report", icon: MessageSquareText, href: "/test-messages" },
-      { name: "Website Chat Widget", icon: MessageCircleCode, href: "/web-widget" },
     ],
   },
   {
     title: "Customer Support",
+    under: "Talk to customers",
     icon: Headset,
     items: [
       { name: "Chat Settings", icon: SlidersHorizontal, href: "/chat-settings" },
@@ -129,25 +134,31 @@ export const categories: NavCategory[] = [
     ],
   },
   {
-    title: "Sales & Reviews",
-    icon: HandCoins,
+    title: "Templates",
+    under: "Send and automate",
+    icon: LayoutTemplate,
     items: [
-      { name: "Quotations", icon: ReceiptText, href: "/quotations" },
-      { name: "Loyalty Points", icon: Gift, href: "/loyalty" },
+      { name: "Create Templates", icon: LayoutTemplate, href: "/dashboard/templates" },
+      { name: "View Templates", icon: ScanEye, href: "/dashboard/view-templates" },
+      { name: "Template Library", icon: LibraryBig, href: "/dashboard/template-library" },
+      { name: "Carousel Template", icon: GalleryHorizontal, href: "/dashboard/carousel-template" },
+      { name: "Template Groups", icon: FolderOpen, href: "/dashboard/template-groups" },
     ],
   },
   {
-    title: "Telegram",
-    icon: Send,
+    title: "Flows & Forms",
+    under: "Send and automate",
+    icon: PanelsTopLeft,
     items: [
-      { name: "Telegram Inbox", icon: Inbox, href: "/telegram" },
-      { name: "Telegram Broadcasts", icon: RadioTower, href: "/telegram/broadcasts" },
-      { name: "Broadcast Reports", icon: ChartPie, href: "/telegram/broadcasts/reports" },
-      { name: "Bot Settings", icon: Settings2, href: "/telegram/settings" },
+      { name: "Flows", icon: PanelsTopLeft, href: "/dashboard/flows" },
+      { name: "Flow Responses", icon: ListChecks, href: "/dashboard/flows/responses" },
+      { name: "Create Form", icon: FormInput, href: "/forms" },
+      { name: "Form Responses", icon: ClipboardCheck, href: "/forms/responses" },
     ],
   },
   {
     title: "Campaigns",
+    under: "Send and automate",
     icon: Megaphone,
     items: [
       { name: "Create Campaign", icon: PlusCircle, href: "/campaigns/create" },
@@ -157,6 +168,7 @@ export const categories: NavCategory[] = [
   },
   {
     title: "Campaign Tools",
+    under: "Send and automate",
     icon: WandSparkles,
     items: [
       { name: "Repeating Campaigns", icon: CalendarSync, href: "/campaigns/repeat" },
@@ -167,6 +179,7 @@ export const categories: NavCategory[] = [
   },
   {
     title: "Drip Campaigns",
+    under: "Send and automate",
     icon: Droplets,
     items: [
       { name: "Create Drip Campaign", icon: CirclePlus, href: "/drip-campaigns/create" },
@@ -175,7 +188,63 @@ export const categories: NavCategory[] = [
     ],
   },
   {
+    title: "Automation",
+    under: "Send and automate",
+    icon: Workflow,
+    items: [
+      { name: "Workflows", icon: GitBranch, href: "/workflows" },
+      { name: "AI Agent", icon: Bot, href: "/agents" },
+      { name: "Tags", icon: Tags, href: "/tags" },
+    ],
+  },
+  {
+    title: "Sheets",
+    under: "Send and automate",
+    icon: FileSpreadsheet,
+    items: [
+      { name: "Sheet Sync Manager", icon: Database, href: "/dashboard/google-sheet-manager" },
+      { name: "Sheet Configurations", icon: SlidersHorizontal, href: "/dashboard/sheet-sync-list" },
+      { name: "Create Campaign", icon: FilePlus2, href: "/dashboard/sheet-sync-campaign" },
+      { name: "Campaign List", icon: ListTree, href: "/dashboard/sheet-sync-campaign/list" },
+      { name: "Sheet Reports", icon: BarChart3, href: "/dashboard/sheet-sync-reports" },
+    ],
+  },
+  {
+    title: "Customers",
+    under: "Your customers",
+    icon: BookUser,
+    items: [
+      { name: "All Contacts", icon: Contact, href: "/contacts" },
+      { name: "Opted-Out Numbers", icon: Ban, href: "/opt-numbers" },
+    ],
+  },
+  {
+    title: "Segments",
+    under: "Your customers",
+    icon: Filter,
+    items: [
+      { name: "Create Segment", icon: CirclePlus, href: "/segments/create" },
+      { name: "Segment List", icon: ListFilter, href: "/segments" },
+    ],
+  },
+  {
+    title: "Leads",
+    under: "Your customers",
+    icon: ContactRound,
+    items: [
+      { name: "Lead Pipeline", icon: Kanban, href: "/lead-management" },
+      { name: "Calendar", icon: CalendarDays, href: "/calendar" },
+    ],
+  },
+  {
+    title: "Appointments",
+    under: "Your customers",
+    icon: CalendarClock,
+    items: [{ name: "Appointments", icon: CalendarCheck, href: "/appointments" }],
+  },
+  {
     title: "E-commerce",
+    under: "Sell",
     icon: ShoppingBag,
     items: [
       { name: "Products", icon: Package, href: "/ecommerce/products/list" },
@@ -188,34 +257,17 @@ export const categories: NavCategory[] = [
     ],
   },
   {
-    title: "Automation",
-    icon: Workflow,
+    title: "Sales & Reviews",
+    under: "Sell",
+    icon: HandCoins,
     items: [
-      { name: "Workflows", icon: GitBranch, href: "/workflows" },
-      { name: "AI Agent", icon: Bot, href: "/agents" },
-      { name: "Tags", icon: Tags, href: "/tags" },
-    ],
-  },
-  {
-    title: "Segments",
-    icon: Filter,
-    items: [
-      { name: "Create Segment", icon: CirclePlus, href: "/segments/create" },
-      { name: "Segment List", icon: ListFilter, href: "/segments" },
-    ],
-  },
-  {
-    title: "Contacts",
-    icon: BookUser,
-    items: [
-      { name: "All Contacts", icon: Contact, href: "/contacts" },
-      { name: "Opted-Out Numbers", icon: Ban, href: "/opt-numbers" },
-      { name: "Create Form", icon: FormInput, href: "/forms" },
-      { name: "Form Responses", icon: ClipboardCheck, href: "/forms/responses" },
+      { name: "Quotations", icon: ReceiptText, href: "/quotations" },
+      { name: "Loyalty Points", icon: Gift, href: "/loyalty" },
     ],
   },
   {
     title: "QR Codes",
+    under: "Sell",
     icon: QrCode,
     items: [
       { name: "QR Generator", icon: QrCode, href: "/qr-generator" },
@@ -224,40 +276,8 @@ export const categories: NavCategory[] = [
     ],
   },
   {
-    title: "Sheets",
-    icon: FileSpreadsheet,
-    items: [
-      { name: "Sheet Sync Manager", icon: Database, href: "/dashboard/google-sheet-manager" },
-      { name: "Sheet Configurations", icon: SlidersHorizontal, href: "/dashboard/sheet-sync-list" },
-      { name: "Create Campaign", icon: FilePlus2, href: "/dashboard/sheet-sync-campaign" },
-      { name: "Campaign List", icon: ListTree, href: "/dashboard/sheet-sync-campaign/list" },
-      { name: "Sheet Reports", icon: BarChart3, href: "/dashboard/sheet-sync-reports" },
-    ],
-  },
-  {
-    title: "Leads",
-    icon: ContactRound,
-    items: [
-      { name: "Lead Pipeline", icon: Kanban, href: "/lead-management" },
-      { name: "Calendar", icon: CalendarDays, href: "/calendar" },
-    ],
-  },
-  {
-    title: "Appointments",
-    icon: CalendarClock,
-    items: [{ name: "Appointments", icon: CalendarCheck, href: "/appointments" }],
-  },
-  {
-    title: "Team",
-    icon: Users,
-    items: [
-      { name: "Users", icon: UserCog, href: "/tenant/users" },
-      { name: "Team Inbox", icon: Inbox, href: "/tenant/inbox" },
-      { name: "Team Report", icon: Gauge, href: "/tenant/report" },
-    ],
-  },
-  {
     title: "Social Media",
+    under: "Social Accounts",
     icon: Share2,
     items: [
       { name: "Connected Accounts", icon: Link2, href: "/social/accounts" },
@@ -269,7 +289,19 @@ export const categories: NavCategory[] = [
     ],
   },
   {
+    title: "Telegram",
+    under: "Social Accounts",
+    icon: Send,
+    items: [
+      { name: "Telegram Inbox", icon: Inbox, href: "/telegram" },
+      { name: "Telegram Broadcasts", icon: RadioTower, href: "/telegram/broadcasts" },
+      { name: "Broadcast Reports", icon: ChartPie, href: "/telegram/broadcasts/reports" },
+      { name: "Bot Settings", icon: Settings2, href: "/telegram/settings" },
+    ],
+  },
+  {
     title: "Meta Ads",
+    under: "Social Accounts",
     icon: MetaIcon,
     items: [
       { name: "Ad Campaigns", icon: Target, href: "/meta-ads" },
@@ -281,11 +313,22 @@ export const categories: NavCategory[] = [
   },
   {
     title: "Lead Ads",
+    under: "Social Accounts",
     icon: UserPlus,
     items: [
       { name: "Lead Submissions", icon: Inbox, href: "/lead-ads" },
       { name: "Lead Forms", icon: ClipboardList, href: "/lead-ads/forms" },
       { name: "Lead Sync Settings", icon: RefreshCcw, href: "/lead-ads/settings" },
+    ],
+  },
+  {
+    title: "Team",
+    under: "Your team",
+    icon: Users,
+    items: [
+      { name: "Users", icon: UserCog, href: "/tenant/users" },
+      { name: "Team Inbox", icon: Inbox, href: "/tenant/inbox" },
+      { name: "Team Report", icon: Gauge, href: "/tenant/report" },
     ],
   },
 ];

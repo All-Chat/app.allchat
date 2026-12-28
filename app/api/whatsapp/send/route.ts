@@ -2,6 +2,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { keepFile } from "@/lib/chat-file-store";
 import { isOffer, offerOver } from "@/lib/offers";
+import { rememberPayment } from "@/lib/payment-requests";
+import { codeButton } from "@/lib/template-kinds";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { withTrackedButtons } from "@/lib/link-tracking";
@@ -664,11 +666,17 @@ export async function POST(req: Request) {
 
     // Commerce templates (carousel / catalog / multi-product): fill card media,
     // products and sections from the setup saved when the template was created.
-    const commerceTpl =
-      (await buildCommerceComponentsForTemplate(String(user._id), templateName, variables)) ||
-      (String(payer._id) !== String(user._id)
-        ? await buildCommerceComponentsForTemplate(String(payer._id), templateName, variables)
-        : null);
+    const to = { phoneNumberId: PHONE_NUMBER_ID, phone: sanitizedPhone, header: components.find((c: any) => c.type === "header") || (needsMedia ? sampleHeaderParam(metaTemplate) : null) };
+    let commerceTpl: Awaited<ReturnType<typeof buildCommerceComponentsForTemplate>> = null;
+    try {
+      commerceTpl =
+        (await buildCommerceComponentsForTemplate(String(user._id), templateName, variables, to)) ||
+        (String(payer._id) !== String(user._id)
+          ? await buildCommerceComponentsForTemplate(String(payer._id), templateName, variables, to)
+          : null);
+    } catch (fillErr: any) {
+      return NextResponse.json({ success: false, message: fillErr.message }, { status: 400 });
+    }
     if (commerceTpl) {
       components = commerceTpl.components;
     } else {
@@ -686,6 +694,8 @@ export async function POST(req: Request) {
         if (sampleHeader) components = [sampleHeader, ...components];
       }
     }
+
+    if (cat === "AUTHENTICATION" && variables.length) components.push(codeButton(variables[0]));
 
     // Carousel cards: upload each card's media to WhatsApp first and send the media id,
     // so a bad/unreachable image fails here with a clear message instead of failing silently later.
@@ -751,6 +761,8 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+
+    if (commerceTpl) await rememberPayment(String(commerceTpl.template.userId), PHONE_NUMBER_ID, sanitizedPhone, templateName, components);
 
     try {
       if (messagePrice > 0) {

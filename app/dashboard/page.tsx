@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import { buttonText } from "@/lib/template-kinds";
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import PageLoader from "@/components/ui/PageLoader";
@@ -876,8 +877,8 @@ export default function DashboardPage() {
                             {buttonsComp.buttons.map((btn: any, idx: number) => (
                               <div key={idx} className="flex items-center justify-center gap-1.5 text-[#00a5f4] font-medium text-sm py-2.5 border-b border-[#c8fdc6] last:border-b-0 cursor-pointer hover:bg-black/5 transition-colors">
                                 {btn.type === "URL" && <ExternalLink size={14} />}
-                                {btn.type === "PHONE_NUMBER" && <Phone size={14} />}
-                                {btn.text}
+                                {["PHONE_NUMBER", "VOICE_CALL"].includes(btn.type) && <Phone size={14} />}
+                                {buttonText(btn)}
                               </div>
                             ))}
                           </div>

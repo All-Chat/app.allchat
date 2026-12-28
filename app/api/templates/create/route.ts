@@ -13,6 +13,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, decrementUsage, incrementUsage } from "@/lib/limits";
 import { withActivity } from "@/lib/activity-route";
+import { cleanButtons, cleanPayment, codeComponents, CODE_LIFE, FILLED_KINDS, ORDER_STATES } from "@/lib/template-kinds";
+import { flowAtMeta } from "@/lib/meta-flow-server";
 import {
   EDITABLE_STATUSES,
   findOwnTemplate,
@@ -565,36 +567,12 @@ async function handlePOST(req: Request) {
     let metaComponents: any[] = [];
 
     if (category === "AUTHENTICATION") {
-      metaComponents.push({
-        type: "BODY",
-        add_security_recommendation: true,
-      });
-
-      const footerComp = components.find(
-        (component: any) =>
-          String(component.type).toUpperCase() === "FOOTER"
-      );
-
-      if (footerComp?.code_expiration_minutes) {
-        metaComponents.push({
-          type: "FOOTER",
-          code_expiration_minutes: Number(
-            footerComp.code_expiration_minutes
-          ),
-        });
-      }
-
-      metaComponents.push({
-        type: "BUTTONS",
-        buttons: [
-          {
-            type: "OTP",
-            otp_type: "COPY_CODE",
-            text: "Copy Code",
-          },
-        ],
-      });
+      const code = codeComponents(components);
+      if (typeof code === "string") return NextResponse.json({ success: false, message: code }, { status: 400 });
+      metaComponents = code;
     } else {
+      const buttons = cleanButtons(components.find((c: any) => String(c.type).toUpperCase() === "BUTTONS")?.buttons || []);
+      if (typeof buttons === "string") return NextResponse.json({ success: false, message: buttons }, { status: 400 });
       metaComponents = components.map((comp: any) => {
         const compType = String(comp.type || "").toUpperCase();
         const metaComp: any = { type: compType };
@@ -611,26 +589,43 @@ async function handlePOST(req: Request) {
         } else if (compType === "FOOTER") {
           metaComp.text = comp.text;
         } else if (compType === "BUTTONS") {
-          metaComp.buttons = (comp.buttons || []).map((button: any) => {
-            const metaButton: any = {
-              type: button.type,
-              text: button.text,
-            };
-
-            if (button.type === "URL" && button.url) {
-              metaButton.url = button.url;
-            }
-
-            if (button.type === "PHONE_NUMBER" && button.phone_number) {
-              metaButton.phone_number = button.phone_number;
-            }
-
-            return metaButton;
-          });
+          metaComp.buttons = buttons;
         }
 
         return metaComp;
       });
+    }
+
+    // Flows, payments and order updates: Meta gets the button, we keep what every message needs (lib/commerce.ts)
+    const kind = String(formData.get("kind") || "");
+    let commerce: any = null;
+    if (FILLED_KINDS.includes(kind) && category !== "AUTHENTICATION" && !original) {
+      const wrong = (message: string) => NextResponse.json({ success: false, message }, { status: 400 });
+      let setup: any;
+      try { setup = JSON.parse(String(formData.get("setup") || "{}")); } catch { return wrong("Something was wrong with the form. Please try again."); }
+      if (kind === "FLOW") {
+        const buttons: any[] = metaComponents.find((c) => c.type === "BUTTONS")?.buttons || [];
+        const formButton = buttons.findIndex((x) => x.type === "FLOW");
+        if (formButton < 0) return wrong("Write the text of the button.");
+        let flow: any;
+        try { flow = await flowAtMeta({ wabaId: String(WABA_ID), token: META_TOKEN }, setup.flowId); } catch (flowErr: any) { return wrong(flowErr?.message || "Choose one of your flows."); }
+        if (flow.status !== "PUBLISHED") return wrong("Publish this flow first, then use it in a template.");
+        // Without navigate_screen Meta opens the first screen
+        Object.assign(buttons[formButton], { type: "FLOW", flow_id: String(flow.id), flow_action: "navigate" });
+        commerce = { kind, flowId: String(flow.id), formButton };
+      } else if (kind === "ORDER_DETAILS") {
+        const payment = cleanPayment(setup.payment, String(metaComponents.find((c) => c.type === "BODY")?.text || ""));
+        if (typeof payment === "string") return wrong(payment);
+        commerce = { kind, payment };
+        metaComponents = [...metaComponents.filter((c) => c.type !== "BUTTONS"), { type: "BUTTONS", buttons: [{ type: "ORDER_DETAILS", text: "Review and Pay" }] }];
+      } else {
+        if (category !== "UTILITY") return wrong("Order status templates must be in the Utility category.");
+        if (!ORDER_STATES.some((s) => s.id === setup.orderState)) return wrong("Choose the news about the order.");
+        commerce = { kind, orderState: setup.orderState };
+        metaComponents = metaComponents.filter((c) => c.type === "BODY" || c.type === "FOOTER");
+      }
+      // A flow can stand next to other buttons, which keep their "Track clicks" and offer code
+      if (kind !== "FLOW") components = metaComponents;
     }
 
     // "Track clicks" on a link button: Meta approves our short address, which forwards to the real link.
@@ -643,11 +638,18 @@ async function handlePOST(req: Request) {
       }
     }
 
+    // How long WhatsApp keeps trying to deliver a login code
+    const life = Number(formData.get("codeLife"));
+    const codeLife = category === "AUTHENTICATION" && CODE_LIFE.includes(life) ? { message_send_ttl_seconds: life } : {};
+
     const metaPayload = {
       name: safeName,
       category,
       language,
       components: metaComponents,
+      ...(commerce?.kind === "ORDER_STATUS" ? { sub_category: "ORDER_STATUS" } : {}),
+      ...(commerce?.kind === "ORDER_DETAILS" && category === "MARKETING" ? { display_format: "order_details" } : {}),
+      ...codeLife,
     };
 
     // ==========================================
@@ -668,6 +670,7 @@ async function handlePOST(req: Request) {
         body: JSON.stringify({
           components: metaComponents,
           ...(categoryChanged ? { category } : {}),
+          ...codeLife,
         }),
       });
       const editData = await editResponse.json();
@@ -751,6 +754,7 @@ async function handlePOST(req: Request) {
       category,
       language,
       components,
+      commerce,
       status: "submitted",
       metaTemplateId: metaData.id,
     });

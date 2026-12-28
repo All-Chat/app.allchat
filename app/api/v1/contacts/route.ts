@@ -1,13 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 import Contact from "@/models/Contact";
-import { apiError, apiUserId, UNAUTHORIZED } from "@/lib/integrations/api-auth";
+import { apiError, apiUserId, logged } from "@/lib/integrations/api-auth";
 import { normalizePhone, upsertContact } from "@/lib/integrations/server";
 
 /** GET /api/v1/contacts?tag=&search=&page=1&limit=50 */
-export async function GET(req: NextRequest) {
+export const GET = logged(async (req: NextRequest) => {
   const userId = await apiUserId(req);
-  if (!userId) return UNAUTHORIZED();
+  if (typeof userId !== "string") return userId;
   const sp = req.nextUrl.searchParams;
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 50, 1), 200);
   const page = Math.max(Number(sp.get("page")) || 1, 1);
@@ -27,14 +27,14 @@ export async function GET(req: NextRequest) {
     page,
     limit,
     total,
-    contacts: (items as any[]).map((c) => ({ phone: c.phone, name: c.name, tags: c.tags || [], createdAt: c.createdAt })),
+    contacts: (items as any[]).map((c) => ({ id: String(c._id), phone: c.phone, name: c.name, tags: c.tags || [], createdAt: c.createdAt })),
   });
-}
+});
 
 /** POST /api/v1/contacts { phone, name?, tags?: string[] | "a,b", countryCode? }: create or update. */
-export async function POST(req: NextRequest) {
+export const POST = logged(async (req: NextRequest) => {
   const userId = await apiUserId(req);
-  if (!userId) return UNAUTHORIZED();
+  if (typeof userId !== "string") return userId;
   const body = await req.json().catch(() => null);
   if (!body) return apiError(400, "Send a JSON body");
   const phone = normalizePhone(body.phone, body.countryCode || "91");
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   const tags = typeof body.tags === "string" ? body.tags.split(",") : Array.isArray(body.tags) ? body.tags : [];
   const { contact, created } = await upsertContact(userId, phone, body.name, tags.map(String));
   return NextResponse.json(
-    { success: true, created, contact: { phone: (contact as any).phone, name: (contact as any).name, tags: (contact as any).tags || [] } },
+    { success: true, created, contact: { id: String((contact as any)._id), phone: (contact as any).phone, name: (contact as any).name, tags: (contact as any).tags || [] } },
     { status: created ? 201 : 200 }
   );
-}
+});

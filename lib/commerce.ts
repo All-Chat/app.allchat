@@ -17,8 +17,10 @@
    product id stored here doubles as Meta's product_retailer_id.
    ============================================================================ */
 
-import { createHmac } from "crypto";
+import { createHmac, randomBytes } from "crypto";
+import { cardPayload } from "./card-taps";
 import { offerComponents, type Offer } from "./offers";
+import { boxesIn, FILLED_KINDS, formShape, paymentButton, type Payment } from "./template-kinds";
 
 export type CommerceKind =
   | "MEDIA_CAROUSEL"
@@ -26,7 +28,11 @@ export type CommerceKind =
   | "CATALOG"
   | "MPM"
   /** Limited-time offer, made on its own page (app/api/offers) */
-  | "LTO";
+  | "LTO"
+  /** Form, payment and order update, made in Create Templates (lib/template-kinds.ts) */
+  | "FLOW"
+  | "ORDER_DETAILS"
+  | "ORDER_STATUS";
 
 export const COMMERCE_KINDS: CommerceKind[] = [
   "MEDIA_CAROUSEL",
@@ -36,12 +42,14 @@ export const COMMERCE_KINDS: CommerceKind[] = [
 ];
 
 export interface CommerceCardButton {
-  type: "QUICK_REPLY" | "URL" | "SPM";
+  type: "QUICK_REPLY" | "URL" | "PHONE_NUMBER" | "SPM";
   text: string;
   /** URL buttons: base URL, may end in {{1}} for a dynamic suffix. */
   url?: string;
   /** Example / default value for the {{1}} URL suffix. */
   urlSuffix?: string;
+  /** PHONE_NUMBER: the number that is called. */
+  phone?: string;
   /** Quick reply payload sent back in the webhook. */
   payload?: string;
 }
@@ -72,12 +80,33 @@ export interface CommerceConfig {
   /** Media carousel: IMAGE or VIDEO, shared by every card. */
   cardHeaderFormat?: "IMAGE" | "VIDEO";
   cards?: CommerceCard[];
+  /** Carousels: count who opens the links, per card. */
+  trackCards?: boolean;
   /** CATALOG / MPM: product shown as the message thumbnail. */
   thumbnailProductId?: string;
   /** MPM: product sections. */
   sections?: CommerceSection[];
   /** LTO: the countdown, code and photo. */
   offer?: Offer;
+  /** FLOW: Meta's id of the flow. */
+  flowId?: string;
+  /** FLOW in older templates: a form, and its questions when the template was made. */
+  formId?: string;
+  formShape?: string;
+  /** Place of the form button among the buttons. */
+  formButton?: number;
+  /** ORDER_DETAILS: what the customer pays. */
+  payment?: Payment;
+  /** ORDER_STATUS: the news about the order. */
+  orderState?: string;
+}
+
+/** Who gets the message, for templates that differ per person. */
+export interface SendTo {
+  phoneNumberId: string;
+  phone: string;
+  /** The photo, video or file chosen for this message */
+  header?: any;
 }
 
 /* ---------------------------------------------------------------------------
@@ -242,9 +271,7 @@ export function buildCommerceSendComponents(
               parameters: [
                 {
                   type: "payload",
-                  payload:
-                    button.payload ||
-                    `card_${cardIndex}_${card.productId || button.text}`,
+                  payload: cardPayload(cardIndex, button.payload, card.productId || button.text),
                 },
               ],
             });
@@ -379,7 +406,8 @@ export function makeCardMediaResolver(productsById: Map<string, any>) {
 export async function buildCommerceComponentsForTemplate(
   ownerUserId: string,
   templateName: string,
-  bodyVariables: string[] = []
+  bodyVariables: string[] = [],
+  to?: SendTo
 ): Promise<{ components: any[]; config: CommerceConfig; template: any } | null> {
   const cacheKey = `${ownerUserId}:${String(templateName).toLowerCase()}`;
   const cached = templateCache.get(cacheKey);
@@ -395,6 +423,9 @@ export async function buildCommerceComponentsForTemplate(
   if (!template?.commerce?.kind) return null;
 
   const config = template.commerce as CommerceConfig;
+  // Without a person this only asks whether the template has a setup
+  if (FILLED_KINDS.includes(config.kind))
+    return { components: to ? await filledComponents(template, config, ownerUserId, bodyVariables, to) : [], config, template };
   let resolveCardMedia: BuildSendOptions["resolveCardMedia"];
 
   if (config.kind === "MEDIA_CAROUSEL") {
@@ -409,6 +440,42 @@ export async function buildCommerceComponentsForTemplate(
     config,
     template,
   };
+}
+
+/** Form, payment and order update templates. Throws a readable reason when this person can't get the message. */
+async function filledComponents(template: any, config: CommerceConfig, ownerUserId: string, bodyVariables: string[], to: SendTo) {
+  const variables = bodyVariables.filter((v) => v != null && String(v).trim() !== "").map(String);
+  const components: any[] = [
+    ...(to.header ? [to.header] : []),
+    ...(variables.length ? [{ type: "body", parameters: textParams(variables) }] : []),
+  ];
+
+  if (config.kind === "FLOW") {
+    // The form at WhatsApp stays as it was, so answers of a changed form would land under the wrong questions
+    if (!config.flowId && (!template.__form || formShape(template.__form) !== config.formShape))
+      throw new Error("The form of this template was changed or deleted. Please make a new template with the form.");
+    components.push({
+      type: "button", sub_type: "flow", index: String(config.formButton || 0),
+      parameters: [{ type: "action", action: { flow_token: `${config.flowId ? `flow:${config.flowId}` : `form:${config.formId}`}:${randomBytes(6).toString("hex")}` } }],
+    });
+  }
+
+  if (config.kind === "ORDER_DETAILS" && config.payment) {
+    const body = (template.components || []).find((c: any) => String(c.type).toUpperCase() === "BODY")?.text;
+    components.push(paymentButton(config.payment, variables, boxesIn(body), `pay_${randomBytes(12).toString("hex")}`));
+  }
+
+  if (config.kind === "ORDER_STATUS") {
+    const { latestReference } = await import("./payment-requests");
+    const reference = await latestReference(ownerUserId, to.phoneNumberId, to.phone);
+    if (!reference) throw new Error("Not sent: this person has not got a payment message from this number yet.");
+    components.push({
+      type: "order_status",
+      parameters: [{ type: "order_status", order_status: { reference_id: reference, order: { status: config.orderState } } }],
+    });
+  }
+
+  return components;
 }
 
 const templateCache = new Map<string, { template: any; expires: number }>();
@@ -441,6 +508,11 @@ async function loadCommerceTemplate(ownerUserId: string, templateName: string) {
       products.forEach((p) => productsById.set(String(p._id), p));
     }
     template.__products = productsById;
+  }
+
+  if (config.kind === "FLOW" && !config.flowId) {
+    const { default: Form } = await import("../models/Form");
+    template.__form = await Form.findOne({ _id: config.formId, userId: ownerUserId }).select("fields").lean();
   }
 
   return template;
@@ -718,7 +790,7 @@ function exampleValues(component: any): string[] {
   return Array.isArray(values) ? values.map(String) : [];
 }
 
-function buttonParams(buttons: any[], fallbackSuffix: string) {
+function buttonParams(buttons: any[], fallbackSuffix: string, cardIndex: number) {
   const out: any[] = [];
   (buttons || []).forEach((button: any, index: number) => {
     const type = String(button.type || "").toUpperCase();
@@ -727,7 +799,7 @@ function buttonParams(buttons: any[], fallbackSuffix: string) {
         type: "button",
         sub_type: "quick_reply",
         index,
-        parameters: [{ type: "payload", payload: button.text || `button_${index}` }],
+        parameters: [{ type: "payload", payload: cardPayload(cardIndex, button.text, `button_${index}`) }],
       });
     } else if (type === "URL" && /\{\{1\}\}/.test(button.url || "")) {
       const example = String(button.example?.[0] || "");
@@ -795,7 +867,7 @@ export function buildCarouselComponentsFromMeta(
         out.push({ type: "body", parameters: textParams(values) });
       }
 
-      out.push(...buttonParams(buttons, String(cardIndex + 1)));
+      out.push(...buttonParams(buttons, String(cardIndex + 1), cardIndex));
       return { card_index: cardIndex, components: out };
     }),
   });

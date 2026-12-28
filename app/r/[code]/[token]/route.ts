@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { connectDB } from "@/lib/mongodb";
+import { cardTapUpdate } from "@/lib/card-taps";
 import { isPerson } from "@/lib/robots";
 import CampaignReport from "@/models/CampaignReport";
 import TrackedButton from "@/models/TrackedButton";
@@ -20,7 +21,7 @@ async function open(req: Request, ctx: Ctx, count: boolean) {
   const { code, token } = await ctx.params;
   try {
     await connectDB();
-    const link: any = /^[a-z0-9]{12}$/.test(token) ? await TrackedLink.findOne({ token }).select("target reportId").lean() : null;
+    const link: any = /^[a-z0-9]{12}$/.test(token) ? await TrackedLink.findOne({ token }).select("target reportId card label").lean() : null;
     if (link) {
       if (count && isPerson(req)) {
         const now = new Date();
@@ -29,14 +30,14 @@ async function open(req: Request, ctx: Ctx, count: boolean) {
           // $min keeps a stored null (null sorts before dates), so the first click is set on its own.
           await TrackedLink.updateOne({ _id: link._id, firstClickAt: null }, { $set: { firstClickAt: now } });
           await TrackedLink.updateOne({ _id: link._id }, { $inc: { clicks: 1 }, $set: { lastClickAt: now } });
-          if (link.reportId) await CampaignReport.updateOne({ _id: link.reportId }, click, { strict: false });
+          if (link.reportId) await CampaignReport.updateOne({ _id: link.reportId }, { ...click, ...(link.card == null ? {} : cardTapUpdate({ card: link.card + 1, button: link.label, kind: "link", at: now })) }, { strict: false });
         } catch (e: any) {
           console.error("[link click]", e?.message);
         }
       }
       return go(link.target);
     }
-    const button: any = /^[a-z0-9]{8}$/.test(code) ? await TrackedButton.findOne({ code }).select("target").lean() : null;
+    const button: any = /^[a-z0-9]{8}$/.test(code) ? await TrackedButton.findOne({ code, kind: { $ne: "code" } }).select("target").lean() : null;
     if (button) return go(button.target);
   } catch (e: any) {
     console.error("[link]", e?.message);
