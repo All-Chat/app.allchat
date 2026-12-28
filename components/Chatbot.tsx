@@ -84,7 +84,7 @@ export default function Chatbot() {
   const SUPPORT_EMAIL = brand.supportEmail || DEFAULT_SUPPORT_EMAIL;
   const [isOpen, setIsOpen] = useState(false);
   // Kept only in memory, so a refresh brings the icon back
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState<false | 'leaving' | true>(false);
   const [messages, setMessages] = useState([
     { text: `Hey there! 👋 I'm Alex, your ${BRAND} assistant. I'm here to help you navigate everything. What's on your mind today?`, sender: 'bot', time: formatTime() }
   ]);
@@ -525,8 +525,8 @@ export default function Chatbot() {
       )}
 
       {/* Floating Chat Icon Button */}
-      {!isOpen && !hidden && (
-        <div className="chatbot-fab" style={{ ...btnStyle, zIndex: 9999, animation: 'popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}>
+      {!isOpen && hidden !== true && (
+        <div className="chatbot-fab" style={{ ...btnStyle, zIndex: 9999, animation: hidden ? 'popOut 0.25s ease-in forwards' : 'popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}>
           <button
             type="button"
             aria-label="Open the assistant"
@@ -555,17 +555,10 @@ export default function Chatbot() {
             type="button"
             aria-label="Hide the assistant until the page is refreshed"
             title="Hide. It comes back when you refresh the page."
-            onClick={() => setHidden(true)}
-            style={{
-              position: 'absolute', top: -8, right: -8,
-              width: 28, height: 28, padding: 0,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              borderRadius: '50%', border: '1px solid #cbd5e1',
-              backgroundColor: '#ffffff', color: '#334155',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.15)', cursor: 'pointer'
-            }}
+            className="chatbot-hide"
+            onClick={() => { setHidden('leaving'); setTimeout(() => setHidden(true), 250); }}
           >
-            <X size={15} aria-hidden />
+            <span><X size={13} strokeWidth={2.5} aria-hidden /></span>
           </button>
         </div>
       )}
@@ -578,6 +571,31 @@ export default function Chatbot() {
         @keyframes popIn {
           from { opacity: 0; transform: scale(0); }
           to { opacity: 1; transform: scale(1); }
+        }
+        @keyframes popOut {
+          to { opacity: 0; transform: scale(0.4); }
+        }
+        /* The x: a finger can hit all 36px, but only the small circle shows. With a mouse it comes when you point at the icon. */
+        .chatbot-hide {
+          position: absolute; top: -11px; right: -11px;
+          width: 36px; height: 36px; padding: 0;
+          display: grid; place-items: center;
+          border: 0; background: none; cursor: pointer;
+        }
+        .chatbot-hide span {
+          width: 22px; height: 22px;
+          display: grid; place-items: center;
+          border-radius: 50%;
+          background: rgb(15 23 42 / 0.72); color: #fff;
+          backdrop-filter: blur(6px);
+          transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease;
+        }
+        .chatbot-hide:hover span { background: rgb(15 23 42 / 0.95); transform: scale(1.12); }
+        .chatbot-hide:active span { transform: scale(0.94); }
+        .chatbot-hide:focus-visible { outline: none; }
+        .chatbot-hide:focus-visible span { outline: 2px solid #fff; box-shadow: 0 0 0 4px #0f172a; }
+        @media (hover: hover) {
+          .chatbot-fab:not(:hover):not(:focus-within) .chatbot-hide span { opacity: 0; transform: scale(0.6); }
         }
         @keyframes bounce {
           0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }

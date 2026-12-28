@@ -1256,7 +1256,7 @@ A PAGE IS MISSING OR LOCKED:
 If you can't open a page or don't see it in the menu, it is not part of your plan, or your admin has turned it off for you. Team members only see the pages that the main account allows. Please ask your admin.
 
 HIDE THE ASSISTANT:
-To hide the assistant icon, click the small x on it. It comes back when you refresh the page. You can also drag the icon to another place.
+To hide the assistant icon, point at it with the mouse and click the small x. On a phone the x always shows. It comes back when you refresh the page. You can also drag the icon to another place.
 
 QUICK SEARCH:
 Press Ctrl + K anytime to open quick search and jump to any page in AllChat.
