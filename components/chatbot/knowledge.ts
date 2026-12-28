@@ -1,11 +1,13 @@
 // AllChat documentation used by the Alex help assistant (components/Chatbot.tsx).
 // Loaded lazily, so it never adds to the first page load.
 // Section headers are ALL-CAPS lines ending with a colon; each section becomes one searchable chunk.
+// A new page in the menu needs an answer here: scripts/chatbot-test.ts checks it.
+import { categories } from "@/components/navConfig";
 
 export const rawDocumentation = `
-AllChat is a WhatsApp communication, automation, campaign, and customer management platform designed to help businesses manage their WhatsApp communication from a single dashboard. AllChat allows businesses to connect WhatsApp Business accounts, manage conversations, create and use WhatsApp templates, send individual test messages, run bulk campaigns, create automated workflows, manage tags, collect customer information through forms, view reports, synchronize information with Google Sheets, and manage account billing and balance. AllChat also includes Drip Campaigns (automated message sequences), E-commerce (products, catalogues, WhatsApp Shop and orders), AI Agents that answer customers, Lead Management with an activity calendar, Appointments with reminders and birthday wishes, Team users and a Team Inbox, and an Integrations page.
+AllChat is a WhatsApp communication, automation, campaign, and customer management platform designed to help businesses manage their WhatsApp communication from a single dashboard. AllChat allows businesses to connect WhatsApp Business accounts, manage conversations, create and use WhatsApp templates, send individual test messages, run bulk campaigns, create automated workflows, manage tags, collect customer information through forms, view reports, synchronize information with Google Sheets, and manage account billing and balance. AllChat also includes Drip Campaigns (automated message sequences), E-commerce (products, catalogues, WhatsApp Shop and orders), AI Agents that answer customers, Lead Management with an activity calendar, Appointments with reminders and birthday wishes, Team users and a Team Inbox, customer support with tickets, calls and ratings, Facebook, Instagram and Telegram, Meta ads, QR codes, loyalty points, and an Integrations page.
 
-AllChat is organized into multiple major sections including Overview, Integrations, Chats, Customer Support, Templates, Flows & Forms, Campaigns, Campaign Tools, Drip Campaigns, E-commerce, Automation, Customers, Segments, Sheets, Leads, Appointments, Team, Transactions, and Settings. The exact features available to a user can depend on their account configuration and connected WhatsApp Business account.
+AllChat is organized into multiple major sections including Overview, Integrations, Chats, Customer Support, Templates, Flows & Forms, Campaigns, Campaign Tools, Drip Campaigns, E-commerce, Automation, Customers, Segments, Sheets, Leads, Appointments, Sales & Reviews, QR Codes, Social Media, Telegram, Meta Ads, Lead Ads, Team, Transactions, and Settings. The exact features available to a user can depend on their account configuration and connected WhatsApp Business account.
 
 DASHBOARD:
 The AllChat Dashboard provides an overview of the business WhatsApp account and its activity. The dashboard can display information such as connected WhatsApp numbers, WhatsApp number status, account balance, recharge information, messaging activity, campaign activity, and other important account-level information.
@@ -451,7 +453,7 @@ Opt-out data should be kept updated and should be considered when preparing camp
 
 Businesses should avoid sending unwanted automated communication to customers who have opted out.
 
-FORMS:
+CREATE FORM:
 Forms allow businesses to collect customer information through WhatsApp workflows.
 
 To manage forms:
@@ -510,7 +512,7 @@ SHEET REPORTS:
 Sheet Reports allow campaign reporting information to be maintained inside Google Sheets.
 
 To access Sheet Reports:
-Go to Sheets -> Campaign List and open the campaign report, or go to Sheets -> Sheet Sync Manager.
+Go to Sheets -> Sheet Reports.
 
 Sheet Reports are useful for businesses that want to maintain campaign reporting data in spreadsheet format for analysis, sharing, or internal reporting.
 
@@ -519,7 +521,7 @@ Reports are spread across the sections they belong to:
 - Campaign reports: Campaigns -> Reports & Analytics
 - Drip campaign reports: Drip Campaigns -> Drip Reports
 - Form responses: Flows & Forms -> Form Responses
-- Sheet campaign reports: Sheets -> Campaign List
+- Sheet campaign reports: Sheets -> Sheet Reports
 - Test message results: Chats -> Test Message Report
 - Spending and recharges: Transactions
 
@@ -575,7 +577,8 @@ The Settings section contains account and integration configuration options.
 
 Settings can include:
 - WhatsApp Numbers
-- Billing & Balance
+- Plan and Billing
+- Alerts, Business details, Security and Legal
 - Other account configuration options
 
 Recharge history is in Transactions, and connected apps are on the Integrations page.
@@ -824,6 +827,7 @@ The E-commerce section lets a business sell on WhatsApp. It contains:
 - WhatsApp Templates (commerce templates)
 - WhatsApp Shop
 - Orders
+- Online Stores (Shopify and WooCommerce)
 
 The usual setup is: add products, group them into categories and catalogues, connect a catalogue to your WhatsApp number in WhatsApp Shop, then send products to customers using commerce templates. Customer carts arrive in Orders.
 
@@ -895,7 +899,7 @@ The general process is:
 3. Enter your support email.
 4. Fill Company Details and Information (Knowledge Base): what your company does, your services, contact information and anything customers ask about. The agent answers from this information.
 5. Enter a Fallback Message, sent when the agent does not know the answer. The [email] placeholder is replaced with your support email.
-6. Save the agent. You can edit, deactivate or delete it later.
+6. Save the agent. After that it can also learn from a PDF or your website. You can edit, deactivate or delete it later.
 
 The number of AI Agents depends on your plan. If the agent limit is reached, delete an existing agent or contact the admin.
 
@@ -980,22 +984,279 @@ The Integrations page connects AllChat with apps you already use for chat, sales
 To open it:
 Go to Integrations (at the bottom of the sidebar, under Account).
 
-You can search apps and filter by All apps, Available now, Connected or Coming soon. Integrations available now include WhatsApp Business API, Meta Commerce Catalog, Razorpay, Google Sheets, Excel and CSV import, AllChat Forms, Google Forms, Typeform, Jotform, AllChat AI Agent, Zapier, Make, Pabbly Connect, n8n, Outgoing Webhooks, Slack and Microsoft Teams. Apps such as Shopify, WooCommerce, HubSpot, Zoho CRM, Instagram and Stripe are coming soon, and you can request them from the page.
+You can search apps and filter by All apps, Available now, Connected or Coming soon. Integrations available now include WhatsApp Business API, Meta Commerce Catalog, Razorpay, Google Sheets, Excel and CSV import, AllChat Forms, Google Forms, Typeform, Jotform, AllChat AI Agent, Zapier, Make, Pabbly Connect, n8n, Outgoing Webhooks, Slack and Microsoft Teams. Apps that are not ready yet are shown under Coming soon, and you can request them from the page. Shopify and WooCommerce are connected under E-commerce -> Online Stores, and Facebook and Instagram under Social Media -> Connected Accounts.
 
 Some integrations, such as Google Sheets, can be turned off for your account by your administrator.
 
-SHEET SYNC:
-The Sheets section works with Google Sheets. It contains:
-- Sheet Sync Manager: connect and manage the Google Sheets synced with AllChat
-- Sheet Configurations: the saved sheet sync settings
-- Create Campaign: send a campaign to the contacts in a Google Sheet
-- Campaign List: sheet campaigns and their reports
+SHEET SYNC MANAGER:
+Connect and manage the Google Sheets that work with AllChat.
+Go to Sheets -> Sheet Sync Manager.
+
+SHEET CONFIGURATIONS:
+The saved settings of your sheet syncs.
+Go to Sheets -> Sheet Configurations.
+
+CREATE CAMPAIGN FROM A GOOGLE SHEET:
+Send a campaign to the contacts in a Google Sheet.
+Go to Sheets -> Create Campaign. Your sheet campaigns are under Sheets -> Campaign List.
 
 TRANSACTION HISTORY:
 To see recharges, campaign usage and message charges:
 Go to Transactions.
 
 It shows the current balance, total recharged, total spent, the total charged for service messages (messages without a template), a chart of money in, money out and service messages for the last 30 days, where the money went by source, and a searchable list of all transactions.
+
+WEBSITE CHAT WIDGET:
+A floating WhatsApp button for your website. Visitors tap it, WhatsApp opens with your number and a ready message, and the chat lands in Live Chat.
+
+Go to Chats -> Website Chat Widget.
+1. Pick your WhatsApp number, the text, the colour and a greeting.
+2. Copy the one line of code.
+3. Paste it on your website. It works with WordPress, Shopify, Wix or any site.
+
+LIVE CHAT TOOLS:
+In an open conversation under Chats -> Live Chat you can:
+- Reply to, react to or star a single message, and search in the chat
+- Send photos, videos, files, your location, a contact card, buttons, products, a form or a template
+- Send a payment link or a quotation
+- Send a message later, at a time you choose
+- Save and use quick replies
+- Write a private note that only your team sees
+- Let AI write a reply for you to check, improve your text, or make a short summary
+- Pin a chat, mark it as Done or unread, get reminded later, give it to a team member, make a ticket, or block the customer
+
+If the customer has not written in the last 24 hours, WhatsApp only allows an approved template.
+
+CHAT SETTINGS:
+Chat Settings decide how your team works with chats. Only the main account can change them.
+
+Go to Customer Support -> Chat Settings.
+- Give every new chat to a team member by itself (chat assignment)
+- Show blue ticks when you read a message, and typing while you write
+- Warn you when a ticket is open for too long
+- Limit how many offers one customer gets
+- Get the daily summary of your day on WhatsApp
+
+PHONE APP:
+Use the dashboard as an app on your phone or computer, with alerts also when it is closed.
+
+Go to Customer Support -> Phone App and follow the steps to install it and switch the alerts on. On an iPhone, first add it to the home screen and open it from there, because alerts only work in the app.
+
+TICKETS:
+Tickets are customer requests that stay on the list until they are solved.
+
+Go to Customer Support -> Tickets.
+
+Make a ticket in Live Chat, in the menu with three dots, or let a workflow ask the customer. You can add a note for your team and tell the customer on WhatsApp when it is solved.
+
+WHATSAPP CALLS:
+Take WhatsApp calls from customers in your browser, and call them back.
+
+Go to Customer Support -> WhatsApp Calls and switch calls on for your number.
+
+Allow the microphone in your browser and keep the page open. Your number must be allowed to use calling by Meta. Calling customers yourself costs money by the minute, so your admin has to allow it.
+
+AWAY MESSAGE:
+When your business is closed, customers get an automatic answer at once.
+
+Go to Customer Support -> Away Message. Set your open hours for each day, a holiday if you like, and your text.
+
+It is only sent when no workflow and no AI Agent answers, and at most once in 8 hours to each customer.
+
+CHAT RATINGS:
+Customers rate a chat with 1 to 5 stars, as feedback for your team.
+
+Go to Customer Support -> Chat Ratings. The question can be sent when a chat is marked as Done, or by hand from the menu with three dots in a chat. After 4 or 5 stars you can send your review link. With 1 or 2 stars the chat opens again so you can help quickly.
+
+TEMPLATE TYPES AND BUTTONS:
+When you create a template under Templates -> Create Templates, first choose the category:
+- Marketing: offers and news, also with a catalogue, a carousel or a flow
+- Utility: messages about an order or account, order status and payment
+- Authentication: login codes (OTP) with copy code, one-tap or zero-tap auto-fill
+
+Buttons can be a custom reply, visit website, call on WhatsApp, call phone number, complete a flow, copy an offer code, request a payment or share contact info.
+
+TEMPLATE LIBRARY:
+Ready-made templates written by Meta.
+
+Go to Templates -> Template Library. Search for one, look at the preview, give it a name and add it to your templates.
+
+CAROUSEL TEMPLATE:
+A carousel is one message with up to 10 photo or video cards to swipe. You don't need products or an online shop for it.
+
+Go to Templates -> Carousel Template. Write the text, add the cards with their photo or video and buttons, and send it to Meta for approval.
+
+The campaign report shows which card a customer tapped, also when all cards have the same button. For cards with your shop products use E-commerce -> WhatsApp Templates.
+
+TEMPLATE GROUPS:
+Put templates together, like all Diwali offers, and see their results as one.
+
+Go to Templates -> Template Groups. Give the group a name and a description, and choose the templates.
+
+FLOWS:
+WhatsApp flows are screens with questions that open inside WhatsApp, for sign-ups, surveys and bookings.
+
+Go to Flows & Forms -> Flows.
+1. Create a flow and add your screens and questions.
+2. Save it as a draft and look at the preview.
+3. Publish it. After that it can't be changed any more, only copied.
+4. Put it in a template with the button Complete flow, and send the template.
+
+FLOW RESPONSES:
+Flow Responses shows what customers answered in your flows.
+
+Go to Flows & Forms -> Flow Responses. Search by phone number or answer, see the answers for each day, and download them.
+
+REPEATING CAMPAIGNS:
+Send a campaign again every day, week or month by itself.
+
+Go to Campaign Tools -> Repeating Campaigns and choose the campaign and the time. It goes to the same people each time. Who wrote STOP is left out.
+
+CAMPAIGN TEST A/B:
+Send two versions to a few people. The better one goes to everyone else by itself.
+
+Go to Campaign Tools -> Campaign Test (A/B). Choose the two templates, the people, and how the better one is chosen.
+
+LIMITED-TIME OFFER:
+A WhatsApp template with a countdown, a coupon code to copy and a link.
+
+Go to Campaign Tools -> Limited-time Offer. Add a photo or video if you like, the text, the code and the link, then send it to Meta for approval.
+
+LINK SHORTENER:
+Make a long link short and see how many people open it.
+
+Go to Campaign Tools -> Link Shortener. Paste the link, and choose your own ending if you like. The clicks are counted for you.
+
+ALL CONTACTS:
+Everyone who has messaged you or was added by you.
+
+Go to Customers -> All Contacts. You can:
+- Import contacts from an Excel or CSV file with columns like Name, Phone, Email and Tags
+- Export, edit and tag contacts
+- Add custom fields, like City or Budget
+- Merge duplicates, when the same number is saved in different ways
+
+SEGMENTS:
+A segment is a group of contacts made with conditions, like everyone who replied in the last 7 days but has no order. It updates by itself.
+
+Go to Segments -> Create Segment, choose the people and add your conditions. All your groups are under Segments -> Segment List. In a campaign, pick it under Load from segment.
+
+ONLINE STORES - SHOPIFY AND WOOCOMMERCE:
+Connect Shopify or WooCommerce to send order confirmations, cash on delivery checks, shipping updates and cart reminders on WhatsApp.
+
+Go to E-commerce -> Online Stores and connect your store, then choose an approved template for each message. Each message is charged from your balance like any template message.
+
+QUOTATIONS:
+A quotation is a price offer that the customer can accept and pay in the chat.
+
+Make one in Live Chat with the button Quotation. See all of them under Sales & Reviews -> Quotations.
+
+LOYALTY POINTS:
+Customers collect points when they buy, and use them for money off.
+
+Go to Sales & Reviews -> Loyalty Points. Set how many points a customer gets and what they are worth. Points can be given by themselves for paid orders and payment links, or by hand.
+
+QR GENERATOR:
+Make QR codes for links, WhatsApp, UPI payments, Wi-Fi, contact cards and more, with your own colours, logo and frame.
+
+Go to QR Codes -> QR Generator. You can also make many QR codes in bulk.
+
+SMART QR:
+A Smart QR opens a page of your shop with your links, like WhatsApp, Instagram, Google reviews, menu and UPI. It can also have a stamp card with rewards and a gift wheel. You can change the page later, and your printed QR stays the same.
+
+Go to QR Codes -> Create Smart QR. All of them, with their scans, customers and stamps, are under QR Codes -> Smart QR List.
+
+CONNECTED ACCOUNTS - FACEBOOK AND INSTAGRAM:
+Connect your Facebook Pages, Instagram accounts and ad accounts.
+
+Go to Social Media -> Connected Accounts and log in with Facebook. Only the account owner can connect. The Facebook login lasts 60 days; then connect again to keep ads working.
+
+CREATE POST AND CONTENT CALENDAR:
+Write one post and publish it on your Facebook Pages and Instagram accounts, now or later.
+
+Go to Social Media -> Create Post. You can publish photos, a carousel, a video, a reel or a story, with hashtags and a first comment.
+
+Social Media -> Content Calendar shows everything you scheduled, published or saved as a draft.
+
+SOCIAL INBOX AND COMMENTS:
+Social Media -> Social Inbox shows the Messenger and Instagram direct messages of all your accounts in one place, and you can reply there.
+
+Social Media -> Comments lets you read, reply to, hide and delete comments on your posts, and send a person one private message.
+
+SOCIAL INSIGHTS:
+See how your Facebook Pages and Instagram accounts are growing, and which posts worked best.
+
+Go to Social Media -> Social Insights.
+
+TELEGRAM INBOX AND BOT SETTINGS:
+Answer your Telegram customers here.
+
+To connect a bot, go to Telegram -> Bot Settings:
+1. In Telegram, open @BotFather and create a bot. Its username must end in bot.
+2. Copy the token that BotFather gives you and paste it here.
+3. Set a welcome message and share your bot link or QR code.
+
+The chats are under Telegram -> Telegram Inbox. Only the account owner can connect the bot.
+
+TELEGRAM BROADCASTS:
+Send one message to everyone who has started your Telegram bot.
+
+Go to Telegram -> Telegram Broadcasts. You can save drafts, schedule a message and add buttons.
+
+Telegram -> Broadcast Reports shows how many people got them, who replied and which ones worked best.
+
+CREATE AD CAMPAIGN - META ADS:
+Make and follow Facebook and Instagram ads.
+
+Go to Meta Ads -> Create Ad Campaign and follow the steps: goal, places, people, budget and the ad. A new campaign is created paused, so nothing is spent until you turn it on.
+
+Under Meta Ads -> Ad Campaigns you turn ads on or off and change the budget. Meta charges your own ad account, not your balance here.
+
+AD PERFORMANCE AND AD TO SALE:
+Meta Ads -> Ad Performance shows spend, reach, clicks and results of your ad account.
+
+Meta Ads -> Ad to Sale shows which Facebook or Instagram ad brought each WhatsApp chat, lead and order.
+
+AD BILLING & PAYMENTS:
+Payment methods, spending and limits of your Meta ad accounts.
+
+Go to Meta Ads -> Billing & Payments. You can set a spending limit that stops all ads after a certain amount.
+
+LEAD ADS:
+Leads are people who filled in your Facebook or Instagram lead form.
+
+- Lead Ads -> Lead Submissions: everyone who filled in a form
+- Lead Ads -> Lead Forms: your forms, and the pipeline stage their leads go to. You can also download leads that are already in Meta
+- Lead Ads -> Lead Sync Settings: save new leads by themselves, add a tag, share them in the team, and send every new lead a WhatsApp message
+
+TEAM REPORT:
+See how many chats each person handles and how fast they answer.
+
+Go to Team -> Team Report. Only WhatsApp replies from Live Chat are counted, not campaigns, workflows or the AI Agent.
+
+ALERTS:
+Choose what you want to be told about.
+
+Go to Settings -> Alerts. You can get alerts for new messages, low balance, problems with your WhatsApp number or a template, and the end of your plan. They can also be sent to your WhatsApp.
+
+PLAN AND RENEWAL:
+See your plan, renew it, change it or turn auto-pay on or off.
+
+Go to Settings -> Plan. If buying is turned off for your account, ask your admin. A coupon code can be typed in before you pay.
+
+PASSWORD AND SECURITY:
+Go to Settings -> Security to change your password, set the email address for a forgotten password, and turn on two-factor authentication (2FA) with an authenticator app. Keep the recovery codes in a safe place.
+
+DELETE ACCOUNT:
+To delete your own account, go to Settings -> Security -> Delete account and type your account name.
+
+Campaigns, planned messages and auto-pay stop, and you are signed out. Your saved data is not erased at once. Contact support if you want all of it erased, or if you deleted the account by mistake.
+
+A PAGE IS MISSING OR LOCKED:
+If you can't open a page or don't see it in the menu, it is not part of your plan, or your admin has turned it off for you. Team members only see the pages that the main account allows. Please ask your admin.
+
+HIDE THE ASSISTANT:
+To hide the assistant icon, click the small x on it. It comes back when you refresh the page. You can also drag the icon to another place.
 
 QUICK SEARCH:
 Press Ctrl + K anytime to open quick search and jump to any page in AllChat.
@@ -1006,33 +1267,9 @@ If the assistant cannot answer a question, or the question needs account-specifi
 Support Email: hello@allchat.in
 
 MENU STRUCTURE:
-The AllChat sidebar menu is:
+The sidebar menu is:
 
-Overview and Integrations
+${categories.map((c) => `${c.title}: ${c.items.map((l) => l.name).join(", ")}`).join("\n\n")}
 
-Chats: Live Chat, Website Chat Widget, Send Test Message, Test Message Report
-
-Templates: Create Templates, View Templates, Template Library, Carousel Template, Template Groups
-
-Flows & Forms: Flows, Flow Responses, Create Form, Form Responses
-
-Campaigns: Create Campaign, Campaign Lists, Reports & Analytics
-
-Drip Campaigns: Create Drip Campaign, Drip Campaign List, Drip Reports
-
-E-commerce: Products, Categories, Catalogues, WhatsApp Templates, WhatsApp Shop, Orders
-
-Automation: Workflows, AI Agent, Tags
-
-Customers: All Contacts, Opted-Out Numbers
-
-Sheets: Sheet Sync Manager, Sheet Configurations, Create Campaign, Campaign List
-
-Leads: Lead Pipeline, Calendar
-
-Appointments
-
-Team: Users, Team Inbox
-
-Transactions and Settings
+Overview, Integrations, Transactions and Settings
 `;

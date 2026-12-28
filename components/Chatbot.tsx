@@ -5,6 +5,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
+import { BotMessageSquare, X } from 'lucide-react';
 import type { KeywordIndex } from './chatbot/search';
 import { useBrand } from './BrandProvider';
 import { rebrand } from '@/lib/brand';
@@ -82,6 +83,8 @@ export default function Chatbot() {
   const BRAND = brand.name;
   const SUPPORT_EMAIL = brand.supportEmail || DEFAULT_SUPPORT_EMAIL;
   const [isOpen, setIsOpen] = useState(false);
+  // Kept only in memory, so a refresh brings the icon back
+  const [hidden, setHidden] = useState(false);
   const [messages, setMessages] = useState([
     { text: `Hey there! 👋 I'm Alex, your ${BRAND} assistant. I'm here to help you navigate everything. What's on your mind today?`, sender: 'bot', time: formatTime() }
   ]);
@@ -399,9 +402,8 @@ export default function Chatbot() {
                 backgroundColor: 'rgba(255,255,255,0.2)', 
                 borderRadius: '50%', display: 'flex', 
                 alignItems: 'center', justifyContent: 'center', 
-                fontSize: '22px',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-              }}>🧑‍💻</div>
+                                boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+              }}><BotMessageSquare size={24} aria-hidden /></div>
               <div>
                 <div style={{ fontWeight: '600', fontSize: '16px', letterSpacing: '0.2px' }}>Alex from {BRAND}</div>
                 <div style={{ fontSize: '12px', opacity: '0.9', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
@@ -523,42 +525,49 @@ export default function Chatbot() {
       )}
 
       {/* Floating Chat Icon Button */}
-      {!isOpen && (
-        <button
-          className="chatbot-fab"
-          onMouseDown={(e) => handleStartDrag(e, 'button')}
-          onTouchStart={(e) => handleStartDrag(e, 'button')}
-          onClick={() => {
-            if (!dragMoved) setIsOpen(true); // Only open if it wasn't a drag
-          }}
-          style={{
-            ...btnStyle,
-            background: 'linear-gradient(135deg, var(--color-emerald-500, #10b981) 0%, var(--color-teal-600, #0d9488) 100%)',
-            border: 'none',
-            borderRadius: '50%',
-            cursor: dragging?.type === 'button' ? 'grabbing' : 'grab',
-            boxShadow: '0 10px 25px color-mix(in oklab, var(--color-emerald-500, #10b981) 40%, transparent)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '0',
-            overflow: 'hidden',
-            zIndex: 9999,
-            animation: 'popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards'
-          }}
-        >
-          <img 
-            src="/icon.png" 
-            alt="Chat Icon" 
-            style={{ 
-              width: isMobile ? '30px' : '36px', 
-              height: isMobile ? '30px' : '36px', 
-              objectFit: 'contain',
-              filter: 'brightness(0) invert(1)',
-              pointerEvents: 'none'
-            }} 
-          />
-        </button>
+      {!isOpen && !hidden && (
+        <div className="chatbot-fab" style={{ ...btnStyle, zIndex: 9999, animation: 'popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}>
+          <button
+            type="button"
+            aria-label="Open the assistant"
+            onMouseDown={(e) => handleStartDrag(e, 'button')}
+            onTouchStart={(e) => handleStartDrag(e, 'button')}
+            onClick={() => {
+              if (!dragMoved) setIsOpen(true); // Only open if it wasn't a drag
+            }}
+            style={{
+              width: '100%', height: '100%',
+              background: 'linear-gradient(135deg, var(--color-emerald-500, #10b981) 0%, var(--color-teal-600, #0d9488) 100%)',
+              color: 'white',
+              border: 'none',
+              borderRadius: '50%',
+              cursor: dragging?.type === 'button' ? 'grabbing' : 'grab',
+              boxShadow: '0 10px 25px color-mix(in oklab, var(--color-emerald-500, #10b981) 40%, transparent)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '0'
+            }}
+          >
+            <BotMessageSquare size={isMobile ? 28 : 34} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Hide the assistant until the page is refreshed"
+            title="Hide. It comes back when you refresh the page."
+            onClick={() => setHidden(true)}
+            style={{
+              position: 'absolute', top: -8, right: -8,
+              width: 28, height: 28, padding: 0,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              borderRadius: '50%', border: '1px solid #cbd5e1',
+              backgroundColor: '#ffffff', color: '#334155',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.15)', cursor: 'pointer'
+            }}
+          >
+            <X size={15} aria-hidden />
+          </button>
+        </div>
       )}
 
       <style jsx global>{`
