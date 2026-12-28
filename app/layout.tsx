@@ -6,7 +6,6 @@ import { getServerSession } from "next-auth";
 import "./global.css";
 
 import Navbar from "@/components/Navbar";
-import Splash from "@/components/Splash";
 import Providers from "@/components/Providers";
 import Toasts from "@/components/Toasts";
 import { BrandProvider } from "@/components/BrandProvider";
@@ -61,7 +60,6 @@ export default async function RootLayout({
       <body className={`${inter.className} antialiased`}>
         {/* Recolors the app to the white label brand color (empty for the default brand) */}
         {css && <style id="brand-theme" dangerouslySetInnerHTML={{ __html: css }} />}
-        {!brand.isWhiteLabel && <Splash />}
         <BrandProvider brand={brand}>
           <Providers>
             <RouteProgress />
