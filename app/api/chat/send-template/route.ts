@@ -8,19 +8,23 @@ import { chatTarget, fail, getChatScope } from "@/lib/chat-scope";
 import { COMMERCE_GRAPH_VERSION, sampleHeaderParam } from "@/lib/commerce";
 import { singleSendBlocked } from "@/lib/message-limit";
 import { isTrackedButtonUrl } from "@/lib/link-tracking";
+import TrackedButton from "@/models/TrackedButton";
 
 const parts = (t: any): any[] => (Array.isArray(t?.components) ? t.components : []);
 const part = (t: any, type: string) => parts(t).find((c) => String(c.type).toUpperCase() === type);
 
+/** Templates whose offer code we know: WhatsApp wants it again with every message */
+const knownCodes = (userId: unknown): Promise<string[]> => TrackedButton.distinct("templateName", { userId, kind: "code", active: true });
+
 /** Why a template can't be sent from the chat, or null when it can. */
-function blockedReason(t: any): string | null {
+function blockedReason(t: any, codes: string[]): string | null {
   if (t.commerce || parts(t).some((c) => ["CAROUSEL", "LIMITED_TIME_OFFER"].includes(String(c.type).toUpperCase()))) return "Product and card templates can only be sent from a campaign";
   if (String(t.category).toUpperCase() === "AUTHENTICATION") return "OTP templates can't be sent from chat";
   const header = part(t, "HEADER");
   if (String(header?.format).toUpperCase() === "LOCATION" || /\{\{/.test(header?.text || "")) return "Templates with a changing header can't be sent from chat";
   if (/\{\{\s*[a-z_]/i.test(part(t, "BODY")?.text || "")) return "Templates with named boxes can't be sent from chat";
   const buttons: any[] = part(t, "BUTTONS")?.buttons || [];
-  if (buttons.some((b) => (/\{\{/.test(b.url || "") && !isTrackedButtonUrl(b.url)) || !["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(String(b.type).toUpperCase())))
+  if (buttons.some((b) => (/\{\{/.test(b.url || "") && !isTrackedButtonUrl(b.url)) || !["QUICK_REPLY", "URL", "PHONE_NUMBER", "VOICE_CALL", "REQUEST_CONTACT_INFO", ...(codes.includes(t.name) ? ["COPY_CODE"] : [])].includes(String(b.type).toUpperCase())))
     return "Templates with a changing button can't be sent from chat";
   return null;
 }
@@ -47,8 +51,9 @@ export async function GET(req: Request) {
     const number = scope.numbers.find((n) => n.phoneNumberId === id);
     if (!number) return fail("This WhatsApp number is not in your account", 403);
     const rows: any[] = await Template.find({ userId: number.ownerId, status: /^approved$/i }).sort({ updatedAt: -1 }).limit(300).lean();
+    const codes = await knownCodes(number.ownerId);
     const templates = rows
-      .filter((t) => !blockedReason(t))
+      .filter((t) => !blockedReason(t, codes))
       .map((t) => ({
         name: t.name,
         language: t.language,
@@ -82,7 +87,7 @@ export async function POST(req: Request) {
     if ("error" in t) return fail(t.error!, t.status);
     const template: any = await Template.findOne({ userId: t.number.ownerId, name: String(body.templateName || ""), language: String(body.language || "") }).lean();
     if (!template) return fail("Template not found", 404);
-    const why = blockedReason(template);
+    const why = blockedReason(template, await knownCodes(t.number.ownerId));
     if (why) return fail(why);
     const variables = Array.isArray(body.variables) ? body.variables.map((v: unknown) => String(v ?? "").trim().slice(0, 1000)) : [];
     const needed = new Set((part(template, "BODY")?.text || "").match(/\{\{\s*[^}]+\s*\}\}/g) || []).size;

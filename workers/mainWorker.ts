@@ -33,6 +33,8 @@ import {
   sampleHeaderParam,
   uploadComponentMedia,
 } from '../lib/commerce';
+import { rememberPayment } from '../lib/payment-requests';
+import { codeButton } from '../lib/template-kinds';
 
 const CAMPAIGN_QUEUE = 'campaign-processing';
 const REPORT_BATCH_SIZE = Math.max(1, Number(process.env.CAMPAIGN_BATCH_SIZE || 20));
@@ -605,7 +607,9 @@ async function processCampaignLoop(data: any, jobId: any, sending: Sending, newW
             const length = campaign.otpLength || 4;
             const min = Math.pow(10, length - 1);
             const max = Math.pow(10, length) - 1;
-            variables = [Math.floor(Math.random() * (max - min + 1) + min).toString()];
+            // The code is always the first box; ready-made templates can have more, like an amount
+            const rest = campaign.mappedVariables?.[absoluteIndex]?.length ? campaign.mappedVariables[absoluteIndex] : (campaign.variables || []);
+            variables = [Math.floor(Math.random() * (max - min + 1) + min).toString(), ...rest.slice(1)];
           } else {
             variables = campaign.mappedVariables[absoluteIndex];
           }
@@ -833,10 +837,16 @@ async function metaSenderWorker(
   headerFormat: string,
   linkButtons: any[] = [],
 ): Promise<{ status: 'sent' | 'failed'; wamid?: string | null; error?: string }> {
-  let components = tc.commerceOwnerId
-    ? ((await buildCommerceComponentsForTemplate(tc.commerceOwnerId, tc.templateName, variables))?.components
-      || buildCampaignComponents(headerFormat, variables, tc.mediaUrl || ''))
-    : buildCampaignComponents(headerFormat, variables, tc.mediaUrl || '');
+  let components: any[] = buildCampaignComponents(headerFormat, variables, tc.mediaUrl || '');
+  if (tc.commerceOwnerId) {
+    try {
+      const header = components.find((c: any) => c.type === 'header');
+      components = (await buildCommerceComponentsForTemplate(tc.commerceOwnerId, tc.templateName, variables, { phoneNumberId, phone, header }))?.components || components;
+    } catch (err: any) {
+      return { status: 'failed', error: err?.message || 'The template could not be filled in' };
+    }
+  }
+  if (tc.templateCategory === 'AUTHENTICATION' && variables.length) components.push(codeButton(variables[0]));
 
   if (!tc.commerceOwnerId && tc.metaTemplateDef) {
     try {
@@ -889,7 +899,10 @@ async function metaSenderWorker(
 
       if (response.ok) {
         const wamid = responseData?.messages?.[0]?.id || responseData?.message_id || null;
-        if (wamid) return { status: 'sent', wamid };
+        if (wamid) {
+          if (tc.commerceOwnerId) await rememberPayment(tc.commerceOwnerId, phoneNumberId, phone, tc.templateName, components);
+          return { status: 'sent', wamid };
+        }
         const message = responseData?.error?.message || 'Meta API returned success without a message ID';
         return { status: 'failed', error: message };
       }

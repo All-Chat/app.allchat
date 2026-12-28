@@ -3,6 +3,9 @@
 import CountrySelect from "@/components/CountryCode";
 import { useCallback, useEffect, useState } from "react";
 import { X, Copy, Check, RefreshCw, Send, Loader2, KeyRound, Trash2, AlertTriangle, Plus } from "lucide-react";
+import ShowKey from "@/components/ui/ShowKey";
+import PasswordInput from "@/components/ui/PasswordInput";
+import ApiGuide from "@/components/integrations/ApiGuide";
 import type { Integration } from "@/components/integrations/catalog";
 import { useBrand } from "@/components/BrandProvider";
 import { rebrandDeep } from "@/lib/brand";
@@ -112,12 +115,15 @@ const OUTBOUND_STEPS: Record<string, string[]> = {
 
 export default function SetupPanel({
   item,
+  hasApi,
   onClose,
   onChanged,
 }: {
   item: Integration;
   onClose: () => void;
   onChanged: () => void;
+  /** This account may use the REST API */
+  hasApi: boolean;
 }) {
   const kind = setupKindFor(item.id);
 
@@ -148,7 +154,7 @@ export default function SetupPanel({
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-6">
-          {kind === "api" ? <ApiKeys onChanged={onChanged} /> : kind ? <ConnectionSetup item={item} kind={kind} onChanged={onChanged} onClose={onClose} /> : null}
+          {kind === "api" ? <ApiKeys onChanged={onChanged} /> : kind ? <ConnectionSetup item={item} hasApi={hasApi} kind={kind} onChanged={onChanged} onClose={onClose} /> : null}
         </div>
       </aside>
     </div>
@@ -159,6 +165,7 @@ export default function SetupPanel({
 
 function ConnectionSetup({
   item,
+  hasApi,
   kind,
   onChanged,
   onClose,
@@ -166,6 +173,8 @@ function ConnectionSetup({
   item: Integration;
   kind: SetupKind;
   onChanged: () => void;
+  /** This account may use the REST API */
+  hasApi: boolean;
   onClose: () => void;
 }) {
   const brand = useBrand();
@@ -363,7 +372,7 @@ function ConnectionSetup({
         </Section>
       )}
 
-      {kind === "automation" && (
+      {kind === "automation" && hasApi && (
         <Section title={`Send WhatsApp messages from ${item.name}`}>
           <p className="text-sm text-slate-600">
             To send a template or add a contact from {item.name}, call the {brand.name} REST API with an API key. Create a key under{" "}
@@ -449,6 +458,7 @@ interface KeyItem {
   id: string;
   name: string;
   prefix: string;
+  canShow: boolean;
   lastUsedAt: string | null;
   createdAt: string;
 }
@@ -456,6 +466,7 @@ interface KeyItem {
 function ApiKeys({ onChanged }: { onChanged: () => void }) {
   const [keys, setKeys] = useState<KeyItem[] | null>(null);
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
   const [created, setCreated] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -476,13 +487,14 @@ function ApiKeys({ onChanged }: { onChanged: () => void }) {
     const res = await fetch("/api/integrations/api-keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name || "API key" }),
+      body: JSON.stringify({ name: name || "API key", password }),
     }).catch(() => null);
     const d = res ? await res.json().catch(() => ({})) : {};
     setBusy(false);
     if (!d.success) return setError(d.message || "Could not create the key");
     setCreated(d.key);
     setName("");
+    setPassword("");
     load();
     onChanged();
   };
@@ -500,19 +512,20 @@ function ApiKeys({ onChanged }: { onChanged: () => void }) {
     <div className="space-y-7">
       <Section title="API keys">
         <p className="text-sm text-slate-600">
-          Use a key to send WhatsApp templates and manage contacts from your own software, Zapier, Make, Pabbly or n8n.
+          Use a key to run WhatsApp, templates, flows, campaigns, contacts, Facebook and Instagram from your own software, Zapier, Make, Pabbly or n8n.
         </p>
         {created && (
           <div className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4">
             <p className="flex items-center gap-2 text-sm font-semibold text-amber-800">
-              <AlertTriangle size={16} /> Copy this key now. You won&apos;t see it again.
+              <AlertTriangle size={16} /> Copy this key now. Later you need its password to see it.
             </p>
             <CopyField value={created} />
           </div>
         )}
-        <div className="flex gap-2">
-          <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name, e.g. Website" maxLength={60} />
-          <button onClick={create} disabled={busy} className={`${btn.primary} shrink-0`}>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input aria-label="Key name" className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name, e.g. Website" maxLength={60} />
+          <PasswordInput aria-label="Password to see the key later" autoComplete="new-password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password to see it later (8+)" />
+          <button onClick={create} disabled={busy || password.length < 8} className={`${btn.primary} shrink-0`}>
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Create key
           </button>
         </div>
@@ -528,9 +541,8 @@ function ApiKeys({ onChanged }: { onChanged: () => void }) {
                 <KeyRound size={16} className="shrink-0 text-slate-400" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-800">{k.name}</p>
-                  <p className="text-xs text-slate-500">
-                    <code>{k.prefix}…</code> · {k.lastUsedAt ? `last used ${new Date(k.lastUsedAt).toLocaleString()}` : "never used"}
-                  </p>
+                  <ShowKey api="/api/integrations/api-keys" id={k.id} prefix={k.prefix} canShow={k.canShow} />
+                  <p className="text-xs text-slate-500">{k.lastUsedAt ? `Last used ${new Date(k.lastUsedAt).toLocaleString()}` : "Never used"}</p>
                 </div>
                 {revoking === k.id ? (
                   <span className="flex items-center gap-1">
@@ -548,35 +560,15 @@ function ApiKeys({ onChanged }: { onChanged: () => void }) {
         )}
       </Section>
 
-      <Section title="Endpoints">
+      <Section title="What you can do">
         <p className="text-sm text-slate-600">
-          Send the key as <code>Authorization: Bearer &lt;key&gt;</code>. Phone numbers include the country code.
+          One key works for everything below. Send it as <code>Authorization: Bearer &lt;key&gt;</code>, and phone numbers with the country code.
+          Your limits, rights and wallet count here too. <code>phoneNumberId</code> chooses the WhatsApp number to send from.
         </p>
-        <div className="space-y-2 text-sm">
-          {[
-            ["GET", "/api/v1/me", "Check the key and list your WhatsApp numbers"],
-            ["GET", "/api/v1/templates", "Approved templates you can send"],
-            ["POST", "/api/v1/messages", "Send a template (or text inside the 24-hour window)"],
-            ["GET", "/api/v1/contacts", "List contacts (?tag=, ?search=, ?page=)"],
-            ["POST", "/api/v1/contacts", "Create or update a contact with tags"],
-          ].map(([m, path, text]) => (
-            <div key={path + m} className="flex items-start gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5">
-              <span className={`mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${m === "GET" ? "bg-sky-50 text-sky-700" : "bg-emerald-50 text-emerald-700"}`}>{m}</span>
-              <div>
-                <code className="text-[13px] text-slate-800">{path}</code>
-                <p className="text-xs text-slate-500">{text}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-        <span className={label}>Example</span>
-        <CopyField
-          multiline
-          value={`curl -X POST ${base}/api/v1/messages \\
-  -H "Authorization: Bearer <your API key>" \\
-  -H "Content-Type: application/json" \\
-  -d '{"to":"919876543210","name":"Asha","template":{"name":"welcome","variables":["Asha"]}}'`}
-        />
+        <p className="text-sm text-slate-600">
+          <code>legalConsent: true</code> means you confirm the same legal points as the boxes you tick on the screen. Keep your key secret: who has it can send messages and delete things.
+        </p>
+        <ApiGuide base={base} Copy={CopyField} />
       </Section>
     </div>
   );

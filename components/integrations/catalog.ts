@@ -378,7 +378,7 @@ export const INTEGRATIONS: Integration[] = [
   },
   {
     id: "rest-api", name: "AllChat REST API", mark: "API", color: "#0F172A", category: "automation",
-    description: "Send templates and manage contacts from your own software.",
+    description: "Run WhatsApp, templates, campaigns and more from your own software.",
     powers: ["Templates", "Contacts"], kind: "native",
   },
 

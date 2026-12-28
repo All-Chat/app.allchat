@@ -7,6 +7,9 @@
 export const LIMIT_RESOURCE_DEFS = [
   // Messaging
   { key: "templates", label: "Templates", group: "Messaging", description: "Message template creation (incl. e-commerce templates)" },
+  { key: "libraryTemplates", label: "Library Templates", group: "Messaging", description: "Templates added from Meta's library (they also count as templates)" },
+  { key: "offerTemplates", label: "Limited-time Offers", group: "Messaging", description: "Offer templates with a countdown (they also count as templates)" },
+  { key: "templateGroups", label: "Template Groups", group: "Messaging", description: "Groups of templates (use Total)" },
   { key: "testMessages", label: "Test Messages", group: "Messaging", description: "Test message sends" },
   { key: "whatsappNumbers", label: "WhatsApp Numbers", group: "Messaging", description: "Multiple WA numbers per user" },
   { key: "webWidgets", label: "Website Chat Widgets", group: "Messaging", description: "WhatsApp chat buttons for websites (Website Chat Widget)" },
@@ -39,6 +42,9 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "aiSocialReplies", label: "AI Replies on Instagram & Facebook", group: "Automation", description: "Answers the AI Agent sends on Instagram and Messenger" },
   { key: "aiVoiceNotes", label: "Voice Notes Read by AI", group: "Automation", description: "Customer voice notes the AI Agent listens to" },
   { key: "tags", label: "Tags", group: "Automation", description: "Contact & group tag creation" },
+  // REST API: only for the accounts the admin allowed it for
+  { key: "apiCalls", label: "REST API Calls", group: "REST API", description: "Every call made with an API key" },
+  { key: "apiKeys", label: "REST API Keys", group: "REST API", description: "Keys that work at the same time (use Total, 10 at most)" },
   // Segments
   { key: "segments", label: "Segments", group: "Segments", description: "Contact segment creation" },
   // Contacts
@@ -70,6 +76,7 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "quotations", label: "Quotations", group: "Live Chat", description: "Quotations sent in the chat" },
   { key: "outgoingCalls", label: "Calls to Customers", group: "Live Chat", description: "WhatsApp calls that your side starts. Meta charges these by the minute, so they are off until you allow them" },
   { key: "whatsappForms", label: "WhatsApp Forms", group: "Contacts", description: "Forms sent that open inside WhatsApp" },
+  { key: "metaFlows", label: "WhatsApp Flows", group: "Contacts", description: "Flows made in AllChat, for templates" },
   { key: "abTests", label: "Campaign Tests (A/B)", group: "Campaigns", description: "Tests with two versions of a campaign" },
   { key: "autoShare", label: "Chats Shared by Themselves", group: "Live Chat", description: "New chats given to a team member by AllChat" },
   { key: "chatButtons", label: "Messages with Buttons", group: "Live Chat", description: "Messages with buttons, and asking for a location" },

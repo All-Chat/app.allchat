@@ -20,7 +20,8 @@ async function endedAt(userId: string): Promise<Entry> {
   if (k && Date.now() - k.readAt < CHECK_MS) return k;
   await connectDB();
   const u: any = await User.collection.findOne({ _id: new mongoose.Types.ObjectId(userId) }, { projection: { sessionsEndedAt: 1, planId: 1, planExpiry: 1, graceUntil: 1, parentTenantId: 1 } });
-  const ended = u?.sessionsEndedAt ? new Date(u.sessionsEndedAt).getTime() : 0;
+  // A deleted account has no login any more, on any device
+  const ended = !u ? Infinity : u.sessionsEndedAt ? new Date(u.sessionsEndedAt).getTime() : 0;
   if (known.size > 5000) known.clear();
   // Only for the free demo and the named plans; accounts with just a date are checked at login as before
   const payer: any = u?.parentTenantId ? await User.collection.findOne({ tenantId: u.parentTenantId, isTenant: true }, { projection: { planId: 1, planExpiry: 1, graceUntil: 1 } }) : u;

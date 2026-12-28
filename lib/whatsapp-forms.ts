@@ -7,6 +7,8 @@ import Message from "@/models/Message";
 import { sendChat, sendChatText, type From } from "@/lib/chat-send";
 import { graphFetch } from "@/lib/commerce";
 import { checkLimit, incrementUsage } from "@/lib/limits";
+import { flowOfToken } from "@/lib/meta-flows";
+import { saveFlowAnswer } from "@/lib/meta-flow-server";
 import { ticketFromForm, type GoOn } from "@/lib/ticket-step";
 import type { NumberOwner } from "@/lib/number-owners";
 
@@ -34,7 +36,7 @@ export function flowJson(form: { name: string; fields: any[] }) {
 }
 
 /** WhatsApp's id of this form. A changed form is a new one at WhatsApp, because a published form can't be changed. */
-async function flowIdFor(form: any, wabaId: string, token: string): Promise<string> {
+export async function flowIdFor(form: any, wabaId: string, token: string): Promise<string> {
   const json = JSON.stringify(flowJson(form)), hash = createHash("sha256").update(json).digest("hex").slice(0, 16);
   const saved = (form.flows || []).find((f: any) => f.wabaId === wabaId && f.hash === hash);
   if (saved) return saved.flowId;
@@ -77,6 +79,8 @@ export async function handleFormReply(msg: any, owners: NumberOwner[]): Promise<
   if (!json) return false;
   let raw: any = {};
   try { raw = typeof json === "string" ? JSON.parse(json) : json; } catch { return true; }
+  const flow = flowOfToken(raw?.flow_token);
+  if (flow) { await saveFlowAnswer(flow, raw, msg, owners); return true; }
   const id = /^form:([a-f\d]{24}):/.exec(String(raw?.flow_token || ""))?.[1];
   const form: any = id && (await Form.findOne({ _id: id, userId: { $in: owners.map((o) => String(o.userId)) } }).lean());
   if (!form) return true;

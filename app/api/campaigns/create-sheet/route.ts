@@ -4,6 +4,7 @@ import { googleAppForUser } from "@/lib/google-oauth";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 import CampaignReport from "@/models/CampaignReport";
+import { tapWords } from "@/lib/card-words";
 import User from "@/models/User";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -80,6 +81,7 @@ export async function POST(req: Request) {
         deliveredTime: formatSheetDate(item.deliveredAt),
         readTime: formatSheetDate(item.readAt),
         repliedTime: formatSheetDate(item.repliedAt),
+        cards: tapWords(item.cardTaps),
       };
 
       additionalFields.forEach((field, idx) => row[field] = item.additionalData?.[idx] || "");
@@ -100,6 +102,9 @@ export async function POST(req: Request) {
       "Status", "Delivered Time", "Read Time", "Replied Time", "Error Reason", "Tags"
     ];
     for (let i = 1; i <= 5; i++) headers.push(`Reply ${i}`, `Reply ${i} Time`);
+    // Last, so the columns of sheets made earlier stay where they are
+    const hasCards = reportDataForSheet.some((r) => r.cards);
+    if (hasCards) headers.push("Tapped Cards");
 
     const rows = reportDataForSheet.map((item) => {
       const row = [
@@ -107,6 +112,7 @@ export async function POST(req: Request) {
         item.status, item.deliveredTime, item.readTime, item.repliedTime, item.error, item.tags
       ];
       for (let i = 1; i <= 5; i++) row.push(item[`Reply ${i}`] || "", item[`Reply ${i} Time`] || "");
+      if (hasCards) row.push(item.cards);
       return row;
     });
 

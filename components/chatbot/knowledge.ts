@@ -5,7 +5,7 @@
 export const rawDocumentation = `
 AllChat is a WhatsApp communication, automation, campaign, and customer management platform designed to help businesses manage their WhatsApp communication from a single dashboard. AllChat allows businesses to connect WhatsApp Business accounts, manage conversations, create and use WhatsApp templates, send individual test messages, run bulk campaigns, create automated workflows, manage tags, collect customer information through forms, view reports, synchronize information with Google Sheets, and manage account billing and balance. AllChat also includes Drip Campaigns (automated message sequences), E-commerce (products, catalogues, WhatsApp Shop and orders), AI Agents that answer customers, Lead Management with an activity calendar, Appointments with reminders and birthday wishes, Team users and a Team Inbox, and an Integrations page.
 
-AllChat is organized into multiple major sections including Overview, Integrations, Messaging, Campaigns, Drip Campaigns, E-commerce, Automation, Contacts, Sheets, Leads, Appointments, Team, Transactions, and Settings. The exact features available to a user can depend on their account configuration and connected WhatsApp Business account.
+AllChat is organized into multiple major sections including Overview, Integrations, Chats, Customer Support, Templates, Flows & Forms, Campaigns, Campaign Tools, Drip Campaigns, E-commerce, Automation, Customers, Segments, Sheets, Leads, Appointments, Team, Transactions, and Settings. The exact features available to a user can depend on their account configuration and connected WhatsApp Business account.
 
 DASHBOARD:
 The AllChat Dashboard provides an overview of the business WhatsApp account and its activity. The dashboard can display information such as connected WhatsApp numbers, WhatsApp number status, account balance, recharge information, messaging activity, campaign activity, and other important account-level information.
@@ -38,21 +38,16 @@ When troubleshooting a WhatsApp number, check:
 
 If a number is connected but messages cannot be sent, the user should first check the number status, template status, recipient number, account balance, and any error displayed by the system.
 
-MESSAGING:
-The Messaging section is used for managing WhatsApp conversations, templates, test messages, and test message reports.
-
-Messaging contains:
-- Live Chat
-- Create Template
-- View Templates
-- Send Test Message
-- Test Message Report
+CHATS AND TEMPLATES:
+The Chats section has Live Chat, Website Chat Widget, Send Test Message and Test Message Report.
+The Templates section has Create Templates, View Templates, Template Library, Carousel Template and Template Groups.
+The Flows & Forms section has Flows, Flow Responses, Create Form and Form Responses. Flow Responses shows what customers answered in Flows and can be downloaded.
 
 LIVE CHAT:
 Live Chat allows team members to manage incoming WhatsApp conversations and communicate directly with customers.
 
 To use Live Chat:
-Go to Messaging -> Live Chat.
+Go to Chats -> Live Chat.
 
 Select the required WhatsApp number, search for the customer, open the customer's conversation, review previous messages, and send a reply.
 
@@ -79,7 +74,7 @@ Templates must follow WhatsApp and Meta's template policies and must be approved
 
 CREATE TEMPLATE:
 To create a WhatsApp template:
-Go to Messaging -> Create Templates.
+Go to Templates -> Create Templates.
 
 The general process is:
 1. Enter a template name.
@@ -115,7 +110,7 @@ If a message fails because of variables, check:
 
 VIEW TEMPLATES:
 To view existing templates:
-Go to Messaging -> View Templates.
+Go to Templates -> View Templates.
 
 The template list allows users to search for templates, view template names, check template categories, check template status, and preview templates.
 
@@ -134,7 +129,7 @@ SEND TEST MESSAGE:
 Send Test Message allows a business to test a WhatsApp template before using it in a larger campaign.
 
 To send a test message:
-Go to Messaging -> Send Test Message.
+Go to Chats -> Send Test Message.
 
 The general process is:
 1. Select the WhatsApp number.
@@ -157,7 +152,7 @@ If a test message fails:
 
 TEST MESSAGE REPORT:
 To view test message results:
-Go to Messaging -> Test Message Report.
+Go to Chats -> Test Message Report.
 
 The report provides information about test message delivery and status.
 
@@ -308,7 +303,7 @@ Automation includes:
 - AI Agent
 - Tags
 
-Opted-Out Numbers, Forms and Form Responses are in the Contacts section.
+Opted-Out Numbers are in the Customers section. Forms and Form Responses are in the Flows & Forms section.
 
 WORKFLOWS:
 A workflow is an automated sequence of actions that runs based on a defined trigger.
@@ -409,7 +404,7 @@ Forms can be used to collect customer information such as:
 - Other business-specific information
 
 Form responses can be reviewed from:
-Contacts -> Form Responses.
+Flows & Forms -> Form Responses.
 
 CREATE WORKFLOW:
 To create a workflow:
@@ -450,7 +445,7 @@ OPT-OUT NUMBERS:
 Opt-out numbers are customers who have requested not to receive automated communication.
 
 To view opt-out numbers:
-Go to Contacts -> Opted-Out Numbers.
+Go to Customers -> Opted-Out Numbers.
 
 Opt-out data should be kept updated and should be considered when preparing campaign audiences and automated communication.
 
@@ -460,7 +455,7 @@ FORMS:
 Forms allow businesses to collect customer information through WhatsApp workflows.
 
 To manage forms:
-Go to Contacts -> Create Form.
+Go to Flows & Forms -> Create Form.
 
 A form can contain multiple fields depending on the business requirement.
 
@@ -476,7 +471,7 @@ Forms can be used for:
 
 FORM RESPONSES:
 Form responses can be viewed from:
-Contacts -> Form Responses.
+Flows & Forms -> Form Responses.
 
 Form Responses allow businesses to review information submitted by customers through workflow forms.
 
@@ -523,9 +518,9 @@ REPORTS:
 Reports are spread across the sections they belong to:
 - Campaign reports: Campaigns -> Reports & Analytics
 - Drip campaign reports: Drip Campaigns -> Drip Reports
-- Form responses: Contacts -> Form Responses
+- Form responses: Flows & Forms -> Form Responses
 - Sheet campaign reports: Sheets -> Campaign List
-- Test message results: Messaging -> Test Message Report
+- Test message results: Chats -> Test Message Report
 - Spending and recharges: Transactions
 
 Reports should be reviewed regularly to understand campaign performance, delivery status, failures, customer responses, and other communication activity.
@@ -985,7 +980,7 @@ The Integrations page connects AllChat with apps you already use for chat, sales
 To open it:
 Go to Integrations (at the bottom of the sidebar, under Account).
 
-You can search apps and filter by All apps, Available now, Connected or Coming soon. Integrations available now include WhatsApp Business API, Meta Commerce Catalog, Razorpay, Google Sheets, Excel and CSV import, AllChat Forms, Google Forms, Typeform, Jotform, AllChat AI Agent, Zapier, Make, Pabbly Connect, n8n, Outgoing Webhooks, the AllChat REST API, Slack and Microsoft Teams. Apps such as Shopify, WooCommerce, HubSpot, Zoho CRM, Instagram and Stripe are coming soon, and you can request them from the page.
+You can search apps and filter by All apps, Available now, Connected or Coming soon. Integrations available now include WhatsApp Business API, Meta Commerce Catalog, Razorpay, Google Sheets, Excel and CSV import, AllChat Forms, Google Forms, Typeform, Jotform, AllChat AI Agent, Zapier, Make, Pabbly Connect, n8n, Outgoing Webhooks, Slack and Microsoft Teams. Apps such as Shopify, WooCommerce, HubSpot, Zoho CRM, Instagram and Stripe are coming soon, and you can request them from the page.
 
 Some integrations, such as Google Sheets, can be turned off for your account by your administrator.
 
@@ -1015,7 +1010,11 @@ The AllChat sidebar menu is:
 
 Overview and Integrations
 
-Messaging: Live Chat, Create Templates, View Templates, Send Test Message, Test Message Report
+Chats: Live Chat, Website Chat Widget, Send Test Message, Test Message Report
+
+Templates: Create Templates, View Templates, Template Library, Carousel Template, Template Groups
+
+Flows & Forms: Flows, Flow Responses, Create Form, Form Responses
 
 Campaigns: Create Campaign, Campaign Lists, Reports & Analytics
 
@@ -1025,7 +1024,7 @@ E-commerce: Products, Categories, Catalogues, WhatsApp Templates, WhatsApp Shop,
 
 Automation: Workflows, AI Agent, Tags
 
-Contacts: Opted-Out Numbers, Create Form, Form Responses
+Customers: All Contacts, Opted-Out Numbers
 
 Sheets: Sheet Sync Manager, Sheet Configurations, Create Campaign, Campaign List
 

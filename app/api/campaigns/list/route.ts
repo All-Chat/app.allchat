@@ -8,6 +8,7 @@ import Campaign from "@/models/Campaign";
 
 import CampaignReport from "@/models/CampaignReport";
 import TrackedLink from "@/models/TrackedLink";
+import { readCardTaps } from "@/lib/card-report";
 
 import { getServerSession } from "next-auth";
 
@@ -255,6 +256,10 @@ export async function GET(req: Request) {
       // People who clicked a tracked link
       if (searchParams.get("clicked") === "yes") query.clicks = { $gt: 0 };
 
+      // People who tapped a button of this carousel card
+      const card = Number(searchParams.get("card"));
+      if (card >= 1 && card <= 10) query["cardTaps.card"] = card;
+
       if (search) {
 
         query.$or = [
@@ -453,9 +458,10 @@ export async function GET(req: Request) {
 
       ]);
 
-      const [clicked, linkTracking] = await Promise.all([
+      const [clicked, linkTracking, carousel] = await Promise.all([
         CampaignReport.countDocuments({ campaignId: new mongoose.Types.ObjectId(campaignId), clicks: { $gt: 0 } }),
         TrackedLink.exists({ campaignId: new mongoose.Types.ObjectId(campaignId) }),
+        readCardTaps(campaignId, userId, campaign.templateName),
       ]);
       const liveStats: any = { total: 0, sent: 0, delivered: 0, read: 0, replied: 0, failed: 0, invalid: 0, pending: 0, duplicate: 0 };
 
@@ -499,7 +505,8 @@ export async function GET(req: Request) {
 
         campaignStats: liveStats,
         clicked,
-        linkTracking: !!linkTracking
+        linkTracking: !!linkTracking,
+        carousel
 
       });
 

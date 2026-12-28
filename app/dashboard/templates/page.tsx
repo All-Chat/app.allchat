@@ -10,7 +10,7 @@ import { renderWhatsApp } from "@/components/WhatsAppText";
 import PageHeader from "@/components/ui/PageHeader";
 import PageLoader from "@/components/ui/PageLoader";
 import {
-  Type, Image, Video, FileText, MousePointerClick, ExternalLink, Phone,
+  Bell, KeyRound, Megaphone, Type, Image, Video, FileText, MousePointerClick, ExternalLink, Phone,
   Trash2, Send, Loader2, Upload, X, Globe, AlertTriangle, CheckCircle2,
   Gauge, Infinity as InfinityIcon, Bold, Italic, Strikethrough, Code2, Braces, LayoutTemplate, List, ListOrdered, Quote } from "lucide-react";
 import LanguageSelect from "@/components/LanguageSelect";
@@ -18,11 +18,23 @@ import { languageName, wrongLanguage } from "@/lib/template-languages";
 import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
 import { GoogleDriveButton } from "@/components/GoogleDrivePicker";
+import Link from "next/link";
+import { CodePart, FlowPart, NEW_CODE, NO_PAYMENT, OrderStatePart, PaymentPart, TypePicker, type FlowRow } from "@/components/templates/TemplateParts";
+import { addToButtons, BUTTON_KINDS, buttonKind, buttonText, canEditButton, cleanButtons, cleanPayment, codeComponents, CODE_WAYS, FILLED_KINDS, MOST_BUTTONS, type TemplateType } from "@/lib/template-kinds";
 
 type HeaderType = "none" | "text" | "image" | "video" | "document";
-type ButtonType = "QUICK_REPLY" | "URL" | "PHONE_NUMBER";
+type ButtonType = "QUICK_REPLY" | "URL" | "PHONE_NUMBER" | "VOICE_CALL" | "COPY_CODE" | "REQUEST_CONTACT_INFO" | "FLOW" | "ORDER_DETAILS";
+/** Meta allows only this text on a payment button */
+const PAY_TEXT = "Review and Pay";
+const HINTS: Partial<Record<ButtonType, string>> = {
+  VOICE_CALL: "The customer calls you inside WhatsApp. Calls must be switched on for your number under WhatsApp Calls.",
+  FLOW: "Choose the flow above, under Flow.",
+  COPY_CODE: "Everyone gets this code. WhatsApp writes \"Copy offer code\" on the button.",
+  ORDER_DETAILS: "WhatsApp writes \"Review and Pay\" on the button.",
+  REQUEST_CONTACT_INFO: "The customer shares their phone number with one tap. You see it in Live Chat.",
+};
 type SampleSource = "upload" | "url";
-type TemplateButton = { id: string; type: ButtonType; text: string; url?: string; phone?: string; trackClicks?: boolean };
+type TemplateButton = { id: string; type: ButtonType; text: string; url?: string; phone?: string; code?: string; trackClicks?: boolean };
 
 /** The texts of a template in one language. Photo, links and kinds of buttons are the same in all of them. */
 type Version = { headerText: string; bodyText: string; footerText: string; examples: Record<number, string>; labels: Record<string, string> };
@@ -53,6 +65,32 @@ export default function TemplatesPage() {
   const [bodyText, setBodyText] = useState("");
   const [footerText, setFooterText] = useState("");
   const [buttons, setButtons] = useState<TemplateButton[]>([]);
+
+  // The other kinds of templates (components/templates/TemplateParts.tsx)
+  const [type, setType] = useState<TemplateType>("DEFAULT");
+  const [flows, setFlows] = useState<FlowRow[] | null>(null);
+  const [flowId, setFlowId] = useState("");
+  const [payment, setPayment] = useState(NO_PAYMENT);
+  const [orderState, setOrderState] = useState("shipped");
+  const [code, setCode] = useState(NEW_CODE);
+  const codeParts = () => codeComponents([
+    { type: "BODY", add_security_recommendation: code.secure },
+    { type: "FOOTER", code_expiration_minutes: footerText },
+    { type: "BUTTONS", buttons: [{ otp_type: code.way, text: code.text, autofill_text: code.fill, supported_apps: code.apps, zero_tap_terms_accepted: code.terms }] },
+  ]);
+  const chooseType = (next: TemplateType) => {
+    setType(next);
+    setButtons(next === "FLOW" ? [{ id: uid(), type: "FLOW", text: "Open" }] : next === "ORDER_DETAILS" ? [{ id: uid(), type: "ORDER_DETAILS", text: PAY_TEXT }] : next === "DEFAULT" ? buttons.filter((b) => !FILLED_KINDS.includes(b.type)) : []);
+    const noHeader = next === "CALL" || next === "ORDER_STATUS";
+    if (noHeader || (next === "ORDER_DETAILS" && ["video", "document"].includes(headerType))) { setHeaderType("none"); setHeaderText(""); setSampleFile(null); setSampleUrl(""); }
+    if (next === "CALL") { setFooterText(""); setVersions((all) => Object.fromEntries(Object.entries(all).map(([l, v]) => [l, { ...v, footerText: "" }]))); }
+    if (next === "FLOW") loadFlows();
+  };
+  const loadFlows = () => {
+    if (!flows) fetch("/api/flows").then((x) => x.json()).then((d) => { setFlows(d.flows || []); if (!d.success) toast.error(d.message || "Could not load your flows."); }).catch(() => { setFlows([]); toast.error("Could not load your flows."); });
+  };
+
+  const hasFlow = buttons.some((b) => b.type === "FLOW");
 
   const [mediaPermissionWarning, setMediaPermissionWarning] = useState(false);
   const [mediaPreviewError, setMediaPreviewError] = useState(false);
@@ -176,6 +214,10 @@ export default function TemplatesPage() {
       const examples: string[] = body?.example?.body_text?.[0] || [];
       setBodyExamples(Object.fromEntries(examples.map((v, i) => [i + 1, String(v)])));
 
+      if (cat === "AUTHENTICATION") {
+        const b = btns[0] || {}, way = /otp_type=(\w+)/i.exec(b.url || "")?.[1]?.toUpperCase() || String(b.otp_type || "").toUpperCase();
+        setCode({ ...NEW_CODE, secure: body?.add_security_recommendation !== false, way: CODE_WAYS.some((w) => w.id === way) ? way : "COPY_CODE", text: b.text || "", fill: b.autofill_text || "", apps: b.supported_apps?.length ? b.supported_apps : NEW_CODE.apps });
+      }
       setFooterText(
         cat === "AUTHENTICATION"
           ? footer?.code_expiration_minutes ? String(footer.code_expiration_minutes) : ""
@@ -185,8 +227,8 @@ export default function TemplatesPage() {
         cat === "AUTHENTICATION"
           ? []
           : btns
-              .filter((b) => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(b.type))
-              .map((b) => ({ id: uid(), type: b.type, text: b.text || "", url: b.url, phone: b.phone_number, trackClicks: b.trackClicks === true }))
+              .filter((b) => canEditButton(b.type))
+              .map((b) => ({ id: uid(), type: String(b.type).toUpperCase() as ButtonType, text: b.text || "", url: b.url, phone: b.phone_number, code: [b.example].flat()[0], trackClicks: b.trackClicks === true }))
       );
     } catch {
       toast.error("Could not load the template.");
@@ -213,7 +255,7 @@ export default function TemplatesPage() {
     // The minutes of a login code are the same in every language
     if (!isAuthTemplate) setFooterText(v.footerText);
     setBodyExamples(v.examples);
-    setButtons((list) => list.map((b) => ({ ...b, text: v.labels[b.id] || "" })));
+    setButtons((list) => list.map((b) => ({ ...b, text: b.type === "ORDER_DETAILS" ? PAY_TEXT : v.labels[b.id] || "" })));
   };
   const openLanguage = (code: string) => {
     if (code === language) return;
@@ -241,7 +283,7 @@ export default function TemplatesPage() {
   };
   /** The first other language with a text, to translate from */
   const source = langs.find((l) => l !== language && versions[l]?.bodyText);
-  const wrong = isAuthTemplate ? null : wrongLanguage([headerType === "text" ? headerText : "", bodyText, footerText, ...buttons.map((b) => b.text)].join(" "), language);
+  const wrong = isAuthTemplate ? null : wrongLanguage([headerType === "text" ? headerText : "", bodyText, footerText, ...buttons.filter((b) => !buttonKind(b.type)?.text).map((b) => b.text)].join(" "), language);
 
   const handleSampleFromDrive = (file: File) => {
     if (file.size > 5 * 1024 * 1024) {
@@ -270,6 +312,9 @@ export default function TemplatesPage() {
 
   const handleCategoryChange = (cat: string) => {
     setCategory(cat);
+    // The minutes of a login code are not a footer text, and the other way round
+    if ((cat === "AUTHENTICATION") !== isAuthTemplate) setFooterText("");
+    if (type !== "DEFAULT") chooseType("DEFAULT");
     if (cat === "AUTHENTICATION") {
       setHeaderType("none");
       setHeaderText("");
@@ -282,8 +327,13 @@ export default function TemplatesPage() {
   };
 
   const addButton = (type: ButtonType) => {
-    if (buttons.length >= 3) { toast.error("Max 3 buttons allowed"); return; }
-    setButtons([...buttons, { id: uid(), type, text: "" }]);
+    if (type === "ORDER_DETAILS") {
+      if (buttons.length) toast.error("A payment button has to be the only button. Please take the others out first.");
+      else chooseType("ORDER_DETAILS");
+      return;
+    }
+    if (type === "FLOW") loadFlows();
+    setButtons(addToButtons(buttons, { id: uid(), type, text: "" }));
   };
 
   const updateButton = (id: string, data: Partial<TemplateButton>) =>
@@ -399,6 +449,7 @@ export default function TemplatesPage() {
 
   const resetForm = () => {
     setLangs([language]); setVersions({});
+    setType("DEFAULT"); setFlowId(""); setPayment(NO_PAYMENT); setCode(NEW_CODE);
     setName(""); setBodyText(""); setHeaderText(""); setFooterText("");
     setHeaderType("none"); setSampleFile(null); setSampleUrl("");
     setSampleSource("upload"); setButtons([]); setBodyExamples({});
@@ -424,13 +475,18 @@ export default function TemplatesPage() {
       for (const n of numbersIn(v.bodyText)) if (!v.examples[n]?.trim()) return `Please provide a sample value for {{${n}}}`;
       for (const b of buttons) {
         const text = v.labels[b.id] || "";
+        if (buttonKind(b.type)?.text) continue; // WhatsApp writes these itself
         if (!text.trim()) return "All buttons must have label text";
         if (text.length > 25) return `Button "${text.substring(0, 10)}..." exceeds 25 character limit`;
       }
       return "";
     };
     const all = langs.map((code) => ({ code, v: versionOf(code) }));
-    if (!isAuthTemplate) {
+    if (isAuthTemplate) {
+      const parts = codeParts();
+      if (typeof parts === "string") { toast.error(parts); return; }
+    } else {
+      if (hasFlow && !flowId) { toast.error("Choose a flow"); return; }
       // When editing, an empty upload keeps the template's current sample (same media type only).
       const keepsCurrentSample = isEditing && originalMediaHeader === headerType;
       if (isMediaHeader && sampleSource === "upload" && !sampleFile && !keepsCurrentSample) { toast.error("Please upload a sample media file"); return; }
@@ -442,8 +498,11 @@ export default function TemplatesPage() {
         if (btn.type === "URL" && !btn.url?.trim()) { toast.error("URL buttons must have a URL"); return; }
         if (btn.type === "PHONE_NUMBER" && !btn.phone?.trim()) { toast.error("Phone buttons must have a phone number"); return; }
       }
+      const checked = cleanButtons(buttons.map((b) => ({ type: b.type, text: b.text || "-", example: b.code })));
+      if (typeof checked === "string") { toast.error(checked); return; }
       for (const { code, v } of all) {
-        const what = missing(v);
+        const pay = type === "ORDER_DETAILS" ? cleanPayment(payment, v.bodyText) : null;
+        const what = missing(v) || (typeof pay === "string" ? pay : "");
         if (!what) continue;
         openLanguage(code);
         toast.error(langs.length > 1 ? `${languageName(code)}: ${what}` : what);
@@ -457,9 +516,7 @@ export default function TemplatesPage() {
       const componentsOf = (v: Version) => {
         const components: any[] = [];
         if (isAuthTemplate) {
-          const mins = parseInt(footerText, 10);
-          if (mins > 0) components.push({ type: "FOOTER", code_expiration_minutes: mins });
-          return components;
+          return codeParts() as any[];
         }
         if (headerType !== "none") components.push({ type: "HEADER", format: headerType.toUpperCase(), ...(headerType === "text" ? { text: v.headerText } : {}) });
         const nums = numbersIn(v.bodyText);
@@ -469,21 +526,28 @@ export default function TemplatesPage() {
           components.push({
             type: "BUTTONS",
             buttons: buttons.map((b) => ({
-              type: b.type, text: v.labels[b.id],
+              type: b.type, text: buttonKind(b.type)?.text || v.labels[b.id],
+              ...(b.type === "COPY_CODE" ? { example: b.code?.trim() } : {}),
               ...(b.type === "URL" ? { url: b.url, ...(b.trackClicks ? { trackClicks: true } : {}) } : {}),
               ...(b.type === "PHONE_NUMBER" ? { phone_number: b.phone } : {}),
             })),
           });
+        if (type === "CALL") components.push({ type: "CALL_PERMISSION_REQUEST" });
         return components;
       };
-      const submit = (code: string, v: Version) => {
+      const submit = (lang: string, v: Version) => {
         const formData = new FormData();
         formData.append("legalConsent", consentToken("template"));
         formData.append("name", name);
         formData.append("category", category);
-        formData.append("language", code);
+        formData.append("language", lang);
         formData.append("components", JSON.stringify(componentsOf(v)));
         formData.append("sampleSource", sampleSource);
+        if (isAuthTemplate && code.life) formData.append("codeLife", String(code.life));
+        if (hasFlow || FILLED_KINDS.includes(type)) {
+          formData.append("kind", hasFlow ? "FLOW" : type);
+          formData.append("setup", JSON.stringify(hasFlow ? { flowId } : type === "ORDER_DETAILS" ? { payment } : { orderState }));
+        }
         if (editTarget) {
           formData.append("editId", String(editTarget.id));
           formData.append("editName", editTarget.name);
@@ -622,6 +686,7 @@ export default function TemplatesPage() {
                   : "Design rich WhatsApp messages for Meta approval."
               }
               actions={<>
+                {!isEditing && <Link href="/dashboard/template-library" className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">Template library</Link>}
                 {templateLimit && (
                   <div className={`hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 ${
                     isAtLimit ? "bg-red-50 border-red-200 text-red-700" :
@@ -711,7 +776,7 @@ export default function TemplatesPage() {
               {/* Name & Category & Language */}
               <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
                 <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-6">
                     <label className="text-xs font-bold text-gray-800 mb-2 block">Template Name</label>
                     <input 
                       className={`w-full px-4 py-2.5 bg-gray-50 border rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition text-sm font-mono ${
@@ -733,11 +798,13 @@ export default function TemplatesPage() {
                       </p>
                     )}
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-xs font-bold text-gray-800 mb-2 block">Category</label>
-                    <select className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 transition text-sm" value={category} onChange={(e) => handleCategoryChange(e.target.value)} disabled={isAtLimit}>
-                      <option>MARKETING</option><option>UTILITY</option><option>AUTHENTICATION</option>
-                    </select>
+                  <div className="sm:col-span-6">
+                    <p id="category-label" className="text-xs font-bold text-gray-800 mb-2">Category</p>
+                    <div role="group" aria-labelledby="category-label" className="flex flex-wrap gap-2">
+                      {[{ id: "MARKETING", label: "Marketing", icon: Megaphone }, { id: "UTILITY", label: "Utility", icon: Bell }, { id: "AUTHENTICATION", label: "Authentication", icon: KeyRound }].map((c) => (
+                        <button key={c.id} type="button" aria-pressed={category === c.id} disabled={isAtLimit} onClick={() => category !== c.id && handleCategoryChange(c.id)} className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-semibold transition disabled:opacity-50 ${category === c.id ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100"}`}><c.icon size={15} aria-hidden /> {c.label}</button>
+                      ))}
+                    </div>
                   </div>
                 </div>
                 <div className="mt-4 border-t border-gray-100 pt-4">
@@ -773,19 +840,14 @@ export default function TemplatesPage() {
                 </div>
               </div>
 
-              {/* Auth Template Info Box */}
-              {isAuthTemplate && (
-                <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-xs text-blue-800 flex items-start gap-2">
-                  <AlertTriangle size={16} className="text-blue-500 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">Authentication Template Rules</p>
-                    <p className="mt-1">Meta automatically generates the body text (e.g., &quot;1234 is your verification code...&quot;). The mandatory OTP &quot;Copy Code&quot; button is also added automatically. You only need to specify the code expiration below (optional).</p>
-                  </div>
-                </div>
-              )}
+              {!isEditing && !isAuthTemplate && <TypePicker category={category} value={type} onChange={chooseType} disabled={isAtLimit} />}
+              {hasFlow && <FlowPart flows={flows} value={flowId} onChange={setFlowId} />}
+              {type === "ORDER_STATUS" && <OrderStatePart value={orderState} onChange={setOrderState} />}
+              {type === "CALL" && <p className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-900">WhatsApp adds the question if you may call, and its buttons, by itself. Calls must be switched on for your number in WhatsApp Manager.</p>}
+              {isAuthTemplate && <CodePart value={code} onChange={setCode} />}
 
               {/* Header */}
-              {!isAuthTemplate && (
+              {!isAuthTemplate && type !== "CALL" && type !== "ORDER_STATUS" && (
                 <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
                   <h3 className="text-xs font-bold text-gray-800 mb-3">Header (Optional)</h3>
                   <div className="flex gap-2 mb-4 flex-wrap">
@@ -795,7 +857,7 @@ export default function TemplatesPage() {
                       { id: "image", label: "Image", icon: Image },
                       { id: "video", label: "Video", icon: Video },
                       { id: "document", label: "PDF", icon: FileText },
-                    ].map((t) => (
+                    ].filter((t) => type !== "ORDER_DETAILS" || ["none", "text", "image"].includes(t.id)).map((t) => (
                       <button
                         key={t.id}
                         onClick={() => {
@@ -962,46 +1024,45 @@ export default function TemplatesPage() {
                 </div>
               )}
 
+              {type === "ORDER_DETAILS" && <PaymentPart value={payment} onChange={setPayment} body={bodyText} />}
+
               {/* Footer / Expiration */}
-              <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+              {type !== "CALL" && <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
                 <h3 className="text-xs font-bold text-gray-800 mb-3">
                   {isAuthTemplate ? "Code Expiration (Optional)" : "Footer (Optional)"}
                 </h3>
                 <input 
                   type={isAuthTemplate ? "number" : "text"}
                   min={isAuthTemplate ? "1" : undefined}
+                  max={isAuthTemplate ? "90" : undefined}
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 transition text-sm" 
                   placeholder={isAuthTemplate ? "e.g. 5 (minutes)" : "e.g. Reply STOP to unsubscribe"} 
                   value={footerText} 
                   onChange={(e) => setFooterText(e.target.value)} 
                   disabled={isAtLimit} 
                 />
-              </div>
+              </div>}
 
               {/* Buttons */}
-              <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+              {!isAuthTemplate && type !== "CALL" && type !== "ORDER_STATUS" && <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-3 gap-3">
-                  <h3 className="text-xs font-bold text-gray-800">Buttons {isAuthTemplate ? "" : "(Max 3)"}</h3>
-                  {!isAuthTemplate && (
-                    <div className="flex gap-2 flex-wrap">
-                      <button onClick={() => addButton("QUICK_REPLY")} disabled={isAtLimit} className="flex items-center gap-1 px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-[10px] font-medium hover:bg-gray-100 transition disabled:opacity-50"><MousePointerClick size={10} /> Reply</button>
-                      <button onClick={() => addButton("URL")} disabled={isAtLimit} className="flex items-center gap-1 px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-[10px] font-medium hover:bg-gray-100 transition disabled:opacity-50"><ExternalLink size={10} /> URL</button>
-                      <button onClick={() => addButton("PHONE_NUMBER")} disabled={isAtLimit} className="flex items-center gap-1 px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-[10px] font-medium hover:bg-gray-100 transition disabled:opacity-50"><Phone size={10} /> Call</button>
-                    </div>
+                  <h3 className="text-xs font-bold text-gray-800">{type === "DEFAULT" ? `Buttons (${buttons.length} of ${MOST_BUTTONS})` : "Button"}</h3>
+                  {type === "DEFAULT" && (
+                    <select aria-label="Add a button" value="" onChange={(e) => addButton(e.target.value as ButtonType)} disabled={isAtLimit || buttons.length >= MOST_BUTTONS} className="w-full sm:w-auto rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:opacity-50">
+                      <option value="" disabled>+ Add a button</option>
+                      {BUTTON_KINDS.filter((k) => !isEditing || canEditButton(k.type)).map((k) => (
+                        <option key={k.type} value={k.type} disabled={buttons.filter((b) => b.type === k.type).length >= k.most}>{k.label}</option>
+                      ))}
+                    </select>
                   )}
                 </div>
                 <div className="space-y-2">
-                  {isAuthTemplate ? (
-                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 flex items-center gap-2 text-xs text-gray-600">
-                      <MousePointerClick size={14} className="text-blue-600" />
-                      OTP Button (&quot;Copy Code&quot;) is automatically added by Meta requirements.
-                    </div>
-                  ) : (
                     <>
                       {buttons.map((btn) => (
                         <div key={btn.id} className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 flex items-start gap-2">
                           <div className="flex-1 space-y-1.5 min-w-0">
-                            <div className="relative">
+                            <p className="text-[11px] font-semibold text-gray-700">{buttonKind(btn.type)?.label}</p>
+                            {!buttonKind(btn.type)?.text && <div className="relative">
                               <input 
                                 className="w-full px-3 py-1.5 pr-12 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" 
                                 dir="auto"
@@ -1009,12 +1070,14 @@ export default function TemplatesPage() {
                                 value={btn.text} 
                                 onChange={(e) => updateButton(btn.id, { text: e.target.value })} 
                                 disabled={isAtLimit}
-                                maxLength={25}
+                                maxLength={buttonKind(btn.type)?.letters || 25}
                               />
-                              <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-mono ${btn.text.length >= 25 ? 'text-red-500' : 'text-gray-400'}`}>
-                                {btn.text.length}/25
+                              <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-mono ${btn.text.length >= (buttonKind(btn.type)?.letters || 25) ? 'text-red-500' : 'text-gray-400'}`}>
+                                {btn.text.length}/{buttonKind(btn.type)?.letters || 25}
                               </span>
-                            </div>
+                            </div>}
+                            {btn.type === "COPY_CODE" && <input aria-label="Offer code" className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" placeholder="SAVE20" maxLength={20} value={btn.code || ""} onChange={(e) => updateButton(btn.id, { code: e.target.value })} disabled={isAtLimit} />}
+                            {HINTS[btn.type] && <p className="text-[11px] text-gray-600">{HINTS[btn.type]}</p>}
                             {btn.type === "URL" && <input className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" placeholder="https://example.com" value={btn.url || ""} onChange={(e) => updateButton(btn.id, { url: e.target.value })} disabled={isAtLimit} />}
                             {btn.type === "URL" && (
                               <label className="flex items-start gap-2 text-[11px] text-gray-600 cursor-pointer">
@@ -1024,14 +1087,13 @@ export default function TemplatesPage() {
                             )}
                             {btn.type === "PHONE_NUMBER" && <input className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-emerald-400 transition" placeholder="+1234567890" value={btn.phone || ""} onChange={(e) => updateButton(btn.id, { phone: e.target.value })} disabled={isAtLimit} />}
                           </div>
-                          <button onClick={() => removeButton(btn.id)} className="text-gray-300 hover:text-red-500 transition mt-1.5 shrink-0"><Trash2 size={14} /></button>
+                          {type === "DEFAULT" && <button onClick={() => removeButton(btn.id)} className="text-gray-300 hover:text-red-500 transition mt-1.5 shrink-0"><Trash2 size={14} /></button>}
                         </div>
                       ))}
                       {buttons.length === 0 && <p className="text-[10px] text-gray-400 text-center py-2">No buttons added.</p>}
                     </>
-                  )}
                 </div>
-              </div>
+              </div>}
 
               <LegalConfirm kind="template" onChange={setLegalOk} className="mt-2" />
               <div className="flex justify-center sm:justify-end pt-2 pb-12">
@@ -1115,7 +1177,7 @@ export default function TemplatesPage() {
                     {!isAuthTemplate && headerType === "text" && headerText && <p className="font-bold text-[13px] text-gray-900 mb-1" dir="auto">{headerText}</p>}
                     <p dir="auto" className="text-[12px] text-gray-900 whitespace-pre-wrap">
                       {isAuthTemplate ? (
-                        `${bodyExamples[1] || "1234"} is your verification code. For your security, do not share this code.`
+                        `${bodyExamples[1] || "1234"} is your verification code.${code.secure ? " For your security, do not share this code." : ""}`
                       ) : (
                         bodyText ? renderWhatsApp(bodyText.replace(/\{\{(\d+)\}\}/g, (_, num) => bodyExamples[parseInt(num)] || `{{${num}}}`)) : "Your message body here..."
                       )}
@@ -1134,17 +1196,17 @@ export default function TemplatesPage() {
                   {isAuthTemplate ? (
                     <div className="px-3 py-2 text-center border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition cursor-pointer">
                       <span className="text-[11px] font-medium text-blue-600 flex items-center justify-center gap-1.5">
-                        <MousePointerClick size={12} /> Copy Code
+                        <MousePointerClick size={12} /> {code.way === "COPY_CODE" ? code.text || "Copy code" : code.fill || "Autofill"}
                       </span>
                     </div>
                   ) : (
                     buttons.map((btn) => (
                       <div key={btn.id} className="px-3 py-2 text-center border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition cursor-pointer">
                         <span className="text-[11px] font-medium text-blue-600 flex items-center justify-center gap-1.5">
-                          {btn.type === "QUICK_REPLY" && <MousePointerClick size={12} />}
+                          {!["URL", "PHONE_NUMBER", "VOICE_CALL"].includes(btn.type) && <MousePointerClick size={12} />}
                           {btn.type === "URL" && <ExternalLink size={12} />}
-                          {btn.type === "PHONE_NUMBER" && <Phone size={12} />}
-                          {btn.text || "Button"}
+                          {["PHONE_NUMBER", "VOICE_CALL"].includes(btn.type) && <Phone size={12} />}
+                          {buttonText(btn)}
                         </span>
                       </div>
                     ))

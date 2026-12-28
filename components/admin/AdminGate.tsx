@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useBrand } from "@/components/BrandProvider";
+import BrandLogo from "@/components/ui/BrandLogo";
 
 export default function AdminGate({ children, endpoint = "/api/admin/unlock" }: { children: React.ReactNode; endpoint?: string }) {
   const [open, setOpen] = useState(false);
@@ -51,8 +52,7 @@ export default function AdminGate({ children, endpoint = "/api/admin/unlock" }: 
       <div aria-hidden className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-emerald-200/40 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-sky-200/40 blur-3xl" />
       <div className="relative w-full max-w-md">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {brand.logoUrl && <img src={brand.logoUrl} alt={brand.name} className="mx-auto mb-6 h-11 w-auto max-w-[220px] object-contain" />}
+        {brand.logoUrl && <div className="mb-6 flex justify-center"><BrandLogo brand={brand} className="h-11 w-auto max-w-[220px] object-contain" /></div>}
         <form onSubmit={submit} className="rounded-3xl border border-slate-200/80 bg-white p-7 shadow-xl shadow-slate-200/60 sm:p-9">
           <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/30"><ShieldCheck size={30} /></span>
           <h1 className="mt-5 text-center text-2xl font-bold tracking-tight text-slate-900">{own ? "This page is locked" : "Admin Panel"}</h1>

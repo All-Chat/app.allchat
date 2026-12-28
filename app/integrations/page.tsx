@@ -20,8 +20,6 @@ const REQUESTS_KEY = "allchat:integration-requests";
 
 export default function IntegrationsPage() {
   const brand = useBrand();
-  // Catalogue text with "AllChat" swapped for the white label name
-  const INTEGRATIONS = useMemo(() => rebrandDeep(ALL_INTEGRATIONS, brand), [brand]);
   const { status } = useSession();
   const router = useRouter();
 
@@ -45,7 +43,11 @@ export default function IntegrationsPage() {
   const [requested, setRequested] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [appConnected, setAppConnected] = useState<Record<string, boolean>>({});
-  const [blockedApps, setBlockedApps] = useState<string[]>([]);
+  // The REST API is hidden until the server says this account has it
+  const [blockedApps, setBlockedApps] = useState<string[]>(["rest-api"]);
+  const hasApi = !blockedApps.includes("rest-api");
+  // Catalogue text with "AllChat" swapped for the white label name
+  const INTEGRATIONS = useMemo(() => rebrandDeep(ALL_INTEGRATIONS.filter((i) => hasApi || i.id !== "rest-api"), brand), [brand, hasApi]);
   const [activeKeys, setActiveKeys] = useState(0);
   const [setup, setSetup] = useState<Integration | null>(null);
   const [meetingConns, setMeetingConns] = useState<Record<string, MeetingConnectionInfo>>({});
@@ -221,7 +223,7 @@ export default function IntegrationsPage() {
         (MEETING_APP_IDS.includes(setup.id) ? (
           <MeetingSetupPanel item={setup} onClose={() => setSetup(null)} onChanged={loadMeetingConnections} />
         ) : (
-          <SetupPanel item={setup} onClose={() => setSetup(null)} onChanged={loadAppConnections} />
+          <SetupPanel item={setup} hasApi={hasApi} onClose={() => setSetup(null)} onChanged={loadAppConnections} />
         ))}
 
       <main className="md:ml-64 min-h-screen flex flex-col">

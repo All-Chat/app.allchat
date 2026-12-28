@@ -7,7 +7,7 @@ import LegalConfirm from '@/components/legal/LegalConfirm'
 import { consentToken } from '@/lib/consent-text'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import WhatsAppEditor from '@/components/WhatsAppEditor'
 import { renderWhatsApp } from '@/components/WhatsAppText'
@@ -33,7 +33,7 @@ import {
 /* ------------------------------------------------------------------ types */
 
 type Kind = 'MEDIA_CAROUSEL' | 'PRODUCT_CAROUSEL' | 'CATALOG' | 'MPM'
-type ButtonType = 'QUICK_REPLY' | 'URL' | 'SPM'
+type ButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'SPM'
 type MediaSource = 'product' | 'upload' | 'url'
 
 type Product = {
@@ -53,7 +53,7 @@ type Catalogue = {
   metaSyncStatus?: string
 }
 
-type CardButton = { type: ButtonType; text: string; url?: string; payload?: string }
+type CardButton = { type: ButtonType; text: string; url?: string; phone?: string; payload?: string }
 
 type Card = {
   key: string
@@ -125,6 +125,9 @@ function money(p?: Product) {
   return `${symbol}${Number(p.price).toLocaleString()}`
 }
 
+/** First text of a button, to be changed */
+const FIRST_TEXT: Record<ButtonType, string> = { URL: 'Learn more', PHONE_NUMBER: 'Call us', QUICK_REPLY: 'Interested', SPM: 'View' }
+
 const newCard = (layout: ButtonType[], productId = ''): Card => ({
   key: uid(),
   productId,
@@ -136,8 +139,9 @@ const newCard = (layout: ButtonType[], productId = ''): Card => ({
   bodyExamples: [],
   buttons: layout.map((type) => ({
     type,
-    text: type === 'URL' ? 'Buy now' : 'Interested',
+    text: FIRST_TEXT[type],
     url: '',
+    phone: '',
     payload: '',
   })),
 })
@@ -146,6 +150,8 @@ const newCard = (layout: ButtonType[], productId = ''): Card => ({
 
 export default function CommerceTemplatesPage() {
   const router = useRouter()
+  /** /dashboard/carousel-template: the same page for any business, without products */
+  const simple = usePathname() === '/dashboard/carousel-template'
   const [products, setProducts] = useState<Product[]>([])
   const [catalogues, setCatalogues] = useState<Catalogue[]>([])
   const [loading, setLoading] = useState(true)
@@ -171,6 +177,7 @@ export default function CommerceTemplatesPage() {
   const [cardHeaderFormat, setCardHeaderFormat] = useState<'IMAGE' | 'VIDEO'>('IMAGE')
   const [buttonLayout, setButtonLayout] = useState<ButtonType[]>(['URL'])
   const [cards, setCards] = useState<Card[]>([])
+  const [trackCards, setTrackCards] = useState(true)
   const [productButton, setProductButton] = useState<CardButton>({ type: 'SPM', text: 'View', url: '' })
   const [productCardIds, setProductCardIds] = useState<string[]>([])
 
@@ -188,6 +195,7 @@ export default function CommerceTemplatesPage() {
   /* ---------------------------------------------------------- loading */
 
   const loadBase = useCallback(async () => {
+    if (simple) return setLoading(false)
     setLoading(true)
     try {
       const [pRes, cRes] = await Promise.all([
@@ -207,7 +215,7 @@ export default function CommerceTemplatesPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [simple])
 
   useEffect(() => {
     loadBase()
@@ -220,7 +228,11 @@ export default function CommerceTemplatesPage() {
 
   /* Edit mode: fill every field from the saved template and its product/card setup. */
   useEffect(() => {
-    const editId = new URLSearchParams(window.location.search).get('edit')
+    const query = new URLSearchParams(window.location.search)
+    const editId = query.get('edit')
+    // Opened from Create Templates: ?kind=CATALOG or ?kind=MEDIA_CAROUSEL
+    const wanted = KINDS.find((k) => k.id === query.get('kind'))
+    if (wanted) setKind(wanted.id)
     if (!editId) return
     ;(async () => {
       try {
@@ -244,6 +256,7 @@ export default function CommerceTemplatesPage() {
         setKind(c.kind)
         setName(tpl.name)
         setLanguage(tpl.language || 'en')
+        setTrackCards(c.trackCards === true)
         if (c.catalogueId) setCatalogueId(c.catalogueId)
         setBodyText(body?.text || '')
         setBodyExamples((body?.example?.body_text?.[0] || []).map(String))
@@ -267,7 +280,7 @@ export default function CommerceTemplatesPage() {
               previewUrl: '',
               body: sc.body || '',
               bodyExamples: sc.bodyExamples || [],
-              buttons: (sc.buttons || []).map((b: any) => ({ type: b.type, text: b.text || '', url: b.url || '', payload: b.payload || '' })),
+              buttons: (sc.buttons || []).map((b: any) => ({ type: b.type, text: b.text || '', url: b.url || '', phone: b.phone || '', payload: b.payload || '' })),
             })),
           )
         }
@@ -325,8 +338,9 @@ export default function CommerceTemplatesPage() {
           (type, i) =>
             (c.buttons[i]?.type === type && c.buttons[i]) || {
               type,
-              text: type === 'URL' ? 'Buy now' : 'Interested',
+              text: FIRST_TEXT[type],
               url: '',
+              phone: '',
               payload: '',
             },
         ),
@@ -403,6 +417,7 @@ export default function CommerceTemplatesPage() {
       name,
       language,
       kind,
+      trackCards,
       catalogueId: catalogueId || undefined,
       bodyText,
       bodyExamples,
@@ -423,6 +438,7 @@ export default function CommerceTemplatesPage() {
             type: b.type,
             text: b.text,
             url: b.type === 'URL' ? b.url : undefined,
+            phone: b.type === 'PHONE_NUMBER' ? b.phone : undefined,
             payload: b.type === 'QUICK_REPLY' ? b.payload || undefined : undefined,
           })),
         }
@@ -490,14 +506,16 @@ export default function CommerceTemplatesPage() {
           <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600">
-                <ShoppingBag size={14} /> E-commerce
+                {simple ? <><GalleryHorizontal size={14} /> Templates</> : <><ShoppingBag size={14} /> E-commerce</>}
               </div>
               <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-                {isEditing ? 'Edit commerce template' : 'WhatsApp commerce templates'}
+                {simple ? (isEditing ? 'Edit carousel template' : 'Carousel template') : isEditing ? 'Edit commerce template' : 'WhatsApp commerce templates'}
               </h1>
               <p className="mt-2 text-sm text-gray-500">
                 {isEditing
                   ? `Editing "${editTarget.name}". Changes are sent to Meta for review.`
+                  : simple
+                  ? 'One message with 2 to 10 cards to swipe. Use your own photos or videos for anything: services, courses, rooms, events. No products needed.'
                   : 'Carousels, catalog and multi-product templates built from your products. Track approval in View Templates, then send them from Send Test Message or Campaigns.'}
               </p>
             </div>
@@ -552,7 +570,7 @@ export default function CommerceTemplatesPage() {
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
               <div className="space-y-6">
                 {/* type */}
-                <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                {!simple && <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                   <h2 className="mb-4 text-sm font-bold text-gray-900">1. Template type</h2>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {KINDS.map((k) => {
@@ -586,11 +604,11 @@ export default function CommerceTemplatesPage() {
                       )
                     })}
                   </div>
-                </section>
+                </section>}
 
                 {/* basics */}
                 <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                  <h2 className="mb-4 text-sm font-bold text-gray-900">2. Basics</h2>
+                  <h2 className="mb-4 text-sm font-bold text-gray-900">{simple ? 1 : 2}. Basics</h2>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label className={labelClass}>Template name</label>
@@ -606,7 +624,7 @@ export default function CommerceTemplatesPage() {
                       <label className={labelClass}>Language</label>
                       <LanguageSelect className={inputClass} value={language} onChange={setLanguage} />
                     </div>
-                    <div className="sm:col-span-2">
+                    {!simple && <div className="sm:col-span-2">
                       <label className={labelClass}>
                         Catalogue {kind === 'MEDIA_CAROUSEL' ? '(optional, to pick card products)' : '(must be synced to Meta)'}
                       </label>
@@ -642,7 +660,7 @@ export default function CommerceTemplatesPage() {
                           .
                         </p>
                       )}
-                    </div>
+                    </div>}
 
                     {kind === 'MPM' && (
                       <div className="sm:col-span-2">
@@ -730,14 +748,14 @@ export default function CommerceTemplatesPage() {
                 {kind === 'MEDIA_CAROUSEL' && (
                   <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                      <h2 className="text-sm font-bold text-gray-900">3. Cards ({cards.length}/10)</h2>
-                      <button
+                      <h2 className="text-sm font-bold text-gray-900">{simple ? 2 : 3}. Cards ({cards.length}/10)</h2>
+                      {!simple && <button
                         type="button"
                         onClick={fillCardsFromProducts}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
                       >
                         <Package size={14} /> Fill cards from products
-                      </button>
+                      </button>}
                     </div>
 
                     <div className="mb-5 grid grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2">
@@ -773,6 +791,9 @@ export default function CommerceTemplatesPage() {
                           <option value="URL,QUICK_REPLY">Link + quick reply</option>
                           <option value="QUICK_REPLY,QUICK_REPLY">2 quick replies</option>
                           <option value="URL,URL">2 link buttons</option>
+                          <option value="PHONE_NUMBER">1 call button</option>
+                          <option value="QUICK_REPLY,PHONE_NUMBER">Quick reply + call</option>
+                          <option value="URL,PHONE_NUMBER">Link + call</option>
                         </select>
                       </div>
                     </div>
@@ -784,6 +805,7 @@ export default function CommerceTemplatesPage() {
                           index={i}
                           card={card}
                           format={cardHeaderFormat}
+                          simple={simple}
                           products={catalogueProducts}
                           productById={productById}
                           canRemove={cards.length > 2}
@@ -930,10 +952,16 @@ export default function CommerceTemplatesPage() {
                   </section>
                 )}
 
+                {((kind === 'MEDIA_CAROUSEL' && buttonLayout.includes('URL')) || (kind === 'PRODUCT_CAROUSEL' && productButton.type === 'URL')) && (
+                  <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-800 shadow-sm">
+                    <input type="checkbox" checked={trackCards} onChange={(e) => setTrackCards(e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-600" />
+                    <span><b>Show in the report which card&apos;s link was opened.</b> The link opens through your dashboard address first. Reply buttons are always counted. WhatsApp does not tell anyone about taps on call buttons.</span>
+                  </label>
+                )}
                 <LegalConfirm kind="template" onChange={setLegalOk} />
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-xs text-gray-500">
-                    Commerce templates are submitted in the <b>Marketing</b> category. Meta usually reviews them within
+                    {simple ? 'Carousels' : 'Commerce templates'} are submitted in the <b>Marketing</b> category. Meta usually reviews them within
                     minutes to a few hours.
                   </p>
                   <button
@@ -977,6 +1005,7 @@ export default function CommerceTemplatesPage() {
 /* ============================================================ CARD EDITOR */
 
 function CardEditor({
+  simple,
   index,
   card,
   format,
@@ -988,6 +1017,7 @@ function CardEditor({
   onRemove,
   onFocus,
 }: {
+  simple: boolean
   index: number
   card: Card
   format: 'IMAGE' | 'VIDEO'
@@ -1022,7 +1052,7 @@ function CardEditor({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
+        {!simple && <div>
           <label className={labelClass}>Product (optional)</label>
           <select
             className={inputClass}
@@ -1043,7 +1073,7 @@ function CardEditor({
               </option>
             ))}
           </select>
-        </div>
+        </div>}
         <div>
           <label className={labelClass}>{format === 'IMAGE' ? 'Image' : 'Video'} source</label>
           <div className="flex gap-1.5">
@@ -1106,7 +1136,7 @@ function CardEditor({
             minHeight={64}
             value={card.body}
             onChange={(body) => onChange({ body })}
-            placeholder="Cotton tee – ₹499. Use code {{1}} for 10% off"
+            placeholder={simple ? 'Weekend yoga class, Saturday 8 am' : 'Cotton tee – ₹499. Use code {{1}} for 10% off'}
           />
           {card.bodyExamples.length > 0 && (
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1128,7 +1158,7 @@ function CardEditor({
         {card.buttons.map((b, i) => (
           <div key={i} className="rounded-lg bg-gray-50 p-3 sm:col-span-2">
             <p className="mb-2 text-[11px] font-bold uppercase text-gray-500">
-              Button {i + 1} · {b.type === 'URL' ? 'Link' : 'Quick reply'}
+              Button {i + 1} · {b.type === 'URL' ? 'Link' : b.type === 'PHONE_NUMBER' ? 'Call' : 'Quick reply'}
             </p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
@@ -1142,8 +1172,17 @@ function CardEditor({
                 <input
                   className={inputClass}
                   value={b.url}
-                  placeholder="https://shop.com/p/{{1}}"
+                  placeholder={simple ? 'https://example.com' : 'https://shop.com/p/{{1}}'}
                   onChange={(e) => onButton(i, { url: e.target.value })}
+                />
+              ) : b.type === 'PHONE_NUMBER' ? (
+                <input
+                  type="tel"
+                  aria-label="Phone number"
+                  className={inputClass}
+                  value={b.phone}
+                  placeholder="+91 98765 43210"
+                  onChange={(e) => onButton(i, { phone: e.target.value })}
                 />
               ) : (
                 <input

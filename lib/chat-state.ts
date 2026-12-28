@@ -16,7 +16,8 @@ export async function noteUnread(phoneNumberId: string, phone: unknown) {
   if (p) await ChatSetting.updateOne({ phoneNumberId, phone: p }, { $inc: { unread: 1 }, $set: { lastInAt: new Date() } }, { upsert: true }).catch((e: any) => console.error("[unread]", e?.message));
 }
 
-export async function chatStates(phoneNumberId: string): Promise<ChatStates> {
+/** `lastIn`: when each person (digits) last wrote, when the caller already knows it. */
+export async function chatStates(phoneNumberId: string, lastIn?: Map<string, number>): Promise<ChatStates> {
   const rows: any[] = await ChatSetting.find({ phoneNumberId, $or: [{ doneAt: { $ne: null } }, { blockedAt: { $ne: null } }, { pinnedAt: { $ne: null } }, { snoozeUntil: { $ne: null } }, { unread: { $gt: 0 } }] }).select("phone doneAt blockedAt pinnedAt unread snoozeUntil").lean();
   const blocked = new Set(rows.filter((r) => r.blockedAt).map((r) => String(r.phone)));
   const pinned = new Set(rows.filter((r) => r.pinnedAt).map((r) => String(r.phone)));
@@ -25,11 +26,11 @@ export async function chatStates(phoneNumberId: string): Promise<ChatStates> {
   const marked = rows.filter((r) => r.doneAt);
   if (!marked.length) return { done: new Set(), blocked, pinned, unread, later };
   const oldest = marked.reduce((a, r) => Math.min(a, new Date(r.doneAt).getTime()), Infinity);
-  const last: any[] = await Message.aggregate([
+  const last: any[] = lastIn ? [] : await Message.aggregate([
     { $match: { whatsappPhoneNumberId: phoneNumberId, direction: "in", createdAt: { $gt: new Date(oldest) }, phone: { $in: marked.flatMap((r) => phoneForms(String(r.phone))) } } },
     { $group: { _id: "$phone", at: { $max: "$createdAt" } } },
   ]);
-  const wrote = new Map<string, number>();
+  const wrote = new Map<string, number>(lastIn);
   for (const l of last) wrote.set(digits(l._id), Math.max(wrote.get(digits(l._id)) || 0, new Date(l.at).getTime()));
   return { done: new Set(marked.filter((r) => !((wrote.get(String(r.phone)) || 0) > new Date(r.doneAt).getTime())).map((r) => String(r.phone))), blocked, pinned, unread, later };
 }

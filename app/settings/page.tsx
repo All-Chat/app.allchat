@@ -12,6 +12,7 @@ import {
 import { toast } from "react-toastify";
 import Sidebar from "@/components/Sidebar";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
+import DeleteAccountCard from "@/components/DeleteAccountCard";
 import SecurityCard from "@/components/SecurityCard";
 import AddBalanceCard from "@/components/AddBalanceCard";
 import NumberSetupSteps from "@/components/NumberSetupSteps";
@@ -897,6 +898,7 @@ const handleEmbeddedSignup = () => {
                 <LoginEmailCard />
                 <ChangePasswordCard />
                 <SecurityCard required={isPlatformAdmin(String((session?.user as any)?.originalName || session?.user?.name || ""))} />
+                <DeleteAccountCard />
               </section>
 
               <section hidden={tab !== "legal"}><LegalStatusCard /></section>

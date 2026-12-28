@@ -4,12 +4,13 @@ import { fail, getChatScope } from "@/lib/chat-scope";
 import { ownNumbers } from "@/lib/number-owners";
 import { findLostAnswers } from "@/lib/chat-rating";
 
-/** Ratings of the last `days` days: totals, the average of the time before, one line per team member, and the newest ones. */
+/** Ratings of the last `days` days (0 = lifetime): totals, the average of the time before, one line per team member, and the newest ones. */
 export async function GET(req: Request) {
   const scope = await getChatScope();
   if (!scope) return fail("Unauthorized", 401);
-  const days = Math.min(365, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 30));
-  const start = new Date(Date.now() - days * 86400_000), older = new Date(+start - days * 86400_000);
+  const asked = new URL(req.url).searchParams.get("days");
+  const days = asked === "0" ? 0 : Math.min(365, Math.max(1, Number(asked) || 30));
+  const start = days ? new Date(Date.now() - days * 86400_000) : new Date(0), older = new Date(+start - days * 86400_000);
   // Like Live Chat: everything on the numbers of this team, also when another account with the same number asked
   const mine = { $or: [{ key: scope.tenantId }, { phoneNumberId: { $in: await ownNumbers(scope) } }] };
   const match = { ...mine, createdAt: { $gt: start } };

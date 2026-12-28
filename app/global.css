@@ -463,6 +463,9 @@ html.dark, .dark * { scrollbar-color: #475569 transparent; }
 .dark *::-webkit-scrollbar-thumb { background: #475569; background-clip: padding-box; }
 /* The logo is made for a light page */
 .dark .ac-logo { background: #fff; border-radius: 0.6rem; padding: 2px 8px; }
+/* With a logo made for the dark look (components/ui/BrandLogo.tsx) */
+.ac-logo-dark, .dark .ac-logo-light { display: none; }
+.dark .ac-logo-dark { display: block; }
 .dark .Toastify__toast { background: #1e293b; color: #f1f5f9; }
 .dark .Toastify__close-button { color: #f1f5f9; }
 /* Chats, like WhatsApp's own dark look */
@@ -487,3 +490,42 @@ html.dark, .dark * { scrollbar-color: #475569 transparent; }
     scroll-behavior: auto !important;
   }
 }
+
+/* The logo drawn with light while a page opens (components/Splash.tsx) */
+.ac-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse 60% 65% at 50% 50%, #232d22 0%, #12180f 45%, #030503 100%);
+  animation: ac-splash-out 0.4s ease-in 2.1s forwards;
+}
+.ac-splash-stage { position: relative; width: min(66vw, 560px); animation: ac-splash-stage 2.4s cubic-bezier(0.16, 0.8, 0.3, 1) both; }
+.ac-splash-stage svg { display: block; width: 100%; overflow: visible; }
+.ac-splash-stage > * + * { position: absolute; inset: 0; }
+.ac-splash-edge, .ac-splash-spark { fill: none; stroke: #e9f3e6; stroke-width: 1.6; }
+.ac-splash-edge { animation: ac-splash-dim 0.5s ease 1.35s forwards; }
+.ac-splash-edge > * { stroke-dasharray: 0 5; opacity: 0.75; animation: ac-splash-draw 1.15s cubic-bezier(0.45, 0, 0.3, 1) both; }
+.ac-splash-edge .dot, .ac-splash-spark .dot { stroke-dasharray: 0 50; animation-name: ac-splash-draw-dot; }
+.ac-splash-edge .thin { stroke-width: 0.7; }
+.ac-splash-spark { stroke: #fff; stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 16px #d8ffe0); animation: ac-splash-dim 0.3s ease 1.05s forwards; }
+.ac-splash-spark > * { stroke-dasharray: 0.12 4.88; animation: ac-splash-run 1.15s cubic-bezier(0.45, 0, 0.3, 1) both; }
+.ac-splash-spark .dot { stroke-dasharray: 1.5 48.5; animation-name: ac-splash-run-dot; }
+.ac-splash-spark .thin { stroke-width: 1.6; }
+.ac-splash-rays { background: radial-gradient(ellipse 55% 45% at 50% 60%, rgb(235 255 238 / 0.55), rgb(200 255 214 / 0.16) 55%, transparent 75%); filter: blur(14px); opacity: 0; animation: ac-splash-burst 1.1s ease-out 0.95s both; }
+.ac-splash-fill { clip-path: inset(-30% 115% -30% -15%); animation: ac-splash-wipe 0.55s cubic-bezier(0.5, 0, 0.3, 1) 0.95s forwards, ac-splash-glow 1.1s ease-out 0.95s both; }
+@keyframes ac-splash-stage { 0% { transform: scale(2.1); } 48% { transform: scale(1.06); } 100% { transform: scale(0.95); } }
+@keyframes ac-splash-draw { to { stroke-dasharray: 5 0; } }
+@keyframes ac-splash-draw-dot { to { stroke-dasharray: 50 0; } }
+@keyframes ac-splash-run { to { stroke-dashoffset: -5; } }
+@keyframes ac-splash-run-dot { to { stroke-dashoffset: -50; } }
+@keyframes ac-splash-dim { to { opacity: 0; } }
+@keyframes ac-splash-wipe { to { clip-path: inset(-30% -15% -30% -15%); } }
+@keyframes ac-splash-glow { 0%, 45% { filter: brightness(1.5) drop-shadow(0 0 14px rgb(255 255 255 / 0.95)); } 100% { filter: brightness(1) drop-shadow(0 0 2px rgb(255 255 255 / 0.15)); } }
+@keyframes ac-splash-burst { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: 0.12; } }
+@keyframes ac-splash-out { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .ac-splash { display: none; } }
+@media print { .ac-splash { display: none; } }

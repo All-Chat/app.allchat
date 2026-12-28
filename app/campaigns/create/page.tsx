@@ -22,6 +22,7 @@ import {
   Ban, ShieldCheck, Plus, ChevronDown,
   Gauge, Infinity as InfinityIcon, Filter, Scissors, Megaphone } from "lucide-react";
 import { toast } from "react-toastify";
+import { boxesIn, buttonText, FILLED_KINDS } from "@/lib/template-kinds";
 
 export default function CreateCampaign() {
   const brand = useBrand();
@@ -509,7 +510,7 @@ export default function CreateCampaign() {
     const text = bodyComp?.text || "";
     setBodyText(text);
     
-    const varCount = tmpl.category === "AUTHENTICATION" ? 1 : (text.match(/\{\{\d+\}\}/g) || []).length;
+    const varCount = tmpl.category === "AUTHENTICATION" ? Math.max(1, boxesIn(text)) : (text.match(/\{\{\d+\}\}/g) || []).length;
     setVariables(Array(varCount).fill(""));
     
     setUseRandomOtp(false);
@@ -528,7 +529,7 @@ export default function CreateCampaign() {
     let preview = text;
     variables.forEach((v, i) => {
       let displayVal = v;
-      if (useRandomOtp && isAuthTemplate) displayVal = "1234";
+      if (useRandomOtp && isAuthTemplate && i === 0) displayVal = "1234";
       else if (selectedVarCols[i] && selectedVarCols[i] !== "skip") displayVal = `[${selectedVarCols[i]}]`;
       preview = preview.replace(`{{${i + 1}}}`, displayVal || `{{${i + 1}}}`);
     });
@@ -830,7 +831,7 @@ export default function CreateCampaign() {
         name: campaignName,
         templateName: selectedTemplate.name,
         templateCategory: selectedTemplate.category,
-        variables: useRandomOtp ? [] : variables, 
+        variables: useRandomOtp && variables.length < 2 ? [] : variables, 
         mappedVariables: rawVariables.length > 0 ? rawVariables : [], 
         generateOtp: useRandomOtp, 
         otpLength: useRandomOtp ? parseInt(otpLength.toString(), 10) : 0, 
@@ -982,7 +983,7 @@ export default function CreateCampaign() {
                       value={`${t.name}|${t.language}`}
                       disabled={String(t.status || "APPROVED").toUpperCase() !== "APPROVED"}
                     >
-                      {t.name} ({t.language || "N/A"}){t.commerce?.kind === "LTO" ? " [OFFER]" : t.commerce?.kind ? " [SHOP]" : ""}
+                      {t.name} ({t.language || "N/A"}){t.commerce?.kind === "LTO" ? " [OFFER]" : FILLED_KINDS.includes(t.commerce?.kind) ? "" : t.commerce?.kind ? " [SHOP]" : ""}
                       {String(t.status || "APPROVED").toUpperCase() !== "APPROVED" ? ` - ${String(t.status).replace(/_/g, " ")}` : ""}
                     </option>
                   ))}
@@ -1015,8 +1016,9 @@ export default function CreateCampaign() {
                         )}
                       </div>
                     )}
-                    {!useRandomOtp && (
+                    {(!useRandomOtp || variables.length > 1) && (
                       variables.map((v, i) => {
+                        if (useRandomOtp && i === 0) return null; // the code itself
                         const isMapped = selectedVarCols[i] && selectedVarCols[i] !== "skip";
                         return (
                           <div key={i} className="relative">
@@ -1074,7 +1076,7 @@ export default function CreateCampaign() {
                           <div className="border-t border-slate-100">
                             {buttons.map((btn, i) => (
                               <div key={i} className={`py-2.5 text-center text-emerald-700 font-medium text-xs hover:bg-slate-50 cursor-pointer ${i < buttons.length - 1 ? "border-b border-slate-100" : ""}`}>
-                                {btn.type === "COPY_CODE" && "Copy offer code"}{btn.type === "QUICK_REPLY" && btn.text}{btn.type === "URL" && (btn.text || "Visit Link")}{btn.type === "PHONE_NUMBER" && (btn.text || "Call Us")}
+                                {buttonText(btn)}
                               </div>
                             ))}
                           </div>

@@ -542,7 +542,7 @@ function TicketNode({ id, data }: any) {
             <option value="">{forms ? "Select form…" : "Loading…"}</option>
             {(forms || []).map((f: any) => <option key={f._id} value={f._id}>{f.name}{f.native ? " (opens inside WhatsApp)" : ""}</option>)}
           </Select>
-          {forms && !forms.length && <Hint>You have no forms yet. Make one under Contacts → Create Form.</Hint>}
+          {forms && !forms.length && <Hint>You have no forms yet. Make one under Flows & Forms → Create Form.</Hint>}
         </div>
       )}
       {cfg.mode === "ask" && (

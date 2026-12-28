@@ -12,6 +12,8 @@ export type Brand = {
   /** Product title shown in the sidebar, navbar and browser tab */
   appTitle: string;
   logoUrl: string;
+  /** The logo on a dark background, "" = the same one */
+  logoDarkUrl?: string;
   faviconUrl: string;
   /** Hex color like #10b981 */
   primaryColor: string;
@@ -29,6 +31,8 @@ export const DEFAULT_BRAND: Brand = {
   name: "AllChat",
   appTitle: "All Chat CRM",
   logoUrl: "/logo.svg",
+  // public/logo-dark.svg or .png, found by next.config.ts when the site is built
+  logoDarkUrl: process.env.LOGO_DARK || "",
   faviconUrl: "/icon.png",
   primaryColor: "#00CE6D",
   supportEmail: "hello@allchat.in",

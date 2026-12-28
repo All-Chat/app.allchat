@@ -22,6 +22,7 @@ import {
   Gauge, Infinity as InfinityIcon, Filter, Scissors
 } from "lucide-react";
 import { toast } from "react-toastify";
+import { boxesIn, buttonText } from "@/lib/template-kinds";
 import { useSearchParams } from "next/navigation";
 
 function EditCampaignContent() {
@@ -448,7 +449,7 @@ function EditCampaignContent() {
     const text = bodyComp?.text || "";
     setBodyText(text);
     
-    const varCount = tmpl.category === "AUTHENTICATION" ? 1 : (text.match(/\{\{\d+\}\}/g) || []).length;
+    const varCount = tmpl.category === "AUTHENTICATION" ? Math.max(1, boxesIn(text)) : (text.match(/\{\{\d+\}\}/g) || []).length;
     setVariables(Array(varCount).fill(""));
 
     if (preservedVars) {
@@ -478,7 +479,7 @@ function EditCampaignContent() {
     let preview = text;
     variables.forEach((v, i) => {
       let displayVal = v;
-      if (useRandomOtp && isAuthTemplate) displayVal = "1234";
+      if (useRandomOtp && isAuthTemplate && i === 0) displayVal = "1234";
       else if (selectedVarCols[i] && selectedVarCols[i] !== "skip") displayVal = `[${selectedVarCols[i]}]`;
       preview = preview.replace(`{{${i + 1}}}`, displayVal || `{{${i + 1}}}`);
     });
@@ -715,7 +716,7 @@ function EditCampaignContent() {
         id: campaignId, name: campaignName,
         templateName: selectedTemplate.name,
         templateCategory: selectedTemplate.category,
-        variables: useRandomOtp ? [] : variables, 
+        variables: useRandomOtp && variables.length < 2 ? [] : variables, 
         mappedVariables: rawVariables.length > 0 ? rawVariables : [], 
         generateOtp: useRandomOtp, otpLength: useRandomOtp ? parseInt(otpLength.toString(), 10) : 0, 
         phoneNumbers: rawNumbers, names: rawNames,
@@ -739,7 +740,7 @@ function EditCampaignContent() {
         formData.append("scheduledAt", isSchedule ? new Date(scheduleDate).toISOString() : "null");
         formData.append("generateOtp", String(useRandomOtp));
         formData.append("otpLength", String(otpLength));
-        formData.append("variables", JSON.stringify(useRandomOtp ? [] : variables));
+        formData.append("variables", JSON.stringify(useRandomOtp && variables.length < 2 ? [] : variables));
         formData.append("mappedVariables", JSON.stringify(rawVariables.length > 0 ? rawVariables : []));
         formData.append("phoneNumbers", JSON.stringify(rawNumbers));
         formData.append("names", JSON.stringify(rawNames));
@@ -844,8 +845,9 @@ function EditCampaignContent() {
                         )}
                       </div>
                     )}
-                    {!useRandomOtp && (
+                    {(!useRandomOtp || variables.length > 1) && (
                       variables.map((v, i) => {
+                        if (useRandomOtp && i === 0) return null; // the code itself
                         const isMapped = !!(selectedVarCols[i] && selectedVarCols[i] !== "skip");
                         return (
                           <div key={i} className="relative">
@@ -898,7 +900,7 @@ function EditCampaignContent() {
                           <p className="whitespace-pre-wrap text-[12px] sm:text-[13px]">{replaceVars(bodyText)}</p>
                           {footerText && <p className="text-[10px] text-slate-500 mt-2">{footerText}</p>}
                         </div>
-                        {buttons.length > 0 && (<div className="border-t border-slate-100">{buttons.map((btn, i) => (<div key={i} className={`py-2.5 text-center text-emerald-700 font-medium text-xs hover:bg-slate-50 cursor-pointer ${i < buttons.length - 1 ? "border-b border-slate-100" : ""}`}>{btn.type === "QUICK_REPLY" && btn.text}{btn.type === "URL" && (btn.text || "Visit Link")}{btn.type === "PHONE_NUMBER" && (btn.text || "Call Us")}</div>))}</div>)}
+                        {buttons.length > 0 && (<div className="border-t border-slate-100">{buttons.map((btn, i) => (<div key={i} className={`py-2.5 text-center text-emerald-700 font-medium text-xs hover:bg-slate-50 cursor-pointer ${i < buttons.length - 1 ? "border-b border-slate-100" : ""}`}>{buttonText(btn)}</div>))}</div>)}
                         <div className="px-3 pb-2 flex items-center justify-end gap-1 -mt-1"><p className="text-[9px] text-gray-500">12:00 PM</p><CheckCircle2 size={12} className="text-blue-500" /></div>
                       </div>
                     </div>

@@ -82,7 +82,7 @@ export default function RatingsPage() {
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={loading} aria-label="Load again" title="Load again" onClick={async () => { setLoading(true); await load(); setLoading(false); }} className={small}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /></button>
               <select aria-label="Time" value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700">
-                <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option>
+                <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option><option value={0}>Lifetime</option>
               </select>
             </div>
           } />

@@ -14,14 +14,14 @@ function startOf(days: number, now = Date.now()) {
   return new Date(Math.floor((now + shift) / day) * day - shift - (days - 1) * day);
 }
 
-/** ?days=1|7|30|90. The main account sees everyone, a user with its own users sees them, everyone else only themselves. */
+/** ?days=1|7|30|90, or 0 for lifetime. The main account sees everyone, a user with its own users sees them, everyone else only themselves. */
 export async function GET(req: Request) {
   try {
     const scope = await getChatScope();
     if (!scope) return Response.json({ success: false, message: "Unauthorized" }, { status: 401 });
-    const wanted = Number(new URL(req.url).searchParams.get("days"));
-    const days = DAYS.includes(wanted) ? wanted : 7;
-    const from = startOf(days), to = new Date();
+    const asked = new URL(req.url).searchParams.get("days"), wanted = Number(asked);
+    const days = asked === "0" || DAYS.includes(wanted) ? wanted : 7;
+    const from = days ? startOf(days) : new Date(0), to = new Date();
     const [team, stats, since, given, waiting] = await Promise.all([
       User.find({ _id: { $in: scope.userIds } }).select("name isTenant managerPath").sort({ createdAt: 1 }).lean<any[]>(),
       teamStats(scope.userIds, from, to),

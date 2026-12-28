@@ -44,6 +44,9 @@ export async function GET(req: Request) {
           })
           .filter((text: string) => text && text.trim().length > 0);
       }
+      // Carousel: the reply buttons of the cards, each text once
+      const cards = template.components.find((c: any) => c.type === "CAROUSEL")?.cards || [];
+      buttons = [...new Set([...buttons, ...cards.flatMap((k: any) => (k.components || []).find((c: any) => c.type === "BUTTONS")?.buttons || []).filter((b: any) => b.type === "QUICK_REPLY" && b.text).map((b: any) => String(b.text))])];
     }
 
     return NextResponse.json({ success: true, buttons });

@@ -17,7 +17,7 @@ import { panelLocked } from "@/lib/panel-password";
 import { applyRule, cleanMode, giveByRule, ruleOf, setFromPanel, teamRules } from "@/lib/number-rule";
 import { canGoDeeper, capTeamOf, capToManager, fillPaths, freeSlots, isManager, levelOf, managedBy } from "@/lib/team-levels";
 import { LIMIT_RESOURCES, firstLimit, LIMIT_PERIODS, defaultLimits } from "@/lib/limitResources";
-import { cleanSidebarLists, effectiveSidebar } from "@/lib/sidebar-access";
+import { cleanSidebarLists, currentLocks, effectiveSidebar } from "@/lib/sidebar-access";
 import { logActivity } from "@/lib/activity";
 import { checkLimit } from "@/lib/limits";
 import { missing } from "@/lib/rights";
@@ -128,8 +128,8 @@ export async function GET(req: Request) {
         sharedNumbers: sharedIds(s, tenant._id),
         numbers: (s.whatsappNumbers || []).length || (s.whatsappPhoneNumberId ? 1 : 0),
         // What this tenant set; the admin's own lists for the user are shown as locked
-        sidebar: { disabled: s.tenantHiddenSidebarLinks || [], removed: s.tenantRemovedSidebarLinks || [] },
-        adminSidebar: { disabled: s.hiddenSidebarLinks || [], removed: s.removedSidebarLinks || [] },
+        sidebar: { disabled: currentLocks(s.tenantHiddenSidebarLinks), removed: currentLocks(s.tenantRemovedSidebarLinks) },
+        adminSidebar: { disabled: currentLocks(s.hiddenSidebarLinks), removed: currentLocks(s.removedSidebarLinks) },
         planExpiry: s.planExpiry || null,
         hideIntegrations: !!s.hideIntegrations,
         hiddenReportActions: Array.isArray(s.hiddenReportActions) ? s.hiddenReportActions : [],

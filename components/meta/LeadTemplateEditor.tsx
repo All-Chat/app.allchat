@@ -129,7 +129,7 @@ export default function LeadTemplateEditor({ value, onChange, disabled }: { valu
           <AlertTriangle className="h-3.5 w-3.5" /> {error}
         </p>
       )}
-      {templates.length === 0 && !error && <p className="text-xs text-slate-500">No approved templates yet. Create one in Messaging → Create Templates and wait for Meta to approve it.</p>}
+      {templates.length === 0 && !error && <p className="text-xs text-slate-500">No approved templates yet. Create one in Templates → Create Templates and wait for Meta to approve it.</p>}
 
       {v.name && (
         <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3">

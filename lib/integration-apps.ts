@@ -1,6 +1,7 @@
 /**
  * Apps the admin can allow or block per customer (Admin Panel → Integrations).
  * Ids are the Integrations catalogue ids. Client-safe: no server imports.
+ * The REST API has its own switch there (User.restApi), because it is hidden at first.
  * Apps managed elsewhere (WhatsApp, Google Sheets, Razorpay, Meta…) are controlled from the Sidebar tab.
  */
 export const CONTROLLED_APPS: { id: string; name: string; group: string }[] = [
@@ -24,7 +25,6 @@ export const CONTROLLED_APPS: { id: string; name: string; group: string }[] = [
   { id: "pabbly", name: "Pabbly Connect", group: "Automation" },
   { id: "n8n", name: "n8n", group: "Automation" },
   { id: "webhooks", name: "Webhooks", group: "Automation" },
-  { id: "rest-api", name: "REST API keys", group: "Automation" },
   { id: "slack", name: "Slack", group: "Team alerts" },
   { id: "ms-teams", name: "Microsoft Teams", group: "Team alerts" },
 ];

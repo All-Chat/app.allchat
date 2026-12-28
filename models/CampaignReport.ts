@@ -27,6 +27,8 @@ const CampaignReportSchema = new mongoose.Schema({
   clicks: { type: Number },
   firstClickAt: { type: Date },
   lastClickAt: { type: Date },
+  /** Carousel: which card and button this person tapped (lib/card-taps.ts) */
+  cardTaps: { type: [{ _id: false, card: Number, button: String, kind: String, at: Date }], default: undefined },
 
   charged: { type: Boolean, default: false },
   chargedAmount: { type: Number, default: 0 },

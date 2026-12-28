@@ -79,6 +79,10 @@ export default function Sidebar() {
         .filter((c) => c.items.length)
     : visibleCategories;
 
+  // The small headings. If the admin's own order mixes them up, one plain heading is clearer.
+  const heads = filteredCategories.map((c, i) => (c.under === filteredCategories[i - 1]?.under ? "" : c.under));
+  const mixed = new Set(heads.filter(Boolean)).size !== heads.filter(Boolean).length;
+
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
@@ -292,15 +296,16 @@ export default function Sidebar() {
             </div>
           )}
 
-          {!q && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Workspace</p>}
+          {!q && mixed && <p className="px-3 pt-3 pb-1 text-xs font-semibold text-slate-500">Workspace</p>}
 
-          {filteredCategories.map((cat) => {
+          {filteredCategories.map((cat, at) => {
             const isCatOpen = q ? true : openCategories[cat.title];
             const isCatActive = cat.items.some((item) => pathname === item.href);
             const isCatDisabled = hiddenLinks.includes(`category:${cat.title}`);
 
             return (
               <div key={cat.title}>
+                {!q && !mixed && heads[at] && <p className="px-3 pt-4 pb-1 text-xs font-semibold text-slate-500">{heads[at]}</p>}
                 <button
                   onClick={() => toggleCategory(cat.title)}
                   aria-expanded={isCatOpen}
@@ -348,7 +353,7 @@ export default function Sidebar() {
 
           {!q && visibleBottomLinks.length > 0 && (
             <>
-              <p className="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Account</p>
+              <p className="px-3 pt-4 pb-1 text-xs font-semibold text-slate-500">Account</p>
               <div className="space-y-0.5">
                 {visibleBottomLinks.map((item, i) => (
                   <div key={i}>{renderLink(item)}</div>

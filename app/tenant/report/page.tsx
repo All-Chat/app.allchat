@@ -11,7 +11,7 @@ type Member = { id: string; name: string; owner: boolean; chats: number; replies
 type Data = { since: string | null; cut: boolean; everyone: boolean; members: Member[]; others: { replies: number } | null; waiting?: { count: number; long: number; list: { phone: string; number: string; name: string; text: string; since: string }[] } };
 type Key = "name" | "chats" | "replies" | "usualMs" | "within5" | "given";
 
-const PERIODS: [number, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];
+const PERIODS: [number, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "Lifetime"]];
 const COLUMNS: { key: Key; label: string; hint: string }[] = [
   { key: "chats", label: "Chats handled", hint: "Different customers they wrote to" },
   { key: "replies", label: "Messages sent", hint: "Messages they sent in Live Chat" },

@@ -20,6 +20,7 @@ import { connectDB } from "@/lib/mongodb";
 import { authOptions } from "@/lib/auth";
 import { checkLimit, decrementUsage, incrementUsage } from "@/lib/limits";
 import { EDITABLE_STATUSES } from "@/lib/meta-templates";
+import { activateTrackedButtons, discardTrackedButtons, prepareTrackedButtons } from "@/lib/link-tracking";
 
 import User from "@/models/User";
 import Template from "@/models/Template";
@@ -66,6 +67,8 @@ interface CreatePayload {
   buttonText?: string;
   cardHeaderFormat?: "IMAGE" | "VIDEO";
   cards?: CardInput[];
+  /** Carousels: count who opens the links, per card. */
+  trackCards?: boolean;
   thumbnailProductId?: string;
   sections?: { title: string; productIds: string[] }[];
 }
@@ -117,7 +120,7 @@ export async function GET() {
     const templates: any[] = await Template.find({
       userId: ctx.userId,
       commerce: { $ne: null },
-      "commerce.kind": { $ne: "LTO" },
+      "commerce.kind": { $in: COMMERCE_KINDS },
     })
       .sort({ createdAt: -1 })
       .lean();
@@ -415,6 +418,11 @@ export async function POST(request: NextRequest) {
             }
             return out;
           }
+          if (button.type === "PHONE_NUMBER") {
+            const phone = `+${String(button.phone || "").replace(/\D/g, "")}`;
+            if (!/^\+\d{8,15}$/.test(phone)) throw new Error(`Card ${i + 1}: write the phone number of button ${b + 1} with the country code.`);
+            return { type: "PHONE_NUMBER", text, phone_number: phone };
+          }
           throw new Error(`Card ${i + 1}: unsupported button type.`);
         });
         if (metaButtons.length > 2) return bad(`Card ${i + 1}: maximum 2 buttons per card.`);
@@ -531,6 +539,22 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    /* ---------- Links of the cards: Meta approves our address, which notes the card ---------- */
+    const trackedCodes: string[] = [];
+    if (payload.trackCards && config.cards) {
+      config.trackCards = true;
+      const metaCards: any[] = components.find((c) => c.type === "CAROUSEL").cards;
+      try {
+        for (const [card, saved] of config.cards.entries()) {
+          const buttons = (saved.buttons || []).map((b) => (b.type === "URL" ? { ...b, url: String(b.url).trim().replace("{{1}}", b.urlSuffix || saved.productId || "item"), trackClicks: true } : b));
+          trackedCodes.push(...(await prepareTrackedButtons({ components: [{ type: "BUTTONS", buttons }], metaComponents: metaCards[card].components, userId: String(ctx.userId), wabaId, name, language, card })));
+        }
+      } catch (error: any) {
+        await discardTrackedButtons(trackedCodes);
+        return bad(error?.message || "Could not set up the counting of links.");
+      }
+    }
+
     /* ---------- Edit in place on Meta ---------- */
     if (editInPlace && original) {
       try {
@@ -540,8 +564,10 @@ export async function POST(request: NextRequest) {
         });
       } catch (error: any) {
         console.error("Meta commerce template edit error:", error?.meta || error);
+        await discardTrackedButtons(trackedCodes);
         return bad(error?.message || "Meta rejected the changes.", 400, { metaError: error?.meta || null });
       }
+      await activateTrackedButtons({ codes: trackedCodes, wabaId, name, language });
       await Template.updateOne(
         { _id: original._id },
         { $set: { components, commerce: config, status: "pending" } }
@@ -565,11 +591,13 @@ export async function POST(request: NextRequest) {
       });
     } catch (error: any) {
       console.error("Meta commerce template error:", error?.meta || error);
+      await discardTrackedButtons(trackedCodes);
       return bad(error?.message || "Meta rejected the template.", 400, {
         metaError: error?.meta || null,
       });
     }
 
+    await activateTrackedButtons({ codes: trackedCodes, wabaId, name, language });
     const template = await Template.create({
       consent: consentRecord(request, "template"),
       userId: ctx.userId,

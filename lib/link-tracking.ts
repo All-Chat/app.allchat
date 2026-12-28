@@ -41,21 +41,29 @@ const buttonsOf = (components: any): any[] =>
 
 /**
  * For buttons the user marked "Track clicks": save their links (not active yet) and change
- * `metaComponents` to the address Meta should approve. Returns the new codes.
+ * `metaComponents` to the address Meta should approve. Offer codes are saved the same way, because
+ * WhatsApp wants them again with every message. Returns the new codes.
  */
-export async function prepareTrackedButtons(o: { components: any[]; metaComponents: any[]; userId: string; wabaId: string; name: string; language: string }): Promise<string[]> {
+export async function prepareTrackedButtons(o: { components: any[]; metaComponents: any[]; userId: string; wabaId: string; name: string; language: string; card?: number }): Promise<string[]> {
   const wanted = buttonsOf(o.components);
   const meta = buttonsOf(o.metaComponents);
   const codes: string[] = [];
   for (let index = 0; index < wanted.length; index++) {
     const b = wanted[index];
+    const own = { userId: o.userId, wabaId: String(o.wabaId), templateName: o.name.toLowerCase(), language: o.language, index, card: o.card ?? null };
+    if (String(b.type).toUpperCase() === "COPY_CODE") {
+      const code = randomId(8);
+      await TrackedButton.create({ ...own, code, kind: "code", target: String([b.example].flat()[0]) });
+      codes.push(code);
+      continue;
+    }
     if (String(b.type).toUpperCase() !== "URL" || b.trackClicks !== true || !meta[index]) continue;
     const base = linkBaseUrl();
     if (!/^https:\/\//.test(base)) throw new Error("Click tracking needs your live https address (NEXTAUTH_URL) to be set.");
     const target = /\{\{/.test(b.url || "") ? null : cleanTarget(b.url);
     if (!target) throw new Error(`Enter a full link like https://example.com for the button "${b.text}" to track clicks.`);
     const code = randomId(8);
-    await TrackedButton.create({ code, userId: o.userId, wabaId: String(o.wabaId), templateName: o.name.toLowerCase(), language: o.language, index, label: b.text || "", target });
+    await TrackedButton.create({ ...own, code, label: b.text || "", target });
     codes.push(code);
     meta[index].url = `${base}/r/${code}/{{1}}`;
     meta[index].example = [`${base}/r/${code}/example`];
@@ -134,26 +142,40 @@ export async function trackedButtonParams(phoneNumberId: string, templateName: s
     buttonCache.set(key, hit);
   }
   if (!hit.value.length) return [];
-  const docs = hit.value.map((b) => ({
+  const place = (b: any) => ({ type: "button", index: String(b.index), ...(b.card == null ? {} : { card: b.card }) });
+  const offers = hit.value.filter((b) => b.kind === "code").map((b) => ({ ...place(b), sub_type: "copy_code", parameters: [{ type: "coupon_code", coupon_code: b.target }] }));
+  const docs = hit.value.filter((b) => b.kind !== "code").map((b) => ({
     token: randomId(12),
     target: b.target,
     label: b.label,
     index: b.index,
+    card: b.card ?? null,
     phone: String(phone).replace(/\D/g, ""),
     phoneNumberId: String(phoneNumberId),
     templateName: name,
     campaignId: source.campaignId || null,
     reportId: source.reportId || null,
   }));
-  await TrackedLink.insertMany(docs);
-  return docs.map((d) => ({ type: "button", sub_type: "url", index: String(d.index), parameters: [{ type: "text", text: d.token }] }));
+  if (docs.length) await TrackedLink.insertMany(docs);
+  return [...offers, ...docs.map((d) => ({ ...place(d), sub_type: "url", parameters: [{ type: "text", text: d.token }] }))];
 }
 
-/** Put the button values into a message's components, unless the sender already filled that button. */
+/**
+ * Put the button values into a message's components, unless the sender already filled that button.
+ * On a carousel card our own link always wins: Meta approved our address, so another value would open nothing.
+ */
 export function mergeButtonParams(components: any[] | undefined, params: any[]): any[] {
   const list = components || [];
   const taken = new Set(list.filter((c) => c?.type === "button").map((c) => String(c.index)));
-  return [...list, ...params.filter((p) => !taken.has(p.index))];
+  const cards = params.filter((p) => p.card != null);
+  const filled = !cards.length ? list : list.map((c) => (c?.type !== "carousel" ? c : {
+    ...c,
+    cards: (c.cards || []).map((k: any) => {
+      const mine = cards.filter((p) => p.card === k.card_index);
+      return { ...k, components: [...(k.components || []).filter((x: any) => x.type !== "button" || !mine.some((p) => p.index === String(x.index))), ...mine.map(({ card: _card, ...p }) => p)] };
+    }),
+  }));
+  return [...filled, ...params.filter((p) => p.card == null && !taken.has(p.index))];
 }
 
 /** Call on every WhatsApp payload before it is sent. Payloads without tracked buttons are unchanged. */

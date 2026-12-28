@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { takePaymentNews } from "@/lib/payment-requests";
+import { saveCardTap, takeCard } from "@/lib/card-taps";
 import { keepSoon } from "@/lib/chat-file-store";
 import { noteUnread } from "@/lib/chat-state";
 import { handleRatingReply } from "@/lib/chat-rating";
@@ -1062,7 +1064,9 @@ export async function POST(req: NextRequest) {
           if (msg.type === "reaction" && msg.reaction?.message_id)
             await Message.collection.updateMany({ whatsappMessageId: String(msg.reaction.message_id), whatsappPhoneNumberId: phoneNumberId }, { $set: { reactionIn: String(msg.reaction.emoji || "").slice(0, 16) } }).catch((e: any) => console.error("[WEBHOOK] reaction:", e?.message));
           if (msg.type === "reaction" || msg.type === "system") continue;
+          const card = takeCard(msg);
           await processAndSaveMessage(msg, num);
+          await saveCardTap(msg, card, [num.userId]).catch((e: any) => console.error("[WEBHOOK] card:", e?.message));
           await captureAdReferral(msg, num, contactInfo?.profile?.name || "");
           await shareChat([num as any], msg.from).catch((e: any) => console.error("[WEBHOOK] sharing:", e?.message));
           await pushChat([num as any], String(msg.from).replace(/\D/g, ""), { title: contactInfo?.profile?.name || `+${msg.from}`, body: parseMessage(msg).text || "New message" }).catch((e: any) => console.error("[WEBHOOK] push:", e?.message));
@@ -1080,7 +1084,7 @@ export async function POST(req: NextRequest) {
         // ==========================================================
         // ✅ STATUS UPDATES (delivered / read / sent / failed)
         // ==========================================================
-        for (const statusObj of value.statuses || []) {
+        for (const statusObj of await takePaymentNews(value.statuses)) {
           const { id, status, recipient_id, errors } = statusObj;
 
           // 🔍 Temporary diagnostic log — remove once you've confirmed

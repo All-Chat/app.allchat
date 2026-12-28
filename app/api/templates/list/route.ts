@@ -108,6 +108,7 @@ export async function GET() {
         updatedAt: dbTpl?.updatedAt || null,
         // Commerce templates: products/cards are filled automatically when sending.
         commerce: dbTpl?.commerce || null,
+        library: dbTpl?.library || "",
       };
     });
 
