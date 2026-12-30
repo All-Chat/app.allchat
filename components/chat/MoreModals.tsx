@@ -61,7 +61,7 @@ export function LaterModal({ name, onClose, onSave }: { name: string; onClose: (
 }
 
 type InfoMsg = { direction: string; status?: string; error?: string; createdAt?: string; byName?: string; source?: string; messageType?: string; templateName?: string };
-const FROM: Record<string, string> = { workflow: "a workflow", away: "the away message", campaign: "a campaign", "chat-rating": "the rating question", "chat-quote": "a quotation", "chat-ticket": "a ticket", "chat-payment": "a payment link", "chat-later": "a planned message" };
+const FROM: Record<string, string> = { workflow: "a workflow", "phone-app": "the WhatsApp Business app", away: "the away message", campaign: "a campaign", "chat-rating": "the rating question", "chat-quote": "a quotation", "chat-ticket": "a ticket", "chat-payment": "a payment link", "chat-later": "a planned message" };
 const STATUS: Record<string, string> = { sent: "Sent, not delivered yet", delivered: "Delivered, not read yet", read: "Read by the customer", failed: "Not delivered", undelivered: "Not delivered", invalid: "Not delivered" };
 export function MessageInfo({ msg, onClose }: { msg: InfoMsg; onClose: () => void }) {
   const rows: [string, string][] = [["When", msg.createdAt ? new Date(msg.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : ""], ["From", msg.direction === "in" ? "The customer" : msg.byName || FROM[msg.source || ""] || (msg.templateName ? "a campaign or template" : "your account")], ["State", msg.direction === "out" ? STATUS[msg.status || "sent"] || "Sent" : ""], ["Template", msg.templateName || ""], ["Problem", msg.error || ""]];

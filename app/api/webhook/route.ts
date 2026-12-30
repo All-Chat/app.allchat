@@ -13,6 +13,7 @@ import { handleFormReply, sendWhatsAppForm } from "@/lib/whatsapp-forms";
 import { handleStopWord } from "@/lib/stop-words";
 import { handlePointsWord } from "@/lib/loyalty";
 import { sharedContactText } from "@/lib/shared-card";
+import { changeMessage, takePhoneApp } from "@/lib/phone-app";
 import { isClientVerifyToken } from "@/lib/meta-app";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
@@ -1043,6 +1044,13 @@ export async function POST(req: NextRequest) {
 
     for (const entry of body.entry || []) {
       for (const change of entry.changes || []) {
+        try {
+          if (await takePhoneApp(change, entry.id)) continue;
+        } catch (e: any) {
+          // Meta sends it again; old chats come only once
+          console.error("[WEBHOOK] phone app:", e?.message);
+          return NextResponse.json({ success: false }, { status: 500 });
+        }
         if (change.field === "calls") { await handleCallWebhook(change.value).catch((e: any) => console.error("[WEBHOOK] calls:", e?.message)); continue; }
         if (change.field !== "messages") continue;
         const value = change.value; if (!value) continue;
@@ -1064,6 +1072,10 @@ export async function POST(req: NextRequest) {
           if (msg.type === "reaction" && msg.reaction?.message_id)
             await Message.collection.updateMany({ whatsappMessageId: String(msg.reaction.message_id), whatsappPhoneNumberId: phoneNumberId }, { $set: { reactionIn: String(msg.reaction.emoji || "").slice(0, 16) } }).catch((e: any) => console.error("[WEBHOOK] reaction:", e?.message));
           if (msg.type === "reaction" || msg.type === "system") continue;
+          if (msg.type === "edit" || msg.type === "revoke") {
+            await changeMessage(msg, phoneNumberId).catch((e: any) => console.error("[WEBHOOK] change:", e?.message));
+            continue;
+          }
           const card = takeCard(msg);
           await processAndSaveMessage(msg, num);
           await saveCardTap(msg, card, [num.userId]).catch((e: any) => console.error("[WEBHOOK] card:", e?.message));

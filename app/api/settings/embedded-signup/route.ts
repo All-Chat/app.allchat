@@ -10,6 +10,7 @@ import { withActivity } from "@/lib/activity-route";
 import { metaAppForUser } from "@/lib/meta-app";
 import { CANT_CONNECT, ruleFor } from "@/lib/number-rule";
 import { TRIAL_ID } from "@/lib/plan-features";
+import { refreshShared } from "@/lib/shared-numbers";
 import DemoUsed from "@/models/DemoUsed";
 
 const META_API_VERSION = "v24.0";
@@ -350,6 +351,21 @@ async function handlePOST(req: Request) {
         String(number.whatsappPhoneNumberId || "") ===
         String(phoneNumberId)
     );
+
+    // Connected again, for example after it was disconnected in the WhatsApp Business app: new token, and the setup runs again
+    const again = existingNumbers.find((n: any) => String(n.whatsappPhoneNumberId || "") === String(phoneNumberId) && !n.sharedFrom && n.source === "embedded_signup");
+    if (again) {
+      const off = !!again.phoneAppOffAt || String(again.wabaId) !== String(wabaId);
+      Object.assign(again, { wabaId, whatsappAccessToken: accessToken, businessId, phoneStatus, autoSetup: true, setupTries: 0, setupStatus: "PROCESSING", setupStartedAt: new Date(), nextSetupAttemptAt: new Date(Date.now() + 2 * 60_000), subscriptionStatus: "PENDING", registrationStatus: "PENDING" });
+      if (off) Object.assign(again, { creditLineStatus: "PENDING", pinbotEmbeddedDetailStatus: "PENDING", syncContactsAt: null, syncHistoryAt: null, syncNextAt: null, syncError: null, phoneAppOffAt: null });
+      if (user.whatsappPhoneNumberId === String(phoneNumberId)) Object.assign(user, { wabaId, whatsappAccessToken: accessToken });
+      if (frontendCatalogId) user.set("metaCatalogId", String(frontendCatalogId));
+      if (frontendCatalogName) user.set("metaCatalogName", String(frontendCatalogName));
+      if (frontendCatalogId && businessId) user.set("metaCatalogBusinessId", businessId);
+      await user.save();
+      await refreshShared(user._id);
+      return NextResponse.json({ success: true, message: `WhatsApp number ${displayPhone} is connected again. We are setting it up now.`, data: { numberId: String(again._id), wabaId, businessId, phoneNumberId, displayPhone, verifiedName, phoneStatus, setupStatus: "PROCESSING" } });
+    }
 
     if (duplicate) {
       // Save catalogue information even if the WhatsApp

@@ -83,7 +83,7 @@ export async function GET(req: Request) {
     const [values, people] = await Promise.all([sentVariables(messages), writers.length ? User.find({ _id: { $in: writers } }).select("name").lean() : []]);
     const names = new Map(people.map((u: any) => [String(u._id), u.name]));
     const mapped = messages.map((m) => ({
-      byName: m.sentBy ? names.get(m.sentBy) || undefined : undefined,
+      byName: m.sentBy ? names.get(m.sentBy) || undefined : m.direction === "out" && m.source === "phone-app" ? "WhatsApp Business app" : undefined,
       source: m.direction === "out" ? m.source || undefined : undefined,
       _id: m._id,
       phone: m.phone,

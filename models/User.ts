@@ -138,6 +138,13 @@ const whatsappNumberSchema = new mongoose.Schema(
     autoSetup: { type: Boolean, default: false },
     setupTries: { type: Number, default: 0 },
     setupLease: { type: Date, default: null },
+    /** Also in the WhatsApp Business app (lib/phone-app.ts): when contacts and old chats were asked for, when to try next, and since when the app is disconnected */
+    onPhoneApp: { type: Boolean, default: false },
+    syncContactsAt: { type: Date, default: null },
+    syncHistoryAt: { type: Date, default: null },
+    syncNextAt: { type: Date, default: null },
+    syncError: { type: String, default: null },
+    phoneAppOffAt: { type: Date, default: null },
   },
   { _id: true, timestamps: true }
 );
