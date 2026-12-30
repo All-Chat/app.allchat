@@ -37,7 +37,8 @@ import { pushChat } from "@/lib/push";
 import { handleTicketAnswer, type GoOn } from "@/lib/ticket-step";
 import { handleStopWord } from "@/lib/stop-words";
 import { handlePointsWord } from "@/lib/loyalty";
-import { sharedContactText } from "@/lib/shared-card";
+import { parseMessage } from "@/lib/wa-message";
+import { AI_QUIET_MS, changeMessage, takePhoneApp } from "@/lib/phone-app";
 import { handOver } from "@/lib/work/hand-over";
 import {
   startAppointmentBooking,
@@ -368,82 +369,6 @@ export async function GET(req: NextRequest) {
 // ===========================================================================
 // MESSAGE PARSING HELPERS
 // ===========================================================================
-/** Answers that are not a button: a filled-in form, or allowing calls */
-function interactiveText(msg: any): string {
-  if (msg.interactive?.nfm_reply) return "📋 Form filled in";
-  const call = msg.interactive?.call_permission_reply;
-  return call ? (call.response === "accept" ? "✅ You may call this customer now" : "❌ The customer does not want calls") : "";
-}
-
-function parseMessage(msg: any) {
-  let text = "";
-  let messageType = "text";
-  let mediaId: string | null = null;
-
-  switch (msg.type) {
-    case "text":
-      text = msg.text?.body || "";
-      break;
-
-    case "button":
-      text = msg.button?.text || msg.button?.payload || "";
-      break;
-
-    case "interactive":
-      text =
-        msg.interactive?.button_reply?.title ||
-        msg.interactive?.list_reply?.title ||
-        interactiveText(msg);
-      break;
-
-    case "image":
-      text = msg.image?.caption || "";
-      messageType = "image";
-      mediaId = msg.image?.id;
-      break;
-
-    case "video":
-      text = msg.video?.caption || "";
-      messageType = "video";
-      mediaId = msg.video?.id;
-      break;
-
-    case "document":
-      text = msg.document?.filename || "Document";
-      messageType = "document";
-      mediaId = msg.document?.id;
-      break;
-
-    case "audio":
-      messageType = "audio";
-      mediaId = msg.audio?.id;
-      break;
-
-    case "sticker":
-      messageType = "sticker";
-      mediaId = msg.sticker?.id;
-      break;
-
-    case "location":
-      text = `Location: ${msg.location?.latitude ?? ""},${msg.location?.longitude ?? ""}`;
-      break;
-
-    case "contacts":
-      text = sharedContactText(msg);
-      break;
-
-    case "order":
-      text = describeOrder(msg.order);
-      break;
-
-    default:
-      text = `[${msg.type}]`;
-      break;
-  }
-
-  return { text, messageType, mediaId };
-}
-
 function extractButtonPayload(msg: any): string | null {
   if (msg.type === "interactive") {
     return (
@@ -1216,12 +1141,12 @@ async function executeWorkflowsForMessage(
 // ===========================================================================
 // AI AGENT HANDLER
 // ===========================================================================
-/** "Pause AI" in Live Chat: a team member is handling this chat. */
+/** "Pause AI" in Live Chat, or someone just answered on the phone: a person is handling this chat. */
 async function isAiPaused(phoneNumberId: string, from: unknown) {
   return !!(await ChatSetting.exists({
     phoneNumberId,
     phone: String(from || "").replace(/\D/g, ""),
-    aiPaused: true,
+    $or: [{ aiPaused: true }, { phoneReplyAt: { $gt: new Date(Date.now() - AI_QUIET_MS) } }],
   }));
 }
 
@@ -1856,6 +1781,13 @@ export async function POST(req: NextRequest) {
         // Meta changed something about a number or template: look at it and warn the owner (lib/number-health.ts)
         if (HEALTH_FIELDS.includes(change.field) && /^\d{5,20}$/.test(String(entry.id)))
           await handOver("integrations", "number-health", { wabaId: String(entry.id) }, `health:${entry.id}`).catch((e) => console.error("[WEBHOOK] health:", e?.message));
+        try {
+          if (await takePhoneApp(change, entry.id)) continue;
+        } catch (e: any) {
+          // Meta sends it again; old chats come only once
+          console.error("[WEBHOOK] phone app:", e?.message);
+          return NextResponse.json({ success: false }, { status: 500 });
+        }
         if (change.field === "calls") {
           await handleCallWebhook(change.value).catch((e: any) => console.error("[WEBHOOK] calls:", e?.message));
           continue;
@@ -1902,6 +1834,18 @@ export async function POST(req: NextRequest) {
           if (msg.type === "reaction" && msg.reaction?.message_id)
             await Message.collection.updateMany({ whatsappMessageId: String(msg.reaction.message_id), whatsappPhoneNumberId: phoneNumberId }, { $set: { reactionIn: String(msg.reaction.emoji || "").slice(0, 16) } }).catch((e: any) => console.error("[WEBHOOK] reaction:", e?.message));
           if (msg.type === "reaction" || msg.type === "system") continue;
+          if (msg.type === "edit" || msg.type === "revoke") {
+            await changeMessage(msg, phoneNumberId).catch((e: any) => console.error("[WEBHOOK] change:", e?.message));
+            continue;
+          }
+          // Only the phone app can show it. Under another id, because the real message can still follow; nobody answers this one.
+          if (msg.type === "unsupported" && msg.errors?.some((e: any) => Number(e.code) === 131060)) {
+            const note = { ...msg, id: `${msg.id}:phone`, type: "text", text: { body: "[This message can only be read in the WhatsApp Business app]" } };
+            let fresh = false;
+            for (const o of owners) if (await processAndSaveMessage(note, o)) fresh = true;
+            if (fresh) await noteUnread(phoneNumberId, msg.from);
+            continue;
+          }
           const card = takeCard(msg);
 
           // ADDED: Find the WhatsApp profile name belonging to this sender.

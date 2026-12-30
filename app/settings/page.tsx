@@ -291,7 +291,7 @@ const handleEmbeddedSignup = () => {
   };
 
   const submitSignup = async () => {
-    if (finished || !authCode || !wabaId || !phoneNumberId) return;
+    if (finished || !authCode || !wabaId) return;
 
     finished = true;
     cleanup();
@@ -379,7 +379,9 @@ const handleEmbeddedSignup = () => {
       return;
     }
 
-    if (data.event !== "FINISH") return;
+    // Coexistence: the number stays in the WhatsApp Business app. Meta may leave out its id then, and the server looks it up.
+    const onPhoneApp = data.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+    if (data.event !== "FINISH" && !onPhoneApp) return;
 
     const payload = data.data || {};
 
@@ -448,7 +450,7 @@ const handleEmbeddedSignup = () => {
       catalogName,
     });
 
-    if (!wabaId || !phoneNumberId) {
+    if (!wabaId || (!phoneNumberId && !onPhoneApp)) {
       finishWithError(
         "Meta did not return the WhatsApp IDs. Please try again."
       );
@@ -464,7 +466,7 @@ const handleEmbeddedSignup = () => {
     finishWithError(
       "Meta signup timed out. Please try connecting again."
     );
-  }, 60000);
+  }, 15 * 60_000);
 
   window.FB.login(
     (response: any) => {

@@ -30,6 +30,8 @@ const JOBS: Record<string, Record<string, (d: any) => Promise<unknown>>> = {
   integrations: {
     event: async (d) => (await import("@/lib/integrations/server")).deliverEvent(d.connectionId, d.type, d.data),
     "number-health": async (d) => (await import("@/lib/number-health")).checkNumberHealth(d.wabaId),
+    "phone-app": async (d) => (await import("@/lib/phone-app")).savePhoneApp(d.field, d.value),
+    "phone-app-account": async (d) => (await import("@/lib/phone-app")).phoneAppAccount(d.event, d.wabaId, d.reason),
   },
 };
 
@@ -156,6 +158,7 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
         await nowAndThen("balances", 5 * 60_000, async () => (await import("@/lib/alerts")).checkBalances().catch(quiet));
         await nowAndThen("autopay", 2 * 60_000, async () => (await import("@/lib/autopay")).checkAutoPays().catch(quiet));
         await nowAndThen("numbers", 60_000, async () => (await import("@/lib/number-setup")).setUpWaitingNumbers().catch(quiet));
+        await nowAndThen("phone-apps", 60_000, async () => (await import("@/lib/phone-app")).syncWaitingPhoneApps().catch(quiet));
         await nowAndThen("late-tickets", 5 * 60_000, async () => (await import("@/lib/chat-jobs")).lateTickets().catch(quiet));
         await nowAndThen("daily", 10 * 60_000, async () => (await import("@/lib/chat-jobs")).dailySummaries().catch(quiet));
         await nowAndThen("quiet-chats", 3600_000, async () => (await import("@/lib/chat-jobs")).finishQuietChats().catch(quiet));

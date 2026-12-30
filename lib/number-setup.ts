@@ -14,6 +14,7 @@ import { randomInt } from "crypto";
 import User from "@/models/User";
 import { graphFetch } from "@/lib/commerce";
 import { allchatAppId, publicMetaApp } from "@/lib/meta-app";
+import { syncPhoneApp } from "@/lib/phone-app";
 
 export const SETUP_STEPS = ["details", "credit", "subscribe", "register"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
@@ -136,7 +137,10 @@ const RUN: Record<SetupStep, (userId: string, n: any, pin: string) => Promise<st
     const id = String(n._id);
     const p = await phoneInfo(n);
     if (isLive(p) || p.onPhoneApp) {
-      await save(userId, id, { registrationStatus: "REGISTERED", registrationError: null, phoneStatus: p.status || "CONNECTED" });
+      await save(userId, id, { registrationStatus: "REGISTERED", registrationError: null, phoneStatus: p.status || "CONNECTED", onPhoneApp: p.onPhoneApp });
+      // Contacts and old chats can only be asked for in the first 24 hours
+      const fresh = Date.now() - new Date(n.setupStartedAt || 0).getTime() < 24 * 3600_000;
+      if (p.onPhoneApp && fresh && !(n.syncContactsAt && n.syncHistoryAt)) await save(userId, id, { syncNextAt: new Date() });
       return p.onPhoneApp ? "This number runs together with the WhatsApp Business app, so it needs no registration." : "The number is already registered.";
     }
     // Registering a number that is on the phone app could disconnect the phone
@@ -217,6 +221,7 @@ export async function setUpNumber(userId: string, numberId: string, pin = ""): P
     const again = !done && !stop && !needsPin && next !== undefined;
     await save(userId, numberId, { autoSetup: !done && !stop, setupLease: null, nextSetupAttemptAt: again ? new Date(Date.now() + next * 60_000) : null });
   }
+  await syncPhoneApp(userId, numberId).catch((e) => console.error("[phone app]", e?.message));
   return { busy: false, needsPin };
 }
 

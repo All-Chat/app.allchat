@@ -9,6 +9,8 @@ const ChatSettingSchema = new mongoose.Schema(
     aiPaused: { type: Boolean, default: false },
     pausedByName: { type: String, default: "" },
     pausedAt: { type: Date, default: null },
+    /** Someone answered in the WhatsApp Business app (lib/phone-app.ts) */
+    phoneReplyAt: { type: Date, default: null },
     /** Done since then; a newer message from the customer makes it open again (lib/chat-state.ts) */
     doneAt: { type: Date, default: null },
     doneByName: { type: String, default: "" },

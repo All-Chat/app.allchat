@@ -6,7 +6,7 @@ import LoginWatch from "@/components/LoginWatch";
 import { ThemeProvider } from "next-themes";
 
 /** Pages that customers and visitors see always stay light, with the colours chosen for them. */
-const PUBLIC = /^\/($|signup|download|f\/|s\/|terms|privacy|acceptable-use|reseller-agreement|meta-data-deletion|connect-whatsapp|smart-qr\/[^/]+\/counter)/;
+const PUBLIC = /^\/($|signup|download|f\/|s\/|terms|privacy|acceptable-use|reseller-agreement|meta-data-deletion|connect-whatsapp|onboarding|smart-qr\/[^/]+\/counter)/;
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";

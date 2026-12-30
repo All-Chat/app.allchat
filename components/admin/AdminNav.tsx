@@ -10,7 +10,7 @@ const GROUPS = [
   { label: "Plans and money", icon: IndianRupee, pages: [["/admin/plans", "Plans"], ["/admin/coupons", "Coupons"], ["/admin/prices", "Prices"], ["/admin/bills", "Bills"]] },
   { label: "Reports", icon: BarChart3, pages: [["/admin/reseller-reports", "Resellers"], ["/admin/campaign-management", "Campaigns"]] },
   { label: "REST API", icon: KeyRound, pages: [["/admin/api-keys", "API keys"], ["/admin/api-report", "Report"]] },
-  { label: "Setup", icon: Settings2, pages: [["/admin/number-setup", "WhatsApp numbers"], ["/admin/menu", "Menu order"], ["/admin/email", "Email"], ["/admin/workers", "Workers"]] },
+  { label: "Setup", icon: Settings2, pages: [["/admin/number-setup", "WhatsApp numbers"], ["/admin/onboarding", "Onboarding forms"], ["/admin/menu", "Menu order"], ["/admin/email", "Email"], ["/admin/workers", "Workers"]] },
 ];
 
 export default function AdminNav() {
