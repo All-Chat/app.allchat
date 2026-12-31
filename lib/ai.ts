@@ -1,12 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * The only AI of the dashboard: Gemini, with AllChat's own key (GEMINI_API_KEY). Every answer is paid with the
- * account's AI tokens (lib/ai-tokens.ts), counted by Google.
+ * The only AI of the dashboard, with AllChat's own key: Gemini when GEMINI_API_KEY is set, otherwise OpenAI with
+ * OPENAI_API_KEY. Every answer is paid with the account's AI tokens (lib/ai-tokens.ts), counted by the AI company.
  */
 import { MOST_AGAIN, withSources } from "@/lib/agent-sources";
 import { hasTokens, tokenWallet, spendTokens, type Tokens } from "@/lib/ai-tokens";
 
-const MODEL = "gemini-3.5-flash-lite"; // the token price (lib/ai-token-price.ts) was made for this model
+// The token price (lib/ai-token-price.ts) was made for Gemini, $0.30 / $2.50 per million; gpt-6-luna is cheaper, $0.10 / $0.50
+const MODEL = "gemini-3.5-flash-lite";
+const OPENAI_MODEL = "gpt-6-luna";
+const OPENAI_VOICE_MODEL = "gpt-transcribe";
+/** OpenAI takes money by the minute for voice ($0.0045). Counted like Gemini counts sound, so a voice note costs the client the same. */
+const VOICE_TOKENS_A_SECOND = 32;
 const TIMEOUT_MS = 25_000;
 
 /** The model's answer when the information isn't in the business details. */
@@ -38,58 +43,102 @@ export class AiError extends Error {
   }
 }
 
-const apiKey = () => process.env.GEMINI_API_KEY || "";
+const geminiKey = () => (process.env.GEMINI_API_KEY || "").trim();
+const openAiKey = () => (process.env.OPENAI_API_KEY || "").trim();
 
 /** May the AI answer for this account? False when its tokens are finished. */
 export async function aiReady(userId: unknown): Promise<boolean> {
-  if (!apiKey()) {
-    console.error("[AI] GEMINI_API_KEY is missing");
+  if (!geminiKey() && !openAiKey()) {
+    console.error("[AI] GEMINI_API_KEY and OPENAI_API_KEY are missing");
     return false;
   }
   const w = userId ? await tokenWallet(String(userId)) : null;
   return !!w && hasTokens(w.wallet);
 }
 
-/** What Google counted. Thinking is charged as output; without a count about 4 letters are one token. */
-export function tokensUsed(data: any, sent: string, text: string): Tokens {
-  const u = data?.usageMetadata;
+type Ask = { system?: string; text: string; sound?: { mimeType: string; data: string }; maxTokens?: number; timeoutMs?: number; times?: number };
+type Call = { name: string; url: string; headers: Record<string, string>; body: string | FormData; read: (data: any) => { text: string; used: Partial<Tokens> } };
+
+/** Thinking is charged as output. */
+function gemini(ask: Ask): Call {
   return {
-    input: u?.promptTokenCount ?? Math.ceil(sent.length / 4),
-    output: (u?.candidatesTokenCount ?? (u ? 0 : Math.ceil(text.length / 4))) + (u?.thoughtsTokenCount ?? 0),
+    name: "Gemini",
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+    headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey() },
+    body: JSON.stringify({
+      ...(ask.system ? { systemInstruction: { parts: [{ text: ask.system }] } } : {}),
+      contents: [{ role: "user", parts: [{ text: ask.text }, ...(ask.sound ? [{ inlineData: ask.sound }] : [])] }],
+      generationConfig: { maxOutputTokens: ask.maxTokens ?? 1000 },
+    }),
+    read: (data) => {
+      const u = data?.usageMetadata;
+      return {
+        text: (data?.candidates?.[0]?.content?.parts || []).map((p: any) => (p?.thought ? "" : p?.text || "")).join(""),
+        used: u ? { input: u.promptTokenCount, output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) } : {},
+      };
+    },
   };
 }
 
+function openAi(ask: Ask): Call {
+  const headers = { Authorization: `Bearer ${openAiKey()}` };
+  if (ask.sound) {
+    const sound = Buffer.from(ask.sound.data, "base64");
+    const body = new FormData();
+    body.append("model", OPENAI_VOICE_MODEL);
+    // OpenAI knows the kind of file by its name
+    const kind = ({ "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/wav": "wav", "audio/webm": "webm" } as Record<string, string>)[ask.sound.mimeType] || "ogg";
+    body.append("file", new Blob([sound], { type: ask.sound.mimeType }), `voice.${kind}`);
+    return {
+      name: "OpenAI voice", url: "https://api.openai.com/v1/audio/transcriptions", headers, body,
+      read: (data) => ({ text: data?.text || "", used: { input: Math.ceil((data?.usage?.seconds ?? soundSeconds(sound)) * VOICE_TOKENS_A_SECOND) } }),
+    };
+  }
+  return {
+    name: "OpenAI",
+    url: "https://api.openai.com/v1/responses",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: OPENAI_MODEL, instructions: ask.system, input: ask.text, max_output_tokens: ask.maxTokens ?? 1000, reasoning: { effort: "none" }, store: false }),
+    read: (data) => ({
+      text: (data?.output || []).flatMap((o: any) => (o?.type === "message" ? o.content || [] : [])).map((c: any) => (c?.type === "output_text" ? c.text || "" : "")).join(""),
+      used: { input: data?.usage?.input_tokens, output: data?.usage?.output_tokens },
+    }),
+  };
+}
+
+/** The length of a voice note. WhatsApp sends Ogg Opus: the last page says how many samples came before it, 48,000 a second. */
+export function soundSeconds(sound: Buffer): number {
+  const last = sound.lastIndexOf("OggS");
+  if (last >= 0 && last + 14 <= sound.length && sound.includes("OpusHead")) return Math.max(1, Number(sound.readBigInt64LE(last + 6)) / 48_000);
+  // shortcut: other files are guessed at 64 kbit a second, read their real length when clients send many of them
+  return Math.max(1, sound.length / 8_000);
+}
+
 /** One answer from the AI, paid by the account of `userId`. Throws an AiError with a text for the dashboard. */
-export async function askAi(userId: unknown, ask: { system?: string; text: string; sound?: { mimeType: string; data: string }; maxTokens?: number; timeoutMs?: number; times?: number }): Promise<string> {
-  if (!apiKey()) throw new AiError("The AI is not set up yet. Please contact support.", 503);
+export async function askAi(userId: unknown, ask: Ask): Promise<string> {
+  if (!geminiKey() && !openAiKey()) throw new AiError("The AI is not set up yet. Please contact support.", 503);
   const w = await tokenWallet(String(userId));
   if (!w || !hasTokens(w.wallet)) throw new AiError(NO_TOKENS, 402);
 
+  const call = geminiKey() ? gemini(ask) : openAi(ask);
   let res: Response, data: any;
   try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() },
-      body: JSON.stringify({
-        ...(ask.system ? { systemInstruction: { parts: [{ text: ask.system }] } } : {}),
-        contents: [{ role: "user", parts: [{ text: ask.text }, ...(ask.sound ? [{ inlineData: ask.sound }] : [])] }],
-        generationConfig: { maxOutputTokens: ask.maxTokens ?? 1000 },
-      }),
-      signal: AbortSignal.timeout(ask.timeoutMs ?? TIMEOUT_MS),
-    });
+    res = await fetch(call.url, { method: "POST", headers: call.headers, body: call.body, signal: AbortSignal.timeout(ask.timeoutMs ?? TIMEOUT_MS) });
     data = await res.json();
   } catch (e: any) {
     console.error("[AI] no answer:", e?.message);
     throw new AiError("The AI took too long to answer. Please try again.", 504);
   }
   if (!res.ok) {
-    console.error(`[AI] Gemini error ${res.status}:`, data?.error?.message);
+    console.error(`[AI] ${call.name} error ${res.status}:`, data?.error?.message);
     throw new AiError("The AI could not answer right now. Please try again.", 502);
   }
-  const text = (data?.candidates?.[0]?.content?.parts || []).map((p: any) => (p?.thought ? "" : p?.text || "")).join("").trim();
+  const { text: raw, used } = call.read(data);
+  const text = raw.trim(), times = ask.times ?? 1;
+  // Not counted by the company: about 4 letters are one token
+  const input = used.input ?? Math.ceil(((ask.system || "") + ask.text).length / 4), output = used.output ?? Math.ceil(text.length / 4);
   // The answer is there: a problem while counting must not lose it
-  const used = tokensUsed(data, (ask.system || "") + ask.text, text), times = ask.times ?? 1;
-  await spendTokens(w.payerId, { input: used.input * times, output: used.output * times }).catch((e) => console.error(`[AI] tokens of ${w.payerId} not counted:`, e?.message));
+  await spendTokens(w.payerId, { input: input * times, output: output * times }).catch((e) => console.error(`[AI] tokens of ${w.payerId} not counted:`, e?.message));
   return text;
 }
 
