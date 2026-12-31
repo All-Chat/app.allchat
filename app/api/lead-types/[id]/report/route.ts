@@ -136,7 +136,7 @@ function displayDate(value: any) {
 
     ? date.toLocaleString("en-IN", {
 
-        dateStyle: "medium",
+        dateStyle: "medium", timeZone: "Asia/Kolkata",
 
         timeStyle: "short",
 

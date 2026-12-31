@@ -219,7 +219,7 @@ export async function GET(req: Request) {
             _id: {
               kind: { $ifNull: ["$metadata.kind", "reminder"] },
               service: { $ifNull: ["$metadata.service", ""] },
-              month: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+              month: { $dateToString: { format: "%Y-%m", date: "$createdAt", timezone: "Asia/Kolkata" } },
             },
             amount: { $sum: "$amount" },
             messages: { $sum: 1 },

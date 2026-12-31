@@ -3,36 +3,10 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Campaign from "@/models/Campaign";
 import CampaignReport from "@/models/CampaignReport";
-import { tapWords } from "@/lib/card-words";
+import { sheetRow } from "@/lib/report-rows";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { syncCampaignToGoogleSheet } from "@/lib/googleSheetSync";
-
-function formatSheetDate(dateStr: string | null | undefined) {
-  if (!dateStr) return "";
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return "";
-    return date.toLocaleString("en-IN", {
-      day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
-    });
-  } catch { return ""; }
-}
-
-function getDisplayStatus(rawStatus: string, repliesCount: number): string {
-  if (repliesCount > 0) return `Replied (${repliesCount})`;
-  const status = (rawStatus || "").trim().toLowerCase();
-  switch (status) {
-    case "read": return "Read";
-    case "delivered": return "Delivered";
-    case "sent": return "Sent";
-    case "failed": return "Failed";
-    case "invalid": return "Invalid Number";
-    case "duplicate": return "Duplicate";
-    case "pending": case "queued": case "": return "Pending";
-    default: return rawStatus ? (rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)) : "Unknown";
-  }
-}
 
 export async function POST(req: Request) {
   try {
@@ -51,30 +25,7 @@ export async function POST(req: Request) {
     // ✅ FIX: Fetch directly from CampaignReport collection
     const reports = await CampaignReport.find({ campaignId }).lean();
 
-    const reportDataForSheet: any[] = reports.map((item: any) => {
-      const replies: string[] = item.replies || (item.reply ? [item.reply] : []);
-      
-      const row: any = {
-        name: String(item.name || "").trim() || "N/A",
-        phone: String(item.phone || "").trim() || "N/A",
-        status: getDisplayStatus(String(item.status || ""), replies.length),
-        error: String(item.error || "").trim(),
-        tags: Array.isArray(item.tags) ? item.tags.filter(Boolean).join(", ") : "",
-        deliveredTime: formatSheetDate(item.deliveredAt),
-        readTime: formatSheetDate(item.readAt),
-        repliedTime: formatSheetDate(item.repliedAt),
-      };
-
-      additionalFields.forEach((field, idx) => row[field] = item.additionalData?.[idx] || "");
-
-      for (let i = 1; i <= 5; i++) {
-        const replyText = replies[i - 1] || "";
-        row[`Reply ${i}`] = replyText;
-        if (replyText) row[`Reply ${i} Time`] = formatSheetDate(item.replyTimes?.[i - 1] || item.repliedAt);
-        else row[`Reply ${i} Time`] = "";
-      }
-      return row;
-    });
+    const reportDataForSheet: any[] = reports.map((item: any) => sheetRow(item, additionalFields));
 
     if (reportDataForSheet.length === 0) return NextResponse.json({ success: false, message: "No report data to sync" }, { status: 400 });
 
