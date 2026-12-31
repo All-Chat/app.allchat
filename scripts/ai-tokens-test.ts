@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 process.env.MONGODB_URI = "mongodb://127.0.0.1:1/never-used"; // never the real one
 process.env.GEMINI_API_KEY = "test-key";
+process.env.OPENAI_API_KEY = "openai-test-key"; // both are there: Gemini is used
 (globalThis as any).mongooseCache = { conn: {}, promise: null };
 
 const get = (o: any, path: string) => path.split(".").reduce((x, k) => x?.[k], o);
@@ -30,7 +31,7 @@ async function main() {
   const AccountAlert = (await import("../models/AccountAlert")).default as any;
   const ActivityLog = (await import("../models/ActivityLog")).default as any;
   const { buyTokens, spendTokens, tokenWallet } = await import("../lib/ai-tokens");
-  const { agentReply, aiReady, askAi, buildSystemPrompt } = await import("../lib/ai");
+  const { agentReply, aiReady, askAi, buildSystemPrompt, soundSeconds } = await import("../lib/ai");
   const { withSources } = await import("../lib/agent-sources");
 
   // Price: ₹100 = 10 lakh in all, the same rate for every amount, no most
@@ -102,6 +103,38 @@ async function main() {
   globalThis.fetch = (async () => Response.json({ error: { message: "busy" } }, { status: 503 })) as any;
   await assert.rejects(askAi("main", { text: "x" }), (e: any) => e.status === 502);
   assert.equal(main.aiTokens.input, left);
+  globalThis.fetch = good;
+
+  // No Gemini key: OpenAI answers. Voice is counted by its length, like Gemini counts it
+  process.env.GEMINI_API_KEY = " ";
+  let to = "", form: any;
+  globalThis.fetch = (async (url: any, o: any) => {
+    to = String(url);
+    assert.equal(o.headers.Authorization, "Bearer openai-test-key");
+    if (o.body instanceof FormData) { form = o.body; return Response.json({ text: " Namaste ", usage: { type: "tokens", input_tokens: 5, output_tokens: 2 } }); }
+    sent = JSON.parse(o.body);
+    return Response.json({ output: [{ type: "reasoning" }, { type: "message", content: [{ type: "output_text", text: "From OpenAI." }] }], usage: { input_tokens: 700, output_tokens: 20 } });
+  }) as any;
+  let was = { ...main.aiTokens };
+  const took = () => { const d = [was.input - main.aiTokens.input, was.output - main.aiTokens.output]; was = { ...main.aiTokens }; return d; };
+  assert(await aiReady("main"));
+  assert.equal(await agentReply("main", agent, "When do you open?"), "From OpenAI.");
+  assert.equal(to, "https://api.openai.com/v1/responses");
+  assert.deepEqual([sent.model, sent.input, sent.reasoning.effort, sent.store], ["gpt-6-luna", "When do you open?", "none", false]);
+  assert(sent.instructions.includes("Open from 10 to 7."));
+  assert.deepEqual(took(), [700, 20]);
+  const ogg = Buffer.alloc(200);
+  ogg.write("OggS", 0); ogg.write("OpusHead", 28); ogg.write("OggS", 100); ogg.writeBigInt64LE(BigInt(10 * 48_000), 106);
+  assert.equal(await askAi("main", { text: "Write it down", sound: { mimeType: "audio/ogg", data: ogg.toString("base64") }, times: 3 }), "Namaste");
+  assert.deepEqual([to, form.get("model"), form.get("file").name], ["https://api.openai.com/v1/audio/transcriptions", "gpt-transcribe", "voice.ogg"]);
+  assert.deepEqual(took(), [10 * 32 * 3, 2 * 3]);
+  assert.equal(soundSeconds(Buffer.alloc(16_000)), 2);
+  // No key at all: the AI is off and nothing is taken
+  process.env.OPENAI_API_KEY = "";
+  assert.equal(await aiReady("main"), false);
+  await assert.rejects(askAi("main", { text: "x" }), (e: any) => e.status === 503);
+  assert.deepEqual(took(), [0, 0]);
+  process.env.GEMINI_API_KEY = "test-key";
   globalThis.fetch = good;
 
   // Low, then finished: told once each, never below 0, and the AI stops when only one kind is finished
