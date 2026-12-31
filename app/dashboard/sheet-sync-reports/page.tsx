@@ -6,6 +6,7 @@
 
 
 
+import { excelTime } from "@/lib/report-rows";
 import * as XLSX from "xlsx";
 
 import { Suspense, useEffect, useState, useCallback, useRef } from "react";
@@ -247,14 +248,15 @@ const exportToExcel = () => {
 
     "Reply 1",
 
+    "Reply 1 Time",
     "Reply 2",
-
+    "Reply 2 Time",
     "Reply 3",
-
+    "Reply 3 Time",
     "Reply 4",
-
+    "Reply 4 Time",
     "Reply 5",
-
+    "Reply 5 Time",
   ];
 
 
@@ -279,13 +281,9 @@ const exportToExcel = () => {
 
       msg.isReplied ? "Replied" : msg.status || "",
 
-      msg.createdAt
+      excelTime(msg.createdAt),
 
-        ? new Date(msg.createdAt).toLocaleString()
-
-        : "",
-
-      ...replies.slice(0, 5),
+      ...replies.slice(0, 5).flatMap((r, i) => [r, excelTime(msg.replyTimes?.[i])]),
 
     ];
 
@@ -772,7 +770,7 @@ const exportToExcel = () => {
           {/* Charts */}
           {messages.length > 0 && (() => {
             const sentDaily = bucketByDay(messages.filter((m) => ["sent", "delivered", "read", "replied"].includes(m.status) || m.isReplied), (m: any) => m.createdAt);
-            const repliedDaily = bucketByDay(messages.filter((m) => m.isReplied), (m: any) => m.createdAt);
+            const repliedDaily = bucketByDay(messages.filter((m) => m.isReplied), (m: any) => m.replyTimes?.[0]);
             return (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <ChartCard className="lg:col-span-2" title="Daily activity" subtitle="Messages sent and replied over the last 14 days">

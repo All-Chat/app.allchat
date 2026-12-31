@@ -4,6 +4,7 @@
 
 "use client";
 
+import { excelTime, replyTime } from "@/lib/report-rows";
 import CardTaps, { type CarouselTaps } from "@/components/campaigns/CardTaps";
 import { tapWords } from "@/lib/card-words";
 import React, { useEffect, useState, useRef, Suspense } from "react";
@@ -755,8 +756,6 @@ function ReportsPage() {
         });
       }
 
-      const fallbackTime = selectedCamp?.createdAt || selectedCamp?.updatedAt;
-
       const wsData = fullData.map((d: any) => {
         let currentStatus = d.status;
         if (d.replies?.length > 0 || d.reply?.trim()) currentStatus = "replied";
@@ -779,9 +778,9 @@ function ReportsPage() {
         });
         
         row["Status"] = statusConfig.label;
-        row["Delivered Time"] = formatExcelDate(d.deliveredAt || (["delivered", "read", "replied"].includes(currentStatus) ? fallbackTime : null));
-        row["Read Time"] = formatExcelDate(d.readAt || (["read", "replied"].includes(currentStatus) ? fallbackTime : null));
-        row["Replied Time"] = formatExcelDate(d.repliedAt || (currentStatus === "replied" ? fallbackTime : null));
+        row["Delivered Time"] = excelTime(d.deliveredAt);
+        row["Read Time"] = excelTime(d.readAt);
+        row["Replied Time"] = excelTime(d.repliedAt);
         row["Error Reason"] = d.error || "";
         row["Tags"] = d.tags?.join(", ") || "None";
 
@@ -789,7 +788,7 @@ function ReportsPage() {
         for (let i = 0; i < 5; i++) {
           const replyText = replies[i] || "";
           row[`Reply ${i + 1}`] = replyText;
-          if (replyText) row[`Reply ${i + 1} Time`] = formatExcelDate(d.replyTimes?.[i] || d.repliedAt || fallbackTime);
+          if (replyText) row[`Reply ${i + 1} Time`] = excelTime(replyTime(d, i));
           else row[`Reply ${i + 1} Time`] = "";
         }
         return row;
@@ -1365,15 +1364,6 @@ function ReportsPage() {
 
     </div>
   );
-}
-
-function formatExcelDate(value: any): string {
-  if (!value) return "";
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return date.toISOString().slice(0, 19).replace("T", " ");
 }
 
 export default function CampaignReportsRoute() {

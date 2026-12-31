@@ -94,13 +94,12 @@ export async function saveDeliveryUpdates(onWork?: (working: boolean) => void): 
       const reportId = reportOf.get(r.wamid);
       if (!reportId) continue;
       if (r.status === "failed") failed.push({ ...r, reportId });
-      else
-        reportOps.push({
-          updateOne: {
-            filter: { _id: reportId, status: { $in: FROM[r.status] } },
-            update: { $set: { status: r.status, error: null, ...(r.status === "delivered" ? { deliveredAt: r.at } : r.status === "read" ? { readAt: r.at } : {}) } },
-          },
-        });
+      else {
+        reportOps.push({ updateOne: { filter: { _id: reportId, status: { $in: FROM[r.status] } }, update: { $set: { status: r.status, error: null } } } });
+        // The time is kept by itself: "delivered" can come after "read", and both after the answer
+        const time = r.status === "delivered" ? "deliveredAt" : r.status === "read" ? "readAt" : "";
+        if (time) reportOps.push({ updateOne: { filter: { _id: reportId, [time]: null }, update: { $set: { [time]: r.at } } } });
+      }
     }
     await Promise.all([
       messageOps.length ? Message.bulkWrite(messageOps) : null,

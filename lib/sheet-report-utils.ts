@@ -6,6 +6,12 @@ import Message from "@/models/Message";
 
 const normalizePhone = (p: string) => String(p || "").replace(/\D/g, "");
 
+/** A reply counts when the person writes back within 7 days of the message, as in the Telegram reports. */
+const REPLY_WINDOW = 7 * 86_400_000;
+const NOT_SENT = ["failed", "invalid", "duplicate", "undelivered"];
+/** WhatsApp gives the time of a reply in whole seconds, so compare with those */
+const sentSecond = (m: any) => Math.floor(new Date(m.createdAt).getTime() / 1000) * 1000;
+
 function isValidReply(msg: any): boolean {
   const text = (msg.text || "").trim();
   if (msg.messageType && ["image", "video", "audio", "document", "sticker", "location", "contacts", "interactive", "button"].includes(msg.messageType)) return true;
@@ -37,34 +43,29 @@ export async function getSheetCampaignReportData(campaignId: string) {
     };
   }
 
-  // 2. Extract phone numbers (last 10 digits) to search for inbound replies
-  const campaignPhonesList = outboundMessages
-    .map((d: any) => normalizePhone(d.phone).slice(-10))
-    .filter((p: string) => p.length >= 7);
+  // 2. The numbers of the campaign, by their last 10 digits (old ones were saved without the country code)
+  const campaignPhones = new Set(outboundMessages.map((d: any) => normalizePhone(d.phone).slice(-10)).filter((p: string) => p.length >= 7));
+  const code = normalizePhone(sheetConfig?.countryCode || "91");
+  const phones = [...new Set(outboundMessages.flatMap((d: any) => { const p = normalizePhone(d.phone); return [p, `+${p}`, code + p.slice(-10)]; }))];
 
-  // 3. Fetch inbound messages from the last 24 hours (or since campaign creation)
-  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const campaignCreated = new Date(campaign.createdAt);
-  const since = campaignCreated > twentyFourHoursAgo ? campaignCreated : twentyFourHoursAgo;
+  // 3. What these people wrote, from the first message until 7 days after the last one (newest message is first in the list)
+  const from = new Date(sentSecond(outboundMessages[outboundMessages.length - 1]));
+  const until = new Date(sentSecond(outboundMessages[0]) + REPLY_WINDOW);
+  const inboundMessages: any[] = [];
+  for (let i = 0; i < phones.length; i += 1000)
+    inboundMessages.push(...(await Message.find({ userId: campaign.userId, direction: "in", phone: { $in: phones.slice(i, i + 1000) }, createdAt: { $gte: from, $lte: until } })
+      .select("phone text messageType createdAt").sort({ createdAt: 1 }).lean()));
 
-  const inboundMessages = await Message.find({
-    userId: campaign.userId,
-    direction: "in",
-    createdAt: { $gte: since },
-  }).sort({ createdAt: 1 }).lean();
-
-  // 4. Group replies by phone (max 5)
-  const repliesMap: Record<string, string[]> = {};
+  // 4. Group replies by phone
+  const repliesMap: Record<string, { text: string; at: Date }[]> = {};
   for (const msg of inboundMessages) {
     const msgPhoneLast10 = normalizePhone(msg.phone).slice(-10);
-    if (msgPhoneLast10 && campaignPhonesList.includes(msgPhoneLast10)) {
+    if (msgPhoneLast10 && campaignPhones.has(msgPhoneLast10)) {
       if (!isValidReply(msg)) continue;
       if (!repliesMap[msgPhoneLast10]) repliesMap[msgPhoneLast10] = [];
-      if (repliesMap[msgPhoneLast10].length < 5) {
-        let displayText = (msg.text || "").trim();
-        if (!displayText && msg.messageType && msg.messageType !== "text") displayText = `[${msg.messageType}]`;
-        repliesMap[msgPhoneLast10].push(displayText);
-      }
+      let displayText = (msg.text || "").trim();
+      if (!displayText && msg.messageType && msg.messageType !== "text") displayText = `[${msg.messageType}]`;
+      repliesMap[msgPhoneLast10].push({ text: displayText, at: msg.createdAt });
     }
   }
 
@@ -93,13 +94,16 @@ export async function getSheetCampaignReportData(campaignId: string) {
   // 6. Combine outbound messages with their aggregated replies and statuses
   const combinedMessages = outboundMessages.map(outMsg => {
     const p10 = normalizePhone(outMsg.phone).slice(-10);
-    const replies = repliesMap[p10] || [];
     let finalStatus = outMsg.status;
     
     if (outMsg.whatsappMessageId && statusMap.has(outMsg.whatsappMessageId)) {
       finalStatus = statusMap.get(outMsg.whatsappMessageId);
     }
     
+    // Only what came within 7 days after this message, and only when it was really sent
+    const sent = sentSecond(outMsg);
+    const answers = NOT_SENT.includes(finalStatus) ? [] : (repliesMap[p10] || []).filter((r) => { const at = new Date(r.at).getTime(); return at >= sent && at <= sent + REPLY_WINDOW; }).slice(0, 5);
+    const replies = answers.map((r) => r.text);
     const isReplied = replies.length > 0;
     if (isReplied) finalStatus = "replied";
 
@@ -110,6 +114,7 @@ export async function getSheetCampaignReportData(campaignId: string) {
       status: finalStatus,
       createdAt: outMsg.createdAt,
       replies: replies,
+      replyTimes: answers.map((r) => r.at),
       isReplied: isReplied,
       additionalData: outMsg.additionalData || [],
     };

@@ -2006,7 +2006,7 @@ export async function POST(req: NextRequest) {
 // ===========================================================================
 // CAMPAIGN REPLY HANDLER
 // ===========================================================================
-/** The reply counts for the last campaign this person got, whichever dashboard sent it. */
+/** The reply counts for the campaign message it answers, or else the last one this person got, whichever dashboard sent it. */
 async function handleCampaignReply(msg: any, owners: NumberOwner[]) {
   try {
     const phone = msg.from;
@@ -2030,10 +2030,11 @@ async function handleCampaignReply(msg: any, owners: NumberOwner[]) {
       ? new Date(parseInt(msg.timestamp) * 1000)
       : new Date();
 
-    const report = await CampaignReport.findOne({
-      userId: { $in: owners.map((o) => o.userId) },
-      phone,
-    }).sort({ createdAt: -1 });
+    const mine = { userId: { $in: owners.map((o) => o.userId) }, phone };
+    // A tapped button or a quoted message says which one. A campaign that has not reached this person yet has no reply
+    const report =
+      (msg.context?.id && (await CampaignReport.findOne({ ...mine, sentWamid: String(msg.context.id) }))) ||
+      (await CampaignReport.findOne({ ...mine, status: { $in: ["sent", "delivered", "read", "replied"] } }).sort({ createdAt: -1 }));
 
     if (report) {
       await CampaignReport.updateOne(
