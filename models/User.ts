@@ -393,6 +393,17 @@ const UserSchema = new mongoose.Schema(
     /** Razorpay orders already added to the balance, so none is added twice */
     rechargeOrders: { type: [String], default: undefined, select: false },
 
+    /** AI tokens left and used (lib/ai-tokens.ts). told: the last alert about them ("", "low" or "empty") */
+    aiTokens: {
+      input: { type: Number, default: 0 },
+      output: { type: Number, default: 0 },
+      usedInput: { type: Number, default: 0 },
+      usedOutput: { type: Number, default: 0 },
+      /** Had the free tokens of the first days; they are taken back in lib/ai-tokens.ts */
+      free: { type: Boolean, default: false },
+      told: { type: String, default: "" },
+    },
+
     /* Alerts (lib/alerts.ts). lowState: what was told last about the balance ("", "low" or "empty") */
     alerts: {
       low: { type: Boolean, default: true },

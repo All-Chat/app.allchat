@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Admin Panel → Integrations: everything one customer has connected (stores, own AI keys,
+// Admin Panel → Integrations: everything one customer has connected (stores,
 // meeting / calendar apps, Google Contacts & Drive, form / automation hooks, REST API keys).
 // AllChat platform admin only. GET ?userId=
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import { isAdminRequest } from "@/lib/platform-admin-server";
 import StoreConnection from "@/models/StoreConnection";
-import AiProvider from "@/models/AiProvider";
 import MeetingConnection from "@/models/MeetingConnection";
 import IntegrationConnection from "@/models/IntegrationConnection";
 import ApiKey from "@/models/ApiKey";
@@ -19,9 +18,8 @@ export async function GET(req: Request) {
   const userId = new URL(req.url).searchParams.get("userId") || "";
   if (!mongoose.isValidObjectId(userId)) return Response.json({ error: "Bad userId" }, { status: 400 });
 
-  const [stores, ai, meetings, hooks, apiKeys] = await Promise.all([
+  const [stores, meetings, hooks, apiKeys] = await Promise.all([
     StoreConnection.find({ userId }).select("platform storeName storeUrl enabled status lastError stats events").lean(),
-    AiProvider.find({ userId }).select("provider model keyHint enabled lastTestedAt").lean(),
     MeetingConnection.find({ userId }).select("provider accountLabel authorized calendarSync meetingLinks scopes contactsAutoSync contactsLastSyncAt lastError").lean(),
     IntegrationConnection.find({ userId }).select("appId enabled stats").lean(),
     ApiKey.countDocuments({ userId, revokedAt: null }),
@@ -42,7 +40,6 @@ export async function GET(req: Request) {
       lastWebhookAt: s.stats?.lastWebhookAt || null,
       messagesOn: Object.values(s.events || {}).filter((e: any) => e?.enabled).length,
     })),
-    ai: ai.map((a: any) => ({ provider: a.provider, model: a.model, keyHint: a.keyHint, enabled: a.enabled, lastTestedAt: a.lastTestedAt })),
     meetings: meetings.map((m: any) => ({
       provider: m.provider,
       account: m.accountLabel,

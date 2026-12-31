@@ -40,7 +40,8 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
   ] },
   { label: "Automation", features: [
     { id: "workflows", label: "Workflows", what: "Automatic answers, with a test panel", links: ["/workflows"], limits: ["workflows", "workflowTests"] },
-    { id: "ai", label: "AI Agent", what: "AI that answers customers", links: ["/agents"], limits: ["aiAgents", "aiSources", "aiSocialReplies", "aiVoiceNotes"] },
+    { id: "ai", label: "AI Agent", what: "AI that answers customers", links: ["/agents"], limits: ["aiAgents", "aiSources", "aiReplies", "aiSocialReplies", "aiVoiceNotes"] },
+    { id: "aitokens", label: "Buying AI tokens", what: "They turn their balance into AI tokens in Settings. Without tokens the AI does not answer", links: [], limits: ["aiTokenBuys"] },
     { id: "appointments", label: "Appointments", what: "Customers book a day and time", links: ["/appointments"], limits: ["appointments"] },
     { id: "apps", label: "Other apps", what: "Connect Zapier, calendars and more", links: ["/integrations"], limits: [] },
     { id: "restapi", label: "REST API use", what: "Keys and calls for their own software. It only shows after you allow it under Integrations", links: [], limits: ["apiCalls", "apiKeys"] },

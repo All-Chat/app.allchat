@@ -330,21 +330,6 @@ export const INTEGRATIONS: Integration[] = [
     powers: ["AI Agent", "Live Chat"], kind: "native", href: "/agents", popular: true,
   },
   {
-    id: "openai", name: "OpenAI (your own key)", mark: "OA", color: "#10A37F", category: "ai",
-    description: "Use your own OpenAI key and model for AI replies.",
-    powers: ["AI Agent"], kind: "native", href: "/agents#ai-providers",
-  },
-  {
-    id: "claude", name: "Anthropic Claude", mark: "Cl", color: "#D97757", category: "ai",
-    description: "Use Claude models to power your WhatsApp AI agent.",
-    powers: ["AI Agent"], kind: "native", href: "/agents#ai-providers",
-  },
-  {
-    id: "gemini", name: "Google Gemini", mark: "Ge", color: "#8E75F0", category: "ai",
-    description: "Gemini-powered replies and conversation summaries.",
-    powers: ["AI Agent"], kind: "native", href: "/agents#ai-providers",
-  },
-  {
     id: "dialogflow", name: "Dialogflow", mark: "DF", color: "#FF9800", category: "ai",
     description: "Bring an existing Dialogflow bot to WhatsApp.",
     powers: ["Chatbot"], kind: "soon",

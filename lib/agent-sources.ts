@@ -60,24 +60,24 @@ export function bestParts(own: string, learned: string[], question: string, most
   return all.filter((_, i) => take.has(i)).map((p) => p.text).join("\n\n");
 }
 
-/**
- * The agent with everything it learned in `details`. A connected AI gets up to 20,000 letters. The built-in answers read
- * up to 40,000 letters once and remember them; with more, they only read the best parts for this question.
- */
-export async function withSources<T extends { _id?: any; userId?: any; details?: string; sourcesFrom?: string } | null>(agent: T, question: string, kind: "ai" | "own"): Promise<T> {
-  const id = String(agent?.sourcesFrom || agent?._id || "");
-  if (!agent || !agent.userId || !mongoose.isValidObjectId(id)) return agent;
-  let rows: any[];
+/** Letters of business information sent with one question: more would use up the tokens of the account quickly */
+const MOST_SENT = 6_000;
+/** The second try, when the answer was not in those parts (a Hindi question finds few words in an English PDF) */
+export const MOST_AGAIN = 19_000;
+
+/** The agent with what it needs for this question in `details`: everything when it is short, else the parts that fit best. */
+export async function withSources<T extends { _id?: any; userId?: any; details?: string; sourcesFrom?: string } | null>(agent: T, question: string, most = MOST_SENT): Promise<T> {
+  if (!agent) return agent;
+  const id = String(agent.sourcesFrom || agent._id || "");
+  let rows: any[] = [];
   try {
-    rows = await AgentSource.find({ agentId: id, userId: agent.userId }).sort({ createdAt: 1 }).select("text").lean();
+    if (agent.userId && mongoose.isValidObjectId(id)) rows = await AgentSource.find({ agentId: id, userId: agent.userId }).sort({ createdAt: 1 }).select("text").lean();
   } catch (e) {
     console.warn("[AI Agent] sources:", (e as Error)?.message);
-    return agent;
   }
-  if (!rows.length) return agent;
   const own = String(agent.details || ""), learned = rows.map((r) => String(r.text));
   const total = own.length + learned.reduce((s, t) => s + t.length, 0);
   const all = () => [own, ...learned.map((t) => pieces(t).join("\n\n"))].join("\n\n");
-  const details = total <= (kind === "ai" ? 19_000 : 40_000) ? all() : bestParts(own, learned, question, kind === "ai" ? 19_000 : 9_000);
+  const details = total <= most ? all() : bestParts(own, learned, question, most);
   return { ...agent, details };
 }

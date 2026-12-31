@@ -28,7 +28,9 @@ const AgentSchema = new mongoose.Schema({
     facebook: { type: Boolean, default: false },
     instagram: { type: Boolean, default: false },
   },
-  // Listen to voice notes (needs an OpenAI or Gemini key)
+  // The user's own prompt: how the agent should behave
+  instructions: { type: String, default: '', trim: true },
+  // Listen to voice notes (uses AI tokens)
   voiceNotes: { type: Boolean, default: false },
 
   active: { type: Boolean, default: false }, // only one can be true per user

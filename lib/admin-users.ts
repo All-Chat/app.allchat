@@ -14,6 +14,8 @@
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import { takeBackBalance } from "@/lib/admin-wallet";
+import { changeTokens, readTokens, type TokenWallet } from "@/lib/ai-tokens";
 import { chosenAccess, MAX_RECHARGE, RECHARGE_ACCESS } from "@/lib/recharge";
 import { LIMIT_RESOURCES, defaultLimits, defaultUsage, getNextResetDate } from "@/lib/limitResources";
 import { countriesFor, getPriceForCategory } from "@/lib/billing";
@@ -192,8 +194,8 @@ export async function listUsers(scope: Scope) {
   const users: any[] = await User.find(await scopeFilter(scope)).select("-password +panelPassword").sort({ createdAt: -1 }).lean();
 
   // Tenant wallets (sub-users share their tenant's wallet)
-  const tenantBalances: Record<string, { balance: number; totalRecharged: number }> = {};
-  for (const u of users) if (u.isTenant && u.tenantId) tenantBalances[u.tenantId] = { balance: u.balance || 0, totalRecharged: u.totalRecharged || 0 };
+  const tenantBalances: Record<string, { balance: number; totalRecharged: number; aiTokens: TokenWallet }> = {};
+  for (const u of users) if (u.isTenant && u.tenantId) tenantBalances[u.tenantId] = { balance: u.balance || 0, totalRecharged: u.totalRecharged || 0, aiTokens: readTokens(u) };
 
   // Names of resellers, so the AllChat admin can see whose customer a user is
   const resellerNames: Record<string, string> = {};
@@ -241,6 +243,7 @@ export async function listUsers(scope: Scope) {
       hasRealToken: !!u.whatsappAccessToken,
       balance: sharedWallet ? sharedWallet.balance : u.balance || 0,
       totalRecharged: sharedWallet ? sharedWallet.totalRecharged : u.totalRecharged || 0,
+      aiTokens: sharedWallet ? sharedWallet.aiTokens : readTokens(u),
       pricePerMessage: u.pricePerMessage || 0.9,
       priceMarketing: u.priceMarketing ?? u.pricePerMessage ?? 0.9,
       priceUtility: u.priceUtility ?? 0.5,
@@ -398,6 +401,26 @@ export async function updateUser(scope: Scope, body: any) {
   await connectDB();
   const { userId, action } = body || {};
   const user: any = await loadInScope(scope, String(userId || ""));
+
+  // -------------------- Balance taken back, AI tokens given or taken back (AllChat admin only) --------------------
+  if (action === "takeBalance" || action === "aiTokens") {
+    if (scope.kind !== "admin") fail("Only the AllChat admin can do this.", 403);
+    if (user.parentTenantId) fail("This is a sub-user: they share the balance and AI tokens of their main account. Change them there.");
+    const id = String(user._id), n = Number(body.amount);
+    const done = (message: string) => logActivity({ userId: id, type: "account_changed", status: "success", actorName: actorOf(scope), message: `${message} (by ${actorOf(scope)})` });
+    if (action === "takeBalance") {
+      const amount = round2(n);
+      if (!(amount > 0 && amount <= 1e9)) fail("Write the amount to take away.");
+      const taken = await takeBackBalance(id, amount);
+      if (!taken) fail("Their balance is less than this amount.");
+      done(`Took back ₹${amount.toFixed(2)} of the balance`);
+    } else {
+      if (!Number.isInteger(n) || !n || Math.abs(n) > 1e10) fail("Write how many tokens.");
+      if (!(await changeTokens(id, n))) fail("They have fewer tokens than this.");
+      done(`${n > 0 ? "Gave" : "Took back"} ${Math.abs(n).toLocaleString("en-IN")} AI tokens`);
+    }
+    return { user: { _id: id, name: user.name }, resellerBalance: undefined };
+  }
   const reseller = scope.kind === "reseller" ? scope.reseller : null;
   const a = reseller ? resellerAllowances(reseller) : null;
 

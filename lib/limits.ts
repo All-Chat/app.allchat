@@ -95,6 +95,8 @@ const LABELS: Record<string, string> = {
   abTests: "campaign tests",
   leadAlerts: "new lead alerts",
   aiSources: "PDFs and websites for AI",
+  aiReplies: "AI replies on WhatsApp",
+  aiTokenBuys: "purchases of AI tokens",
   aiSocialReplies: "AI replies on Instagram and Facebook",
   aiVoiceNotes: "voice notes read by AI",
   commentWorkflows: "Instagram and Facebook workflow messages",

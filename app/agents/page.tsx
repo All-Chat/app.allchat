@@ -16,7 +16,9 @@ import { toast } from "react-toastify";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import AgentSources from "@/components/agents/AgentSources";
-import AiProvidersSection from "@/components/agents/AiProvidersSection";
+import AiTokens from "@/components/agents/AiTokens";
+import { walletChanged } from "@/components/NavWallet";
+import { VOICE_TIMES } from "@/lib/ai-token-price";
 
 /* =========================================================
    CONSTANTS
@@ -45,6 +47,7 @@ interface AgentForm {
   voiceNotes: boolean;
   details: string;
   greeting: string;
+  instructions: string;
   fallbackMessage: string;
 }
 
@@ -99,10 +102,7 @@ const TONES: { value: Tone; label: string; hint: string }[] = [
 ];
 
 const SOURCE_LABELS: Record<string, string> = {
-  smalltalk: "Everyday reply",
-  profile: "From business profile",
-  faq: "From your Q&A",
-  knowledge: "From knowledge base",
+  ai: "AI reply",
   fallback: "Fallback message",
 };
 
@@ -118,6 +118,7 @@ const EMPTY_FORM: AgentForm = {
   businessHours: "",
   details: "",
   greeting: "",
+  instructions: "",
   fallbackMessage: DEFAULT_FALLBACKS.english,
   channels: { whatsapp: true, facebook: false, instagram: false },
   voiceNotes: false,
@@ -188,6 +189,7 @@ export default function AgentsPage() {
   // Test chat
   const [testInput, setTestInput] = useState("");
   const [testing, setTesting] = useState(false);
+  const [testsDone, setTestsDone] = useState(0);
   const [testMessages, setTestMessages] = useState<{ from: "customer" | "agent"; text: string; source?: string }[]>([]);
   const testEndRef = useRef<HTMLDivElement>(null);
 
@@ -338,6 +340,7 @@ export default function AgentsPage() {
       businessHours: agent.businessHours || "",
       details: agent.details || "",
       greeting: agent.greeting || "",
+      instructions: agent.instructions || "",
       fallbackMessage: agent.fallbackMessage || "",
       channels: { whatsapp: agent.channels?.whatsapp !== false, facebook: agent.channels?.facebook === true, instagram: agent.channels?.instagram === true },
       voiceNotes: agent.voiceNotes === true,
@@ -423,6 +426,8 @@ export default function AgentsPage() {
       toast.error("Test failed. Please try again.");
     } finally {
       setTesting(false);
+      setTestsDone((x) => x + 1);
+      walletChanged();
     }
   };
 
@@ -511,6 +516,8 @@ export default function AgentsPage() {
             </div>
           </div>
 
+          <AiTokens refresh={testsDone} />
+
           {/* Limit bar */}
           {isLimitActive && (
             <div className={`rounded-xl p-3 flex items-center gap-3 text-sm border ${isAtLimit ? "bg-red-50 border-red-200 text-red-700" : usagePercent >= 80 ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-blue-50 border-blue-200 text-blue-600"}`}>
@@ -579,8 +586,12 @@ export default function AgentsPage() {
                   </div>
                 </Section>
 
+                <Section icon={Sparkles} title="Your prompt" description="Optional. Tell the agent in your own words how to behave. A longer prompt uses more input tokens with every answer.">
+                  <textarea aria-label="Your prompt" value={form.instructions} onChange={(e) => set("instructions", e.target.value)} rows={3} maxLength={3000} className={inputCls} style={{ resize: "vertical" }} placeholder="e.g. You are the sales assistant of our clinic. Always offer to book a visit." />
+                </Section>
+
                 {/* Business profile */}
-                <Section icon={Building2} title="Business profile" description="Basic information. The agent answers questions about contact, hours, address and website straight from here.">
+                <Section icon={Building2} title="Business profile" description="Basic information. The agent uses it for questions about contact, hours, address and website.">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <Field label="Business name">
                       <input type="text" value={form.businessName} onChange={(e) => set("businessName", e.target.value)} className={inputCls} placeholder="e.g. Sharma Dental Clinic" maxLength={120} />
@@ -647,7 +658,7 @@ export default function AgentsPage() {
                   <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {[
                       { title: "One topic per paragraph", text: "Leave a blank line between topics, so the agent finds the right part." },
-                      { title: "Q&A for exact answers", text: "Write Q: and A: on separate lines. Matching questions get your answer word for word." },
+                      { title: "Q&A for exact answers", text: "Write Q: and A: on separate lines. The agent answers matching questions with it." },
                       { title: "Facts only", text: "The agent only uses what is written here, so include prices and policies you want shared." },
                     ].map((t) => (
                       <div key={t.title} className="rounded-xl bg-slate-50 border border-slate-100 p-3">
@@ -675,7 +686,7 @@ export default function AgentsPage() {
                     <input type="checkbox" checked={form.voiceNotes} onChange={(e) => set("voiceNotes", e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-600" />
                     <span className="text-sm">
                       <b className="text-slate-800">Listen to voice notes</b>
-                      <span className="mt-0.5 block text-xs text-slate-500">The agent writes down what the customer said and answers it. This needs your own OpenAI or Gemini key, added on this page. The provider charges you a little for each voice note. Without a key, the fallback message is sent.</span>
+                      <span className="mt-0.5 block text-xs text-slate-500">The agent writes down what the customer said and answers it. Listening uses extra AI tokens: they count {VOICE_TIMES} times.</span>
                     </span>
                   </label>
                 </Section>
@@ -723,7 +734,7 @@ export default function AgentsPage() {
                     <div className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center shrink-0"><Bot size={18} /></div>
                     <div className="min-w-0">
                       <p className="text-sm font-bold truncate">{form.name || "Your agent"}</p>
-                      <p className="text-[11px] opacity-90 truncate">Test chat · not sent on WhatsApp</p>
+                      <p className="text-[11px] opacity-90 truncate">Test chat · not sent on WhatsApp, uses AI tokens</p>
                     </div>
                   </div>
                   {testMessages.length > 0 && (
@@ -789,7 +800,6 @@ export default function AgentsPage() {
                       <Send size={15} />
                     </button>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1.5 px-1">The first reply can take up to a minute while the AI model loads on the server.</p>
                 </div>
               </div>
 
@@ -812,9 +822,6 @@ export default function AgentsPage() {
               </div>
             </aside>
           </div>
-
-          {/* ======================= OWN AI PROVIDERS ======================= */}
-          <AiProvidersSection />
 
           {/* ======================= AGENT LIST ======================= */}
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm">

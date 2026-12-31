@@ -13,6 +13,7 @@ const TEXT_FIELDS = [
   'address',
   'businessHours',
   'greeting',
+  'instructions',
 ] as const;
 
 const MAX_LEN: Record<string, number> = {
@@ -26,6 +27,7 @@ const MAX_LEN: Record<string, number> = {
   address: 400,
   businessHours: 300,
   greeting: 600,
+  instructions: 3000,
 };
 
 export function pickAgentFields(body: any): Record<string, any> {
