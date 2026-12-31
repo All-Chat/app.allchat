@@ -13,7 +13,7 @@ export type ChatContext = {
   windowEndsAt: string | null;
   hasReplied: boolean;
   agentActive: boolean;
-  hasProvider: boolean;
+  hasAi: boolean;
   aiPaused: boolean;
   pausedByName: string;
   done?: boolean;
@@ -391,7 +391,7 @@ export function ComposerTools({
         <button onClick={() => setOpen((v) => !v)} className={`${chip} ${open ? "border-emerald-400 bg-emerald-50 text-emerald-700" : plain}`}><Zap size={13} /> Quick replies</button>
         <button onClick={() => setNoteMode(!noteMode)} aria-pressed={noteMode} className={`${chip} ${noteMode ? "border-yellow-400 bg-yellow-100 text-yellow-800" : plain}`}><StickyNote size={13} /> Private note</button>
         <button onClick={() => assist("reply")} disabled={!!busy || !context?.hasReplied} title="Writes a reply for you to check. It is not sent." className={`${chip} ${plain}`}>{busy === "reply" ? spin : <Sparkles size={13} />} Suggest reply</button>
-        {context?.hasProvider && text.trim().length > 3 && !text.startsWith("/") && (
+        {context?.hasAi && text.trim().length > 3 && !text.startsWith("/") && (
           <label className={`${chip} ${plain} relative`}>{busy === "improve" ? spin : <WandSparkles size={13} />} Improve my text
             <select disabled={!!busy} value="" aria-label="Improve my text" onChange={(e) => improve(e.target.value as "fix")} className="absolute inset-0 cursor-pointer opacity-0"><option value="" disabled>Improve my text</option><option value="fix">Correct mistakes</option><option value="friendly">Friendlier</option><option value="short">Shorter</option></select>
           </label>

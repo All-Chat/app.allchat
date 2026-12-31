@@ -22,7 +22,8 @@ import SheetMessage from "@/models/SheetMessage";
 import Agent from "@/models/Agent";
 import ChatSetting from "@/models/ChatSetting";
 import { captureAdReferral } from "@/lib/ad-referrals";
-import { getAgentResponse } from "@/lib/ai-agent";
+import { agentReply, aiReady } from "@/lib/ai";
+import { checkLimit, incrementUsage } from "@/lib/limits";
 import { whatsAppVoiceText } from "@/lib/voice-notes";
 import { HEALTH_FIELDS } from "@/lib/number-health";
 import { chargeNormalMessage } from "@/lib/normal-messages";
@@ -1178,6 +1179,11 @@ async function handleAIAgentMessage(
       return;
     }
 
+    if (!(await checkLimit(String(num.userId), "aiReplies")).allowed) {
+      console.log("[AI Agent] Limit of AI replies reached. Not replying.");
+      return;
+    }
+
     let { text } = parseMessage(msg);
 
     // A voice note: written down first, so the team can read it in the chat too
@@ -1197,8 +1203,9 @@ async function handleAIAgentMessage(
     let aiResponse = null;
 
     try {
-      if (text) aiResponse = await getAgentResponse(text, agent.toObject ? agent.toObject() : agent);
-    } catch (aiErr) {
+      if (text) aiResponse = await agentReply(num.userId, agent.toObject(), text);
+    } catch (aiErr: any) {
+      if (aiErr?.status === 402) return; // the tokens finished just now
       console.error(
         "❌ [AI Agent] Error fetching AI response:",
         aiErr
@@ -1252,6 +1259,7 @@ async function handleAIAgentMessage(
       "AI Agent Message Charge"
     );
 
+    incrementUsage(String(num.userId), "aiReplies").catch(() => {});
     console.log("[AI Agent] Reply sent successfully!");
   } catch (err) {
     console.error("❌ [AI Agent] Fatal Error in handler:", err);
@@ -1972,7 +1980,8 @@ export async function POST(req: NextRequest) {
               // "Pause AI" means a person is answering this chat; when the shop is closed the customer is told
               if (!(await isAiPaused(phoneNumberId, msg.from)))
                 for (const o of inTurn)
-                  if (await Agent.exists({ userId: o.userId, active: true, "channels.whatsapp": { $ne: false } })) return handleAIAgentMessage(msg, o, baseUrl);
+                  // Without AI tokens the agent is silent
+                  if ((await Agent.exists({ userId: o.userId, active: true, "channels.whatsapp": { $ne: false } })) && (await aiReady(o.userId))) return handleAIAgentMessage(msg, o, baseUrl);
               await sendAway(msg.from, inTurn).catch((e: any) => console.error("[WEBHOOK] away:", e?.message));
             });
           }

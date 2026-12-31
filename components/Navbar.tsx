@@ -25,6 +25,7 @@ import { toast } from "react-toastify";
 import { useSession, signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
 import DashboardSwitcher, { type Account } from "./DashboardSwitcher";
+import NavWallet, { useWallet } from "./NavWallet";
 import CommandPalette, { pushRecent } from "./CommandPalette";
 import { pageMeta } from "./navConfig";
 import { useBrand } from "./BrandProvider";
@@ -60,6 +61,7 @@ export default function Navbar() {
   const currentId = String((session?.user as any)?.id || "");
   const originalId = String((session?.user as any)?.originalId || currentId);
   const originalName = String((session?.user as any)?.originalName || "");
+  const left = useWallet(isLoggedIn ? currentId : "");
   const isSwitched = !!currentId && !!originalId && currentId !== originalId;
 
   useEffect(() => {
@@ -224,10 +226,12 @@ export default function Navbar() {
           <div className="ml-auto flex items-center gap-2">
             {isLoggedIn && (
               <>
+                <NavWallet left={left} />
+
                 {/* Search trigger */}
                 <button
                   onClick={() => setPaletteOpen(true)}
-                  className="hidden sm:flex items-center gap-2 h-9 w-56 xl:w-72 rounded-xl border border-slate-200 bg-slate-50/80 px-3 text-sm text-slate-400 hover:border-emerald-200 hover:bg-white"
+                  className="hidden sm:flex items-center gap-2 h-9 w-56 lg:w-40 xl:w-56 2xl:w-72 rounded-xl border border-slate-200 bg-slate-50/80 px-3 text-sm text-slate-400 hover:border-emerald-200 hover:bg-white"
                 >
                   <Search className="w-4 h-4" />
                   <span className="flex-1 text-left">Search…</span>
@@ -268,6 +272,7 @@ export default function Navbar() {
                         <p className="text-sm font-semibold text-slate-900 truncate">{userName}</p>
                         <p className="text-xs text-slate-500 truncate">{session?.user?.email}</p>
                       </div>
+                      <NavWallet left={left} inMenu />
                       {switchable.length > 1 && <DashboardSwitcher accounts={switchable} currentId={currentId} switchingTo={switchingTo} onSwitch={switchTo} />}
                       <MenuLink href="/settings" icon={Settings} label="Settings" />
                       <MenuLink href="/billing/history" icon={ReceiptText} label="Transactions" />

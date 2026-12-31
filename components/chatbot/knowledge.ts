@@ -903,6 +903,15 @@ The general process is:
 
 The number of AI Agents depends on your plan. If the agent limit is reached, delete an existing agent or contact the admin.
 
+AI TOKENS:
+Every AI answer uses AI tokens: input tokens for what the AI reads (the question and your business information) and output tokens for what it writes. Longer information and longer answers use more. Listening to a voice note counts 3 times. When the answer is not found at first in a big PDF or website, the AI reads more of it, which uses about 3 to 4 times more tokens for that reply. The test chat and the AI help in Live Chat use tokens too. No own AI key is needed.
+
+To buy AI tokens:
+Go to Settings -> Billing -> AI tokens. The tokens that are left are also shown in Automation -> AI Agent.
+Enter an amount from 500 rupees. It is taken from your balance: 500 rupees give 50 lakh tokens, 45 lakh input and 5 lakh output. This is enough for about 2,400 to 6,400 text replies, depending on how much business information the AI reads. If your balance is too small, first add balance in Settings -> Billing.
+
+When the input or the output tokens are finished, the AI stops answering your customers until you buy more. You get an alert before that and when it happens.
+
 LEAD MANAGEMENT:
 Lead Management helps you organise contacts and manage your sales pipeline.
 

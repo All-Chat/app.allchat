@@ -7,9 +7,6 @@
 export const CONTROLLED_APPS: { id: string; name: string; group: string }[] = [
   { id: "shopify", name: "Shopify", group: "E-commerce" },
   { id: "woocommerce", name: "WooCommerce", group: "E-commerce" },
-  { id: "openai", name: "OpenAI (own key)", group: "AI" },
-  { id: "claude", name: "Anthropic Claude", group: "AI" },
-  { id: "gemini", name: "Google Gemini", group: "AI" },
   { id: "zoom", name: "Zoom", group: "Calendar & Meetings" },
   { id: "google-meet", name: "Google Meet", group: "Calendar & Meetings" },
   { id: "google-calendar", name: "Google Calendar", group: "Calendar & Meetings" },

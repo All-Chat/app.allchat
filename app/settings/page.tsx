@@ -15,6 +15,8 @@ import ChangePasswordCard from "@/components/ChangePasswordCard";
 import DeleteAccountCard from "@/components/DeleteAccountCard";
 import SecurityCard from "@/components/SecurityCard";
 import AddBalanceCard from "@/components/AddBalanceCard";
+import { walletChanged } from "@/components/NavWallet";
+import AiTokens from "@/components/agents/AiTokens";
 import NumberSetupSteps from "@/components/NumberSetupSteps";
 import PlanBar from "@/components/PlanBar";
 import PlanCard from "@/components/PlanCard";
@@ -855,7 +857,8 @@ const handleEmbeddedSignup = () => {
                         : "You can't send messages right now. Please recharge your account."}
                   </p>
                 </div>
-                <AddBalanceCard key={planPaid} onAdded={fetchSettings} />
+                <AiTokens buy onBought={fetchSettings} />
+                <AddBalanceCard key={planPaid} onAdded={() => { fetchSettings(); walletChanged(); }} />
               </section>
 
               <section hidden={tab !== "alerts"}><AlertSettingsCard /></section>

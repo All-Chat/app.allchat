@@ -2,6 +2,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
+import GiveTake from "@/components/admin/GiveTake";
+import { walletChanged } from "@/components/NavWallet";
+import { TOKENS_PER_RUPEE } from "@/lib/ai-token-price";
 import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import Link from "next/link";
@@ -64,6 +67,8 @@ type EditTab = "overview" | "billing" | "plan" | "account" | "credentials" | "fe
  *     No White Label / Reseller tabs, no configuration requests; prices can't go below
  *     the reseller's own and recharges come out of the reseller's wallet (checked on the server).
  */
+const tokensLeft = (u: any) => (u.aiTokens?.input || 0) + (u.aiTokens?.output || 0);
+
 /** The least a user may add at once: the usual amount, any amount, or one the admin types. */
 function MinRecharge({ value, busy, onSave }: { value: number; busy: boolean; onSave: (n: number) => void }) {
   const [own, setOwn] = useState(value > 1 ? String(value) : "");
@@ -88,7 +93,7 @@ function MinRecharge({ value, busy, onSave }: { value: number; busy: boolean; on
 type AreaId = "money" | "plan" | "login" | "business" | "features" | "team" | "partner";
 /** What can be changed for one user, in a few plain groups. A group with more than one section shows them as tabs. */
 const AREAS: { id: AreaId; label: string; hint: string; icon: any }[] = [
-  { id: "money", label: "Balance and prices", hint: "Add balance and set what a message costs.", icon: Wallet },
+  { id: "money", label: "Balance and prices", hint: "Give or take away balance and AI tokens, and set what a message costs.", icon: Wallet },
   { id: "plan", label: "Plan", hint: "Which plan, and until when.", icon: CalendarDays },
   { id: "features", label: "Features", hint: "Switch features on or off and set limits.", icon: Gauge },
   { id: "login", label: "Login and WhatsApp", hint: "Name, password and WhatsApp number.", icon: KeyRound },
@@ -98,7 +103,7 @@ const AREAS: { id: AreaId; label: string; hint: string; icon: any }[] = [
 ];
 type Section = { id: EditTab; area: AreaId; label: string; hint: string; adminOnly?: boolean };
 const SECTIONS: Section[] = [
-  { id: "billing", area: "money", label: "Balance and prices", hint: "Add balance and set the price of a message." },
+  { id: "billing", area: "money", label: "Balance and prices", hint: "Give or take away balance and AI tokens, and set the price of a message." },
   { id: "msgBilling", area: "money", label: "Normal messages", hint: "Charge for messages that are not templates, or give free ones." },
   { id: "logs", area: "money", label: "History", hint: "When balance was added, and how much." },
   { id: "plan", area: "plan", label: "Plan", hint: "How long they can use the account." },
@@ -149,7 +154,6 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
 
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editTab, setEditTab] = useState<EditTab>("overview");
-  const [editRecharge, setEditRecharge] = useState("");
   const [editPlanDuration, setEditPlanDuration] = useState("1mo");
   const [editPlanId, setEditPlanId] = useState("");
   const [plans, setPlans] = useState<{ id: string; name: string; price: number }[]>([]);
@@ -377,7 +381,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     setEditMaxCountries(user.maxEnabledCountries?.toString() || "0");
     setEditEnabledCountries(user.enabledCountries || []);
 
-    setEditRecharge(""); setEditPlanDuration(user.planDuration || "1mo"); setEditPlanId(""); setEditCustomDuration(""); setEditSuspendReason("");
+    setEditPlanDuration(user.planDuration || "1mo"); setEditPlanId(""); setEditCustomDuration(""); setEditSuspendReason("");
     setEditName(user.name || ""); setEditPassword(""); setEditPhoneNumberId(user.whatsappPhoneNumberId || "");
     setEditWabaId(user.wabaId || ""); setEditAccessToken("");
     setShowPassword(false); setShowAccessToken(false);
@@ -449,14 +453,14 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
     }
   };
 
-  const saveUser = async (userId: string, action: string, extraData?: any) => {
+  const saveUser = async (userId: string, action: string, extraData?: any): Promise<boolean> => {
     setSaving(userId + action);
     try {
       const { addBalance, ...extra } = extraData || {};
       const body: any = { userId, action, ...extra };
 
       // Adding balance and saving prices are two different buttons
-      if (addBalance) body.rechargeAmount = Number(editRecharge);
+      if (addBalance) body.rechargeAmount = addBalance;
       else if (action === "billing") {
 
         body.maxEnabledCountries = Number(editMaxCountries) || 0;
@@ -503,14 +507,16 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
       const data = await res.json();
       if (data.success) {
         if (isReseller && data.resellerBalance !== undefined) setResellerInfo((r: any) => (r ? { ...r, balance: data.resellerBalance } : r));
-        toast.success(addBalance ? `${formatINR(Number(editRecharge))} added to ${data.user.name}` : action === "disconnectGoogle" ? "Google account disconnected for this user." : `Saved for ${data.user.name}`);
-        if (addBalance) setEditRecharge("");
+        toast.success(addBalance ? `${formatINR(addBalance)} given to ${data.user.name}` : action === "takeBalance" ? `${formatINR(extra.amount)} taken from ${data.user.name}` : action === "aiTokens" ? `${Math.abs(extra.amount).toLocaleString("en-IN")} AI tokens ${extra.amount > 0 ? "given to" : "taken from"} ${data.user.name}` : action === "disconnectGoogle" ? "Google account disconnected for this user." : `Saved for ${data.user.name}`);
         if (action === "panelPassword") setEditPanelPassword("");
         if (action === "credentials") { setEditPassword(""); setEditAccessToken(""); }
         if (action === "suspend") setEditSuspendReason("");
-        fetchUsers();
+        await fetchUsers();
+        if (addBalance || action === "takeBalance" || action === "aiTokens") walletChanged();
+        return true;
       } else { toast.error(data.message || "Failed to update"); }
     } catch { toast.error("Error updating user"); } finally { setSaving(null); }
+    return false;
   };
 
   // ---------- Reseller guard rails (the server enforces the same rules) ----------
@@ -649,6 +655,10 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                 <p className="text-sm text-slate-500">{user.parentTenantId ? "Shared balance" : "Balance"}</p>
                 <p className={`text-2xl font-bold tabular-nums ${(user.balance || 0) <= 0 ? "text-red-600" : "text-slate-900"}`}>{formatINR(user.balance || 0)}</p>
               </div>
+              <div className="text-left sm:text-right">
+                <p className="text-sm text-slate-500">AI tokens</p>
+                <p className={`text-2xl font-bold tabular-nums ${tokensLeft(user) <= 0 ? "text-red-600" : "text-slate-900"}`}>{tokensLeft(user).toLocaleString("en-IN")}</p>
+              </div>
               <button onClick={() => openDashboard(user)} disabled={!!openingId} title="No password needed" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{openingId === user._id ? <Loader2 size={16} className="animate-spin" /> : <ExternalLink size={16} />} Open their dashboard</button>
             </header>
 
@@ -690,27 +700,41 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                         {/* ==================== BALANCE AND PRICES ==================== */}
                         {editTab === "billing" && (
                           <div className="max-w-3xl space-y-5">
-                            <div className="rounded-xl border border-slate-200 bg-white p-5">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-base font-bold text-slate-900">Add balance</p>
-                                <p className="text-sm text-slate-500">Now: <b className={`text-lg ${(user.balance || 0) <= 0 ? "text-red-600" : "text-slate-900"}`}>{formatINR(user.balance || 0)}</b></p>
+                            {user.parentTenantId ? (
+                              <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
+                                <p>Balance: <b className="text-slate-900">{formatINR(user.balance || 0)}</b> · AI tokens: <b className="text-slate-900">{tokensLeft(user).toLocaleString("en-IN")}</b></p>
+                                <p className="mt-1">This is a sub-user and shares the balance and AI tokens of its main account. Change them there.</p>
                               </div>
-                              {user.parentTenantId ? (
-                                <p className="mt-2 text-sm text-slate-500">This is a sub-user and shares the balance of its main account. Add the balance there.</p>
-                              ) : (
-                                <>
-                                  <div className="mt-3 flex flex-wrap gap-2">
-                                    {[500, 1000, 5000, 10000].map(a => <button key={a} type="button" onClick={() => setEditRecharge(String(a))} aria-pressed={Number(editRecharge) === a} className={`rounded-xl border px-4 py-2.5 text-sm font-semibold ${Number(editRecharge) === a ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"}`}>₹{a.toLocaleString("en-IN")}</button>)}
-                                  </div>
-                                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                                    <input type="number" min="0" value={editRecharge} onChange={e => setEditRecharge(e.target.value)} placeholder="Other amount" aria-label="Amount to add in rupees" className="w-44 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-bold outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20" />
-                                    <SaveButton label={Number(editRecharge) > 0 ? `Add ${formatINR(Number(editRecharge))}` : "Add balance"} busy={saving === user._id + "billing"} disabled={!(Number(editRecharge) > 0)} onClick={() => { if (window.confirm(`Add ${formatINR(Number(editRecharge))} to ${user.name}?`)) saveUser(user._id, "billing", { addBalance: true }); }} />
-                                  </div>
-                                  {Number(editRecharge) > 0 && <p className="mt-2 text-sm text-slate-500">New balance: <b className="text-emerald-700">{formatINR((user.balance || 0) + Number(editRecharge))}</b></p>}
-                                  {isReseller && resellerInfo && <p className="mt-2 text-sm text-amber-700">This is taken from your wallet. You have {formatINR(resellerInfo.balance || 0)}.</p>}
-                                </>
-                              )}
-                            </div>
+                            ) : (
+                              <>
+                                <GiveTake
+                                  key={`${user._id}-balance`} title="Balance" now={user.balance || 0} show={formatINR} userName={user.name} canTake={!isReseller}
+                                  presets={[500, 1000, 5000, 10000]} presetLabel={(n) => `₹${n.toLocaleString("en-IN")}`} inputLabel="Amount in rupees"
+                                  busy={saving === user._id + "billing" || saving === user._id + "takeBalance"}
+                                  onSave={(n, take) => (take ? saveUser(user._id, "takeBalance", { amount: n }) : saveUser(user._id, "billing", { addBalance: n }))}
+                                  hint={(_, take) => take
+                                    ? <p className="mt-2 text-sm text-slate-500">What you gave gets smaller in their transactions: ₹1,000 given and ₹500 taken away shows as one line of ₹500. Money they paid online is never changed. If you take more than you gave, that part shows as &quot;Balance taken back by admin&quot;.</p>
+                                    : isReseller && resellerInfo ? <p className="mt-2 text-sm text-amber-700">This is taken from your wallet. You have {formatINR(resellerInfo.balance || 0)}.</p> : null}
+                                />
+                                {isReseller ? (
+                                  <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">AI tokens left: <b className="text-slate-900">{tokensLeft(user).toLocaleString("en-IN")}</b>. They buy them with their balance in Settings.</p>
+                                ) : (
+                                  <GiveTake
+                                    key={`${user._id}-tokens`} title="AI tokens" now={tokensLeft(user)} show={(n) => n.toLocaleString("en-IN")} userName={user.name} canTake whole
+                                    presets={[1_000_000, 5_000_000, 10_000_000]} presetLabel={(n) => (n >= 10_000_000 ? `${n / 10_000_000} crore` : `${n / 100_000} lakh`)} inputLabel="Number of AI tokens"
+                                    busy={saving === user._id + "aiTokens"}
+                                    onSave={(n, take) => saveUser(user._id, "aiTokens", { amount: take ? -n : n })}
+                                    hint={(n, take) => (
+                                      <p className="mt-2 text-sm text-slate-500">
+                                        {(user.aiTokens?.input || 0).toLocaleString("en-IN")} input and {(user.aiTokens?.output || 0).toLocaleString("en-IN")} output left. Used so far: {((user.aiTokens?.usedInput || 0) + (user.aiTokens?.usedOutput || 0)).toLocaleString("en-IN")}.
+                                        {!take && " Tokens you give are free for them and don't touch their balance."}
+                                        {n > 0 && !take && ` They would pay ${formatINR(n / (TOKENS_PER_RUPEE.input + TOKENS_PER_RUPEE.output))} for these.`}
+                                      </p>
+                                    )}
+                                  />
+                                )}
+                              </>
+                            )}
                             {!isReseller && !user.parentTenantId && (
                               <div className="rounded-xl border border-slate-200 bg-white p-5">
                                 <p className="text-base font-bold text-slate-900">Can they add balance themselves?</p>
@@ -1125,7 +1149,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             <div className="p-4 bg-white rounded-xl border border-slate-200">
                               <p className="text-base font-bold text-slate-900">Apps this customer can use</p>
                               <p className="text-sm text-slate-500 mt-0.5 mb-4">
-                                Blocked apps show as &quot;not available&quot; on the customer&apos;s Integrations page, can&apos;t be connected, and stop working if already connected (store messages, meeting links, own AI keys, Google Contacts / Drive, form and automation hooks). Sub-users get the same blocks as their main account.
+                                Blocked apps show as &quot;not available&quot; on the customer&apos;s Integrations page, can&apos;t be connected, and stop working if already connected (store messages, meeting links, Google Contacts / Drive, form and automation hooks). Sub-users get the same blocks as their main account.
                               </p>
                               {(!isReseller || resellerInfo?.restApi) && (
                                 <label className={`mb-4 flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 ${editRestApi ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-slate-50"}`}>
@@ -1344,7 +1368,7 @@ export default function AdminPanel({ mode = "admin" }: { mode?: "admin" | "resel
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div>
                                 <p className="text-base font-bold text-slate-900 flex items-center gap-2"><History size={16} /> All recharges</p>
-                                <p className="text-sm text-slate-500 mt-0.5">Every time balance was added.</p>
+                                <p className="text-sm text-slate-500 mt-0.5">Every time balance was added. What you take away from it is already subtracted.</p>
                               </div>
                               <div className="relative w-full sm:w-72">
                                 <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />

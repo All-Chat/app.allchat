@@ -7,7 +7,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, Plug } from "lucide-react";
 
-const AI_NAMES: Record<string, string> = { openai: "OpenAI", claude: "Anthropic Claude", gemini: "Google Gemini" };
 const MEET_NAMES: Record<string, string> = { zoom: "Zoom", google: "Google", outlook: "Outlook / Microsoft 365" };
 const HOOK_NAMES: Record<string, string> = {
   zapier: "Zapier", make: "Make", pabbly: "Pabbly Connect", n8n: "n8n", "google-forms": "Google Forms", typeform: "Typeform", jotform: "Jotform",
@@ -40,7 +39,7 @@ export default function ConnectedAppsAdminCard({ userId }: { userId: string }) {
       </div>
     );
 
-  const none = !d.stores?.length && !d.ai?.length && !d.meetings?.length && !d.hooks?.length && !d.apiKeys;
+  const none = !d.stores?.length && !d.meetings?.length && !d.hooks?.length && !d.apiKeys;
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -54,15 +53,6 @@ export default function ConnectedAppsAdminCard({ userId }: { userId: string }) {
           {d.stores.map((s: any) => (
             <Row key={s.url} name={`${s.platform === "shopify" ? "Shopify" : "WooCommerce"} · ${s.name}`} sub={`${s.orders} orders · ${s.messages} WhatsApp sent · ${s.cartsRecovered} carts recovered · ${s.messagesOn} messages on`} error={s.lastError}>
               <Pill on={s.enabled && s.status === "ACTIVE"}>{!s.enabled ? "Off" : s.status === "ACTIVE" ? "Active" : "Error"}</Pill>
-            </Row>
-          ))}
-        </Section>
-      )}
-      {d.ai?.length > 0 && (
-        <Section title="Own AI keys (AI Agent)">
-          {d.ai.map((a: any) => (
-            <Row key={a.provider} name={AI_NAMES[a.provider] || a.provider} sub={`${a.model} · key ${a.keyHint}`}>
-              <Pill on={a.enabled}>{a.enabled ? "Replying" : "Saved"}</Pill>
             </Row>
           ))}
         </Section>
