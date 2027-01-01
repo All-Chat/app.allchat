@@ -1,6 +1,6 @@
 import CounterScreen from "@/components/qr/CounterScreen";
 
-export const metadata = { title: "Counter code | All Chat CRM" };
+export const metadata = { title: "Counter code | Allchat CRM" };
 
 export default async function Page({ params }) {
   const { slug } = await params;

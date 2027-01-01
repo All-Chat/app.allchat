@@ -34,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const icon = brand.faviconUrl || "/icon.png";
   return {
     title: {
-      default: brand.isWhiteLabel ? brand.appTitle : "All Chat CRM - WhatsApp Automation",
+      default: brand.isWhiteLabel ? brand.appTitle : "Allchat CRM - WhatsApp Automation",
       template: `%s | ${brand.appTitle}`,
     },
     description: brand.isWhiteLabel

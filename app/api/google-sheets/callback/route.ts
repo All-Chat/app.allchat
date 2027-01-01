@@ -49,7 +49,7 @@ export async function GET(req: Request) {
     // 4. Create Google Sheet
     const sheet = await drive.files.create({
       requestBody: {
-        name: `${brand.isWhiteLabel ? brand.name : "All Chat CRM"} - Campaign Reports`,
+        name: `${brand.isWhiteLabel ? brand.name : "Allchat CRM"} - Campaign Reports`,
         mimeType: "application/vnd.google-apps.spreadsheet",
       },
     });

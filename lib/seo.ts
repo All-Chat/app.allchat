@@ -16,7 +16,7 @@ export async function siteHere() {
 /** `own`: the page speaks about AllChat, so it stays closed for Google on the domain of a client. */
 export async function pageMeta(path: string, { title, description, own = false }: { title?: string; description?: string; own?: boolean } = {}): Promise<Metadata> {
   const brand = await brandHere(), site = await siteHere(), url = path === "/" ? site : site + path;
-  const full = title ? `${title} | ${brand.appTitle}` : brand.isWhiteLabel ? brand.appTitle : "All Chat CRM - WhatsApp Automation";
+  const full = title ? `${title} | ${brand.appTitle}` : brand.isWhiteLabel ? brand.appTitle : "Allchat CRM - WhatsApp Automation";
   const about = description || (brand.isWhiteLabel ? `${brand.name} — WhatsApp marketing and CRM` : "Automate WhatsApp Marketing with AI Powered CRM");
   const image = site + (brand.isWhiteLabel ? "/api/app-icon?size=512" : "/app-icons/allchat-512.png");
   return {

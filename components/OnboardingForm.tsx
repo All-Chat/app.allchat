@@ -13,6 +13,7 @@ const name = "block text-sm font-semibold text-slate-700";
 
 export default function OnboardingForm() {
   const brand = useBrand();
+  const brandName = brand.isWhiteLabel ? brand.name : "Allchat";
   const [a, setA] = useState<Answers>({ country: "India" });
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<Record<string, File | undefined>>({});
@@ -107,9 +108,8 @@ export default function OnboardingForm() {
 
   const problem = (key: string) => error.key === key && error.message && <p id={`e-${key}`} role="alert" className="mt-1.5 text-sm font-medium text-red-600">{error.message}</p>;
   const question = (f: Field) => {
-    const label = <>{f.label}{f.optional && <span className="font-normal text-slate-500"> (optional)</span>}</>;
     const below = <>{f.hint && <p id={`h-${f.key}`} className="mt-1.5 text-xs text-slate-500">{f.hint}</p>}{problem(f.key)}</>;
-    return <div key={f.key} className={f.type === "area" ? "sm:col-span-2" : ""}><label htmlFor={`q-${f.key}`} className={name}>{label}</label>{input(f)}{below}</div>;
+    return <div key={f.key} className={f.type === "area" ? "sm:col-span-2" : ""}><label htmlFor={`q-${f.key}`} className={name}>{f.label}</label>{input(f)}{below}</div>;
   };
 
   if (sent) return (
@@ -125,7 +125,7 @@ export default function OnboardingForm() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
       <form noValidate onSubmit={send} className="mx-auto max-w-3xl">
-        <p className="text-sm font-bold text-emerald-700">{brand.name}</p>
+        <p className="text-sm font-bold text-emerald-700">{brandName}</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">WhatsApp onboarding form</h1>
         <p className="mt-2 text-sm text-slate-600">We need these details to connect your number to WhatsApp Business. Never write a password, PIN or code in this form.</p>
         {SECTIONS.map((s, i) => (
@@ -138,7 +138,7 @@ export default function OnboardingForm() {
         <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
           <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-700">
             <input id="q-agree" type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); if (error.key === "agree") setError({ key: "", message: "" }); }} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" />
-            <span>The details are correct, I may give them for this business, and {brand.name} may use them to set up WhatsApp. See the <a href="/privacy" target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 underline">Privacy Policy</a>.</span>
+            <span>The details are correct, I may give them for this business, and {brandName} may use them to set up WhatsApp. See the <a href="/privacy" target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 underline">Privacy Policy</a>.</span>
           </label>
           {problem("agree")}
           {!error.key && error.message && <p role="alert" className="mt-3 text-sm font-medium text-red-600">{error.message}</p>}
