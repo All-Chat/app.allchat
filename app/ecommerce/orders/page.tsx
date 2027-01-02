@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Sidebar from '@/components/Sidebar'
 import MessageContactButton from '@/components/MessageContactButton'
-import { AlertCircle, ChevronRight, Loader2, MapPin, Package, RefreshCw, Search, Settings, ShoppingCart, X } from 'lucide-react'
+import { AlertCircle, ChevronRight, Loader2, MapPin, Package, RefreshCw, Search, Settings, Truck, ShoppingCart, X } from 'lucide-react'
 
 type Order = {
   _id: string
@@ -111,7 +111,13 @@ export default function OrdersPage() {
                 Orders from the WhatsApp cart. Customers share their address and choose COD or online payment in chat.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/ecommerce/shipping"
+                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                <Truck size={16} /> Shipping apps
+              </Link>
               <Link
                 href="/ecommerce/orders/settings"
                 className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"

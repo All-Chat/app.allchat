@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, accountToken, graph, requirePage, requireCan, getAccount, MetaError } from "@/lib/meta-social";
+import { metaRoute, accountToken, graph, requirePage, requireCan, getAccount, MetaError, withPermission } from "@/lib/meta-social";
 import SocialPost from "@/models/SocialPost";
 
 export const runtime = "nodejs";
@@ -216,7 +216,8 @@ export const DELETE = metaRoute(async (actor, req: Request) => {
   const acc: any = await getAccount(actor.ownerId, String(u.searchParams.get("accountId")));
   const where = acc.platform === "instagram" ? "Instagram" : "Facebook";
   try {
-    await graph(`/${id}`, { token: accountToken(acc), method: "DELETE" });
+    const del = () => graph(`/${id}`, { token: accountToken(acc), method: "DELETE" });
+    await (acc.platform === "instagram" ? withPermission("instagram_manage_contents", del) : del());
   } catch (e: any) {
     throw new MetaError(`${where} didn't allow the delete (${e.message}). You can delete it in the ${where} app.`, e.status && e.status < 500 ? 400 : 502);
   }

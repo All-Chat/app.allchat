@@ -70,6 +70,8 @@ export const LIMIT_RESOURCE_DEFS = [
   { key: "socialPosts", label: "Social Posts", group: "Social & Meta Ads", description: "Posts, reels and stories published or scheduled (drafts are free)" },
   { key: "socialReplies", label: "Inbox & Comment Replies", group: "Social & Meta Ads", description: "Messenger / Instagram DM replies and comment replies sent from AllChat" },
   { key: "commentWorkflows", label: "Instagram & Facebook Workflow Messages", group: "Social & Meta Ads", description: "Messages and comment answers sent by workflows, e.g. comment to message" },
+  { key: "messengerOffers", label: "Messenger Offers", group: "Social & Meta Ads", description: "Offers sent to people who asked for them in Messenger. Meta charges the customer's own ad account" },
+  { key: "messengerUpdates", label: "Messenger Updates", group: "Social & Meta Ads", description: "Order and appointment updates sent in Messenger with a template" },
   { key: "metaAdCampaigns", label: "Meta Ad Campaigns", group: "Social & Meta Ads", description: "Facebook & Instagram ad campaigns created from AllChat" },
   { key: "leadWhatsApp", label: "Lead Ads WhatsApp Messages", group: "Social & Meta Ads", description: "Automatic or manual WhatsApp messages sent to Lead Ads leads (wallet is charged as well)" },
   { key: "messageAlerts", label: "New Message Alerts", group: "Live Chat", description: "Sound and pop-up when a customer writes (0 = off, any other number = on)" },

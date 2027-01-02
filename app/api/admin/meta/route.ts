@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   const userId = new URL(req.url).searchParams.get("userId") || "";
   if (!mongoose.isValidObjectId(userId)) return Response.json({ error: "Bad userId" }, { status: 400 });
 
-  const conn: any = await MetaConnection.findOne({ userId }).lean();
+  const conn: any = await MetaConnection.findOne({ userId, status: { $ne: "DISCONNECTED" } }).lean();
   const since30 = new Date(Date.now() - 30 * 86400000);
   const [accounts, posts30, scheduled, convs, leads, leads30] = await Promise.all([
     MetaSocialAccount.find({ userId }).select("platform name username enabled status webhookSubscribed followers lastError").lean(),
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
   ]);
   const granted: string[] = conn?.scopes || [];
   return Response.json({
-    connected: !!conn,
+    connected: !!conn || accounts.length > 0,
     connection: conn
       ? {
           status: conn.status,
@@ -70,7 +70,7 @@ export async function DELETE(req: Request) {
   if (!session) return Response.json({ error: "Admin access required" }, { status: 403 });
   const userId = new URL(req.url).searchParams.get("userId") || "";
   if (!mongoose.isValidObjectId(userId)) return Response.json({ error: "Bad userId" }, { status: 400 });
-  await disconnect(userId);
+  await disconnect(userId, true);
   logActivity({ userId, type: "integration", status: "info", message: `Facebook & Instagram disconnected by the AllChat admin`, actorName: session.user?.name || "admin" });
   return Response.json({ success: true });
 }

@@ -14,12 +14,8 @@
    ============================================================================ */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import mongoose from "mongoose";
 
-import { connectDB } from "@/lib/mongodb";
-import { orderMatch } from "@/lib/number-owners";
-import { authOptions } from "@/lib/auth";
+import { loadOrder } from "@/lib/order-access";
 import Order from "@/models/Order";
 import Message from "@/models/Message";
 import {
@@ -40,24 +36,9 @@ function ev(type: string, text: string, by: string) {
   return { at: new Date(), type, text, by };
 }
 
-async function load(context: { params: Promise<{ id: string }> }) {
-  const session = await getServerSession(authOptions);
-  const userId = (session?.user as any)?.id?.toString() || null;
-  const { id } = await context.params;
-  if (!userId) return { error: NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 }) };
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return { error: NextResponse.json({ success: false, message: "Invalid order." }, { status: 400 }) };
-  }
-  await connectDB();
-  const order: any = await Order.findOne({ $and: [{ _id: id }, await orderMatch(userId)] }).lean();
-  if (!order) return { error: NextResponse.json({ success: false, message: "Order not found." }, { status: 404 }) };
-  // An order on a shared number keeps the settings and stock of the dashboard that received it
-  return { userId: String(order.userId), order };
-}
-
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
-    const { error, order, userId } = await load(context);
+    const { error, order, userId } = await loadOrder(context);
     if (error) return error;
     const messages = await Message.find({ userId, phone: order.phone, createdAt: { $gte: new Date(new Date(order.createdAt).getTime() - 3600e3) } })
       .select("text direction status createdAt messageType error")
@@ -73,7 +54,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
-    const { error, order, userId } = await load(context);
+    const { error, order, userId } = await loadOrder(context);
     if (error) return error;
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || "");

@@ -489,6 +489,7 @@ export default function SocialInboxPage() {
                   v={win?.canSend ? (win.mode === "standard" ? `Yes · ${timeLeft(win.msLeft)} left` : `Human agent · ${timeLeft(win.msLeft)}`) : "No — window closed"}
                 />
               </dl>
+              <ChatActions key={conv.id} conv={conv} canAsk={win?.mode === "standard"} show={show} />
               <div className="mt-6 rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
                 Meta&apos;s rules: businesses may reply freely for 24 hours after a customer&apos;s message, and for up to 7 days as a human agent.
               </div>
@@ -497,6 +498,65 @@ export default function SocialInboxPage() {
         </div>
       )}
     </MetaPage>
+  );
+}
+
+/** Tell Meta about a sale or lead from this chat, and ask a Messenger customer if they want offers. */
+function ChatActions({ conv, canAsk, show }: { conv: any; canAsk: boolean; show: (m: string, t?: "success" | "error") => void }) {
+  const [open, setOpen] = useState<"" | "sale" | "ask">("");
+  const [event, setEvent] = useState("Purchase");
+  const [value, setValue] = useState("");
+  const [currency, setCurrency] = useState("INR");
+  const [title, setTitle] = useState("Get our offers in Messenger");
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      if (open === "sale") await api("/api/meta/sales", { method: "POST", json: { conversationId: conv.id, event, value: Number(value), currency, key } });
+      else await api("/api/meta/messenger-offers", { method: "POST", json: { conversationId: conv.id, title } });
+      show(open === "sale" ? "Meta was told." : "Asked. They are added when they tap the button.");
+      setOpen("");
+      setValue("");
+      setKey(crypto.randomUUID());
+    } catch (err: any) {
+      show(err.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-6 space-y-2">
+      <button onClick={() => setOpen(open === "sale" ? "" : "sale")} aria-expanded={open === "sale"} className={`${btn.secondary} w-full`}>Add a sale or lead</button>
+      {conv.platform === "facebook" && canAsk && (
+        <button onClick={() => setOpen(open === "ask" ? "" : "ask")} aria-expanded={open === "ask"} className={`${btn.secondary} w-full`}>Ask to get offers</button>
+      )}
+      {open && (
+        <form onSubmit={submit} className="space-y-2 rounded-xl bg-slate-50 p-3">
+          {open === "sale" ? (
+            <>
+              <select value={event} onChange={(e) => setEvent(e.target.value)} aria-label="Sale or lead" className={input}>
+                <option value="Purchase">Sale</option>
+                <option value="LeadSubmitted">Lead</option>
+              </select>
+              {event === "Purchase" && (
+                <div className="flex gap-2">
+                  <input required type="number" min="0.01" step="any" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Amount" aria-label="Amount" className={input} />
+                  <input required maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} aria-label="Currency" className={`${input} w-20`} />
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">This tells Meta that this person bought, so your ads find more buyers.</p>
+            </>
+          ) : (
+            <input required maxLength={65} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="What they will get" className={input} />
+          )}
+          <button disabled={busy} className={`${btn.primary} w-full`}>{busy && <Spinner />} {open === "sale" ? "Save" : "Ask"}</button>
+        </form>
+      )}
+    </div>
   );
 }
 

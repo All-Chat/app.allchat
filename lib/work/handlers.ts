@@ -22,6 +22,7 @@ const JOBS: Record<string, Record<string, (d: any) => Promise<unknown>>> = {
   },
   social: {
     publish: async (d) => (await import("@/lib/meta-publish")).publishPost(d.postId),
+    offer: async (d) => (await import("@/lib/messenger-messages")).sendOffer(d.offerId),
   },
   telegram: {
     broadcast: async (d) => (await import("@/lib/telegram-broadcast")).runBroadcast(d.id),
@@ -136,7 +137,8 @@ export async function runCategory(id: string, lead: boolean, onWork?: (w: boolea
     }
     case "ecommerce": {
       const n = await runJobs("ecommerce", 1, onWork);
-      return n + (lead ? await nowAndThen("carts", 60_000, async () => (await import("@/lib/stores/service")).runDueCartReminders()) : 0);
+      return n + (lead ? await nowAndThen("carts", 60_000, async () => (await import("@/lib/stores/service")).runDueCartReminders()) : 0)
+        + (lead ? await nowAndThen("parcels", 60_000, async () => (await import("@/lib/shipping/service")).followParcels()) : 0);
     }
     case "followups":
       if (lead) await nowAndThen("later-chats", 20_000, async () => (await import("@/lib/chat-jobs")).wakeChats().catch((e: any) => (console.error("[later]", e?.message), 0)));

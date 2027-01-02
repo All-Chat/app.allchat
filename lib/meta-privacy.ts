@@ -55,21 +55,44 @@ async function connectedWith(fbUserId: string, appId: string): Promise<string[]>
   return conns.filter((c) => appOfSealed(c.accessToken) === appId).map((c) => c.userId);
 }
 
+/** Instagram accounts this login connected on their own, without a Facebook Page. */
+async function instagramOf(loginId: string, appId: string) {
+  const list = await MetaSocialAccount.find({ igLoginId: loginId }).select("userId accountId accessToken").lean();
+  return list.filter((a) => appOfSealed(a.accessToken) === appId);
+}
+
 /** Remove AllChat's access tokens for this Facebook user (posting, inbox and ads stop). */
 export async function forgetTokens(fbUserId: string, appId: string) {
   const ownerIds = await connectedWith(fbUserId, appId);
+  const alone = await instagramOf(fbUserId, appId);
+  if (alone.length) await MetaSocialAccount.deleteMany({ _id: { $in: alone.map((a) => a._id) } });
   if (ownerIds.length) {
-    await Promise.all([MetaConnection.deleteMany({ userId: { $in: ownerIds } }), MetaSocialAccount.deleteMany({ userId: { $in: ownerIds } })]);
+    await Promise.all([MetaConnection.deleteMany({ userId: { $in: ownerIds } }), MetaSocialAccount.deleteMany({ userId: { $in: ownerIds }, igLoginId: null })]);
     for (const id of ownerIds)
       logActivity({ userId: id, type: "integration", status: "info", message: "Facebook access was removed from the Facebook side (deauthorized). Reconnect to use Meta features again." });
   }
-  return ownerIds;
+  return [...new Set([...ownerIds, ...alone.map((a) => a.userId)])];
 }
 
 /** Delete everything AllChat stored from Meta for this Facebook user's AllChat account(s). */
 export async function deleteMetaData(fbUserId: string, appId: string) {
   const ownerIds = await connectedWith(fbUserId, appId);
   const counts: Record<string, number> = {};
+  const alone = await instagramOf(fbUserId, appId);
+  for (const a of alone) {
+    const q = { userId: a.userId, accountId: a.accountId };
+    const [b, c, d] = await Promise.all([
+      SocialConversation.deleteMany(q),
+      SocialMessage.deleteMany(q),
+      // Posts that went only to this account
+      SocialPost.deleteMany({ userId: a.userId, "targets.accountId": a.accountId, targets: { $not: { $elemMatch: { accountId: { $ne: a.accountId } } } } }),
+    ]);
+    await MetaSocialAccount.deleteOne({ _id: a._id });
+    counts.instagramAccounts = (counts.instagramAccounts || 0) + 1;
+    counts.instagramConversations = (counts.instagramConversations || 0) + b.deletedCount;
+    counts.instagramMessages = (counts.instagramMessages || 0) + c.deletedCount;
+    counts.instagramPosts = (counts.instagramPosts || 0) + d.deletedCount;
+  }
   if (ownerIds.length) {
     const q = { userId: { $in: ownerIds } };
     const [a, b, c, d, e, f, g] = await Promise.all([
@@ -93,7 +116,7 @@ export async function deleteMetaData(fbUserId: string, appId: string) {
     for (const id of ownerIds)
       logActivity({ userId: id, type: "integration", status: "info", message: "All Facebook & Instagram data was deleted at the person's request through Facebook." });
   }
-  return { ownerIds, counts };
+  return { ownerIds: [...new Set([...ownerIds, ...alone.map((a) => a.userId)])], counts };
 }
 
 export async function recordRequest(kind: "deletion" | "deauthorize", fbUserId: string, run: () => Promise<{ ownerIds: string[]; counts?: Record<string, number> }>) {

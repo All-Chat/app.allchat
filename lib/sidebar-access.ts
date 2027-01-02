@@ -10,6 +10,7 @@
 /** Dropdowns that were divided. A lock saved for the old one still closes everything that was in it. */
 const DIVIDED: Record<string, string[]> = {
   "category:Messaging": ["category:Chats", "category:Templates", "/dashboard/flows", "/dashboard/flows/responses"],
+  "category:Social Media": ["category:Social Media", "category:Social Tools"],
   "category:Contacts": ["category:Customers", "/forms", "/forms/responses"],
 };
 export const currentLocks = (v: any): string[] => [...new Set((Array.isArray(v) ? v : []).filter((x) => typeof x === "string" && x).flatMap((x: string) => DIVIDED[x] || [x]))];

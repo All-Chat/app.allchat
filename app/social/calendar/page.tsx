@@ -658,7 +658,7 @@ function LiveDrawer({
               <ExternalLink className="h-4 w-4" /> View on {where}
             </a>
           )}
-          {p.postType !== "story" && (
+          {p.postType !== "story" && !acc?.instagramOnly && (
             <Link href={`/meta-ads/create?boost=${encodeURIComponent(p.remoteId)}&platform=${t.platform}&page=${encodeURIComponent(acc?.pageId || t.accountId)}`} className={btn.secondary}>
               <Rocket className="h-4 w-4" /> Boost
             </Link>
@@ -774,7 +774,7 @@ function Drawer({ p, onClose, act, acting, accounts }: { p: any; onClose: () => 
                         View on {t.platform === "instagram" ? "Instagram" : "Facebook"} <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
-                    {t.status === "published" && t.remoteId && p.postType !== "story" && (t.platform === "instagram" || String(t.remoteId).includes("_")) && (
+                    {t.status === "published" && t.remoteId && p.postType !== "story" && (t.platform === "instagram" || String(t.remoteId).includes("_")) && !accounts.find((a) => a.id === t.accountId)?.instagramOnly && (
                       <Link
                         href={`/meta-ads/create?boost=${encodeURIComponent(t.remoteId)}&platform=${t.platform}&page=${encodeURIComponent(accounts.find((a) => a.id === t.accountId)?.pageId || t.accountId)}`}
                         className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 hover:bg-violet-100"

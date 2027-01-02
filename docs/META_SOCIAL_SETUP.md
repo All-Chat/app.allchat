@@ -4,7 +4,7 @@ AllChat now has three new sidebar sections:
 
 | Section | Pages |
 |---|---|
-| **Social Media** | Connected Accounts · Create Post · Content Calendar · Social Inbox · Comments · Social Insights |
+| **Social Media** | Connected Accounts · Create Post · Content Calendar · Social Inbox · Comments · Social Insights · Hashtag Search · Influencers · Instagram Events · Messenger Offers & Updates · Sales Tracking |
 | **Meta Ads** | Ad Campaigns · Create Ad Campaign · Ad Performance |
 | **Lead Ads** | Lead Submissions · Lead Forms · Lead Sync Settings |
 
@@ -35,6 +35,23 @@ https://YOUR-DOMAIN/api/meta/auth/callback
 
 *Optional:* if you create a **Facebook Login for Business configuration**, put its id in
 `.env.local` as `META_SOCIAL_CONFIG_ID=` — AllChat will then use it instead of the scope list.
+
+## 2b. Login with Instagram only (no Facebook Page)
+
+1. In the Meta app: **Use cases → Manage messaging & content on Instagram → Customize → API setup with Unified login**.
+   (The tab shows only when the app belongs to a business portfolio.)
+2. **Configure your app → Create new configuration**. Permissions: `instagram_basic`, `instagram_content_publish`,
+   `instagram_manage_comments`, `instagram_manage_messages`, `instagram_manage_insights`. Remove the ads ones.
+   For the newer features also: `instagram_manage_engagement`, `instagram_manage_contents`, `instagram_manage_upcoming_events`,
+   `instagram_manage_events`, `instagram_shopping_tag_products`, `catalog_management`, `instagram_creator_marketplace_discovery`,
+   `instagram_branded_content_ads_brand`. The configuration must show the label **Instagram Login Compatible**.
+   Token expiry: **never**.
+3. **Redirect URL**: `https://YOUR-DOMAIN/api/meta/auth/callback` (the same one as above).
+4. **Configure webhooks**: same callback URL and verify token as in step 3; fields `messages` and `comments`.
+5. Put the configuration ID in `.env.local` as `META_INSTAGRAM_CONFIG_ID=` and restart AllChat.
+
+Permissions that already have Advanced Access need no new review. The customer needs a Business or Creator account and
+access to the business portfolio it belongs to. Ads, boosting and lead forms still need the Facebook login.
 
 ## 3. Webhooks
 
@@ -79,6 +96,25 @@ ads_management             ads_read                  leads_retrieval
 Meta asks for a screen recording of each feature — record the matching AllChat page.
 **Business Verification** is required for Advanced Access.
 
+### Newer features (each needs its own App Review)
+
+| Permission | Feature in AllChat |
+| --- | --- |
+| `instagram_manage_contents` | Delete an Instagram post (Content Calendar) |
+| `instagram_manage_engagement` | Like Instagram posts and comments (Comments) |
+| `instagram_shopping_tag_products`, `catalog_management` | Tag products (Create Post) |
+| `instagram_manage_upcoming_events` | Instagram Events |
+| `instagram_creator_marketplace_discovery` | Influencers: search |
+| `instagram_branded_content_ads_brand` | Influencers: ask for partnership ads |
+| Feature `Instagram Public Content Access` | Hashtag Search |
+| `marketing_messages_messenger` | Messenger offers. Also accept the terms in Messenger → Messenger API settings → Advanced |
+| `pages_utility_messaging` | Messenger updates |
+| `page_events`, `instagram_manage_events`, `whatsapp_business_manage_events` | Sales Tracking |
+
+After approval add them to the login configurations (`META_SOCIAL_CONFIG_ID`, `META_INSTAGRAM_CONFIG_ID`, and the WhatsApp
+Embedded Signup one for `whatsapp_business_manage_events`), then customers connect again. Without a configuration, set
+`META_EXTRA_SCOPES=1` after **all** of them are approved: one name that is not approved makes the whole login fail.
+
 ## 5. Server
 
 - The site must be on a **public https domain** (`APP_URL` in `.env.local`). Meta can't reach
@@ -91,7 +127,7 @@ Meta asks for a screen recording of each feature — record the matching AllChat
 
 ## 6. Try it
 
-1. Social Media → **Connected Accounts** → *Continue with Facebook* → allow every permission and tick your Pages.
+1. Social Media → **Connected Accounts** → *Connect Facebook* → allow every permission and tick your Pages.
 2. **Create Post** → pick a Page → *Publish now*.
 3. Send your Page a Messenger message → it appears in **Social Inbox**.
 4. Lead Ads → **Lead Sync Settings** → choose a default pipeline stage → use Meta's

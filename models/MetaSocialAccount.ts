@@ -5,14 +5,16 @@ export interface IMetaSocialAccount {
   userId: string;
   platform: "facebook" | "instagram";
   accountId: string; // Page id or IG user id
-  pageId: string; // the Facebook Page (for IG: the Page it is linked to)
+  pageId: string; // the Facebook Page (for IG: the Page it is linked to; its own id when connected without Facebook)
+  /** Set when this Instagram account was connected on its own, without a Facebook Page: the id of that login at Meta. */
+  igLoginId?: string | null;
   name: string;
   username?: string;
   picture?: string;
   category?: string;
   followers?: number;
   mediaCount?: number;
-  accessToken: string; // encrypted Page token (IG uses its Page's token)
+  accessToken: string; // encrypted Page token (IG uses its Page's token, or its own login's)
   tasks: string[];
   webhookSubscribed: boolean;
   enabled: boolean;
@@ -28,6 +30,7 @@ const MetaSocialAccountSchema = new Schema<IMetaSocialAccount>(
     platform: { type: String, enum: ["facebook", "instagram"], required: true },
     accountId: { type: String, required: true, index: true },
     pageId: { type: String, required: true, index: true },
+    igLoginId: { type: String, default: null, index: true },
     name: { type: String, default: "" },
     username: { type: String, default: "" },
     picture: { type: String, default: "" },

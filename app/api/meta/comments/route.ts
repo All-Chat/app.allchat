@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { metaRoute, getAccount, accountToken, graph, MetaError, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
+import { metaRoute, getAccount, accountToken, graph, MetaError, requirePage, requireCan, requireLimit, countUsage, withPermission } from "@/lib/meta-social";
 
 export const runtime = "nodejs";
 
@@ -12,6 +12,7 @@ function mapFb(c: any): any {
     picture: c.from?.picture?.data?.url || "",
     createdAt: c.created_time,
     likes: c.like_count || 0,
+    liked: !!c.user_likes,
     hidden: !!c.is_hidden,
     canHide: c.can_hide !== false,
     replies: (c.comments?.data || []).map(mapFb),
@@ -51,7 +52,7 @@ export const GET = metaRoute(async (actor, req: Request) => {
   const r = await graph(`/${objectId}/comments`, {
     token,
     params: {
-      fields: "id,message,from{name,id,picture},created_time,like_count,is_hidden,can_hide,comments{id,message,from{name,id,picture},created_time,like_count,is_hidden,can_hide}",
+      fields: "id,message,from{name,id,picture},created_time,like_count,user_likes,is_hidden,can_hide,comments{id,message,from{name,id,picture},created_time,like_count,user_likes,is_hidden,can_hide}",
       filter: "toplevel",
       order: "reverse_chronological",
       limit: 50,
@@ -87,6 +88,22 @@ export const POST = metaRoute(async (actor, req: Request) => {
   const r = await graph(`/${b.commentId || b.objectId}/comments`, { token, method: "POST", body: { message } });
   countUsage(actor.ownerId, "socialReplies");
   return Response.json({ success: true, id: r.id });
+});
+
+/** Like a post or comment as the account, or take the like back. { accountId, objectId | commentId, like } */
+export const PUT = metaRoute(async (actor, req: Request) => {
+  requirePage(actor, "/social/comments");
+  await requireCan(actor, "engage");
+  const b = await req.json().catch(() => ({}));
+  const acc = await getAccount(actor.ownerId, String(b.accountId));
+  const id = String(b.commentId || b.objectId || "");
+  if (!/^\w{3,80}$/.test(id)) throw new MetaError("Choose a post or comment first.");
+  const method = b.like === false ? "DELETE" : "POST";
+  const token = accountToken(acc);
+  if (acc.platform === "instagram")
+    await withPermission("instagram_manage_engagement", () => graph(`/${acc.accountId}/likes`, { token, method, params: b.commentId ? { comment_id: id } : { media_id: id } }));
+  else await graph(`/${id}/likes`, { token, method });
+  return Response.json({ success: true });
 });
 
 /** Hide or show a comment. { accountId, commentId, hidden } */

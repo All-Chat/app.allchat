@@ -11,5 +11,8 @@ export const IG_MENTION_MAX = 20;
 export const IG_COLLAB_MAX = 3;
 /** People tagged on one photo or video. Meta gives no number for this; 20 is what is widely reported. */
 export const IG_PEOPLE_MAX = 20;
+/** Products tagged on one photo or video. In a post with several items it is 5 on each, and 20 together. */
+export const igProductMax = (items: number) => (items > 1 ? 5 : 20);
+export const IG_PRODUCTS_TOTAL = 20;
 
 export const mentionCount = (t: string) => (t.match(/(^|[^\w@.])@[A-Za-z0-9._]+/g) || []).length;

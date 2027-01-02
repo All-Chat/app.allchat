@@ -128,7 +128,7 @@ export async function importFromMeta(userId: string): Promise<MetaImportResult> 
   const user: any = await User.findById(userId).lean();
   if (!user) throw new Error("User not found");
   const token = await catalogTokenForUser(userId);
-  if (!token) throw new Error("Meta access token is missing. Reconnect WhatsApp or set META_CATALOG_ACCESS_TOKEN.");
+  if (!token) throw new Error("Meta access token is missing. Connect your WhatsApp number in Settings.");
 
   // Same tenant rules the e-commerce pages use
   const productTenant = objectIdOrNull(user.isTenant ? user.tenantId || user._id : user.parentTenantId);

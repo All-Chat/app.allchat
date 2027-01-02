@@ -265,27 +265,40 @@ export async function syncOneProduct(
 export function explainMetaError(message: string): string {
   if (/session has expired|access token|Error validating/i.test(message)) {
     return (
-      "Meta access token has expired or is invalid. Create a new System User token with " +
-      "catalog_management permission and set META_CATALOG_ACCESS_TOKEN (or reconnect WhatsApp)."
+      "Meta access token has expired or is invalid. Connect your WhatsApp number again in Settings."
     );
+  }
+  if (/catalog_management/i.test(message)) {
+    return "Your WhatsApp connection has no catalogue permission yet. Connect your number again in Settings and allow catalogue access.";
   }
   return message;
 }
 
-/** Token used for catalog calls (same order as the catalogue sync). */
+/** The customer's own token and Meta Business ID, as saved when they connected WhatsApp. */
+export function pickCatalogAccess(user: any): { token: string; businessId: string } {
+  const text = (v: any) => String(v || "").trim();
+  const numbers: any[] = (user?.whatsappNumbers || []).filter((n: any) => text(n.whatsappAccessToken));
+  const own = numbers.filter((n) => !n.sharedFrom);
+  const saved = text(user?.metaCatalogBusinessId);
+  // No business saved: only an own number may decide it, never one shared by the main account
+  const match = saved
+    ? numbers.find((n) => text(n.businessId) === saved)
+    : own.find((n) => n.isActive && text(n.businessId)) || own.find((n) => text(n.businessId));
+  return {
+    token: text(match?.whatsappAccessToken) || text(user?.whatsappAccessToken) || text((own[0] || numbers[0])?.whatsappAccessToken),
+    businessId: saved || text(match?.businessId),
+  };
+}
+
+export async function catalogAccessForUser(userId: string) {
+  return pickCatalogAccess(
+    await User.findById(userId).select("metaCatalogBusinessId whatsappNumbers whatsappAccessToken").lean()
+  );
+}
+
+/** Token used for catalog calls (same as the catalogue sync). */
 export async function catalogTokenForUser(userId: string): Promise<string> {
-  const user: any = await User.findById(userId)
-    .select("metaCatalogBusinessId whatsappNumbers whatsappAccessToken")
-    .lean();
-  const businessId = String(user?.metaCatalogBusinessId || "").trim();
-  const match = businessId
-    ? (user?.whatsappNumbers || []).find(
-        (n: any) => String(n.businessId || "").trim() === businessId && n.whatsappAccessToken
-      )
-    : null;
-  return String(
-    process.env.META_CATALOG_ACCESS_TOKEN || match?.whatsappAccessToken || user?.whatsappAccessToken || ""
-  ).trim();
+  return (await catalogAccessForUser(userId)).token;
 }
 
 /**

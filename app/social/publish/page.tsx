@@ -17,12 +17,13 @@ import { FacebookIcon, InstagramIcon } from "@/components/meta/BrandIcons";
 import { IG_CAPTION_MAX as IG_MAX, IG_COLLAB_MAX, IG_HASHTAG_MAX, IG_MENTION_MAX, mentionCount } from "@/lib/ig-limits";
 import MentionButton from "@/components/meta/MentionButton";
 import TagPeople, { type PersonTag } from "@/components/meta/TagPeople";
+import TagProducts, { type ProductTag } from "@/components/meta/TagProducts";
 import AccountPicker from "@/components/meta/AccountPicker";
 import MediaCheck, { useMediaInfo } from "@/components/meta/MediaCheck";
 import PostPreview from "@/components/meta/PostPreview";
 
 type PostType = "feed" | "reel" | "story" | "video";
-type Media = { url: string; type: "image" | "video"; name?: string; tags?: PersonTag[] };
+type Media = { url: string; type: "image" | "video"; name?: string; tags?: PersonTag[]; products?: ProductTag[] };
 
 const TYPES: { id: PostType; label: string; icon: any; hint: string; fb: boolean; ig: boolean }[] = [
   { id: "feed", label: "Post", icon: LayoutGrid, hint: "Text, a photo, or up to 10 photos (a carousel on Instagram).", fb: true, ig: true },
@@ -284,6 +285,7 @@ function Composer() {
   if (hasIG && countTags(igText) > IG_HASHTAG_MAX) issues.push(`Instagram allows at most ${IG_HASHTAG_MAX} hashtags in a post.`);
   if (hasIG && showFirst && countTags(firstComment) > IG_HASHTAG_MAX) issues.push(`The first comment has more than ${IG_HASHTAG_MAX} hashtags, so Instagram won't post it.`);
   if (hasIG && mentionCount(igText) > IG_MENTION_MAX) issues.push(`Instagram allows at most ${IG_MENTION_MAX} @names in a caption.`);
+  if (postType !== "story" && chosen.filter((a) => a.platform === "instagram").length > 1 && media.some((m) => m.products?.length)) issues.push("Products belong to one Instagram shop, so choose only that Instagram account.");
   if (hasFB && fbText.length > FB_MAX) issues.push("Facebook post text is too long.");
   if (split && postType !== "story" && !fbCaption.trim() && !media.length && !link) issues.push("Write the Facebook caption.");
   const collabList = collabs.split(/[\s,]+/).map((c) => c.replace(/^@/, "").trim()).filter(Boolean);
@@ -691,6 +693,17 @@ function Composer() {
                 onChange={(i, tags) => setMedia((cur) => cur.map((m, j) => (j === i ? { ...m, tags } : m)))}
               />
             </section>
+
+            {/* Tag products */}
+            {hasIG && postType !== "story" && (
+              <section className={`${card} p-5`}>
+                <TagProducts
+                  accountId={chosen.filter((a) => a.platform === "instagram").length === 1 ? chosen.find((a) => a.platform === "instagram")!.id : null}
+                  media={media}
+                  onChange={(i, products) => setMedia((cur) => cur.map((m, j) => (j === i ? { ...m, products } : m)))}
+                />
+              </section>
+            )}
 
             {/* When */}
             <section className={`${card} p-5`}>

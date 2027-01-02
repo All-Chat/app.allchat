@@ -52,7 +52,7 @@ export default function MetaAdminCard({ userId }: { userId: string }) {
               !c ? "border-slate-200 bg-slate-50 text-slate-500" : c.status === "CONNECTED" ? "border-green-200 bg-green-50 text-green-700" : "border-amber-200 bg-amber-50 text-amber-700"
             }`}
           >
-            {!c ? "Not connected" : c.status === "CONNECTED" ? "Connected" : c.status === "EXPIRED" ? "Login expired" : c.status}
+            {!c ? (data.accounts.length ? "Instagram only" : "Not connected") : c.status === "CONNECTED" ? "Connected" : c.status === "EXPIRED" ? "Login expired" : c.status}
           </span>
         )}
       </div>
@@ -60,7 +60,11 @@ export default function MetaAdminCard({ userId }: { userId: string }) {
       {!data ? (
         <Loader2 size={16} className="animate-spin text-slate-400" />
       ) : !c ? (
-        <p className="text-xs text-slate-400">User has not connected Facebook or Instagram.</p>
+        <p className="text-xs text-slate-400">
+          {data.accounts.length
+            ? `Instagram connected without Facebook: ${data.accounts.map((a: any) => `@${a.username || a.name}`).join(", ")}`
+            : "User has not connected Facebook or Instagram."}
+        </p>
       ) : (
         <div className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-slate-600 sm:grid-cols-3">

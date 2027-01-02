@@ -38,16 +38,21 @@ function AccountsInner() {
   // Message after coming back from Facebook
   useEffect(() => {
     const err = params.get("error");
-    if (params.get("connected")) show(`Connected! ${params.get("pages") || 0} Page(s) and ${params.get("ads") || 0} ad account(s) found.`);
+    const ig = params.get("instagram");
+    const already = params.get("already");
+    const at = (list: string) => list.split(",").map((n) => `@${n}`).join(", ");
+    if (ig) show(`Connected ${at(ig)}.`);
+    else if (already) show(`${at(already)} is already connected through Facebook.`);
+    else if (params.get("connected")) show(`Connected! ${params.get("pages") || 0} Page(s) and ${params.get("ads") || 0} ad account(s) found.`);
     else if (err) show(err, "error");
-    if (err || params.get("connected")) router.replace("/social/accounts");
+    if (err || ig || already || params.get("connected")) router.replace("/social/accounts");
   }, [params, router, show]);
 
   const sync = async () => {
     setSyncing(true);
     try {
       const r = await api("/api/meta/status", { method: "POST" });
-      show(`Refreshed: ${r.pages} Page(s), ${r.adAccounts} ad account(s).`);
+      show(r.pages === undefined ? "Refreshed." : `Refreshed: ${r.pages} Page(s), ${r.adAccounts} ad account(s).`);
       reload();
     } catch (e: any) {
       show(e.message, "error");
@@ -61,6 +66,17 @@ function AccountsInner() {
       await api("/api/meta/status", { method: "PATCH", json: { accountId: a.id, enabled } });
       reload();
       show(enabled ? `${accountLabel(a)} is on in AllChat.` : `${accountLabel(a)} is paused in AllChat.`);
+    } catch (e: any) {
+      show(e.message, "error");
+    }
+  };
+
+  const removeAccount = async (a: SocialAccount) => {
+    if (!window.confirm(`Disconnect ${accountLabel(a)}? Posting, messages and comments stop for this account, and its scheduled posts will fail. Messages already in AllChat stay.`)) return;
+    try {
+      await api(`/api/meta/status?accountId=${encodeURIComponent(a.id)}`, { method: "DELETE" });
+      reload();
+      show(`${accountLabel(a)} disconnected.`);
     } catch (e: any) {
       show(e.message, "error");
     }
@@ -127,7 +143,12 @@ function AccountsInner() {
             </button>
             {status.isOwner && (
               <a href="/api/meta/auth/start" className={btn.secondary}>
-                <FacebookIcon className="h-4 w-4 text-[#1877F2]" /> Add Pages / permissions
+                <FacebookIcon className="h-4 w-4 text-[#1877F2]" /> {status.facebook ? "Add Pages / permissions" : "Connect Facebook"}
+              </a>
+            )}
+            {status.isOwner && (status.instagramLogin || status.setup) && (
+              <a href="/api/meta/auth/start?with=instagram" className={btn.secondary}>
+                <InstagramIcon className="h-4 w-4 text-pink-600" /> Connect Instagram
               </a>
             )}
           </>
@@ -140,6 +161,7 @@ function AccountsInner() {
       ) : (
         <>
           {/* Login summary */}
+          {status.facebook && (
           <div className={`${card} flex flex-col gap-4 p-5 sm:flex-row sm:items-center`}>
             <div className="flex flex-1 items-center gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -165,6 +187,7 @@ function AccountsInner() {
               <Stat icon={Megaphone} label="Ad accounts" value={status.adAccounts.length} tone="text-violet-600" />
             </div>
           </div>
+          )}
 
           {status.status !== "EXPIRED" && daysLeft !== null && daysLeft <= 10 && (
             <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -188,17 +211,24 @@ function AccountsInner() {
           )}
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <AccountList title="Facebook Pages" icon={FacebookIcon} list={pages} empty="No Pages shared with AllChat." onToggle={toggle} isOwner={status.isOwner} />
+            <AccountList title="Facebook Pages" icon={FacebookIcon} list={pages} empty={status.facebook ? "No Pages shared with AllChat." : "Not connected. Facebook is only needed for Pages, ads and lead forms."} onToggle={toggle} onRemove={removeAccount} isOwner={status.isOwner} />
             <AccountList
               title="Instagram accounts"
               icon={InstagramIcon}
               list={igs}
-              empty="No Instagram professional accounts found. Link one to a Facebook Page in the Instagram app, then press Refresh."
+              empty={
+                status.instagramLogin
+                  ? "No Instagram accounts yet. Press Connect Instagram to add one, no Facebook Page needed."
+                  : "No Instagram professional accounts found. Link one to a Facebook Page in the Instagram app, then press Refresh."
+              }
               onToggle={toggle}
+              onRemove={removeAccount}
               isOwner={status.isOwner}
             />
           </div>
 
+          {status.facebook && (
+          <>
           {/* Ad accounts */}
           <section className={card}>
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
@@ -259,6 +289,8 @@ function AccountsInner() {
               ))}
             </div>
           </section>
+          </>
+          )}
         </>
       )}
 
@@ -279,6 +311,10 @@ function AccountsInner() {
               <CopyRow label="Deauthorize callback URL (Facebook Login for Business → Settings)" value={status.setup.deauthorizeUrl} onCopy={copy} />
               <CopyRow label="Data deletion request URL (App settings → Basic)" value={status.setup.dataDeletionUrl} onCopy={copy} />
               <CopyRow label="Privacy Policy URL (App settings → Basic)" value={status.setup.privacyUrl} onCopy={copy} />
+              <p className="text-xs text-slate-500">
+                Login with Instagram only: {status.instagramLogin ? "on" : <b className="text-amber-700">not set up yet</b>}. In Meta: Use cases → Manage messaging &amp; content on Instagram → API setup with Unified login. Put its configuration ID in{" "}
+                <code className="rounded bg-slate-100 px-1">META_INSTAGRAM_CONFIG_ID</code> in .env.local.
+              </p>
               <p className="text-xs text-slate-500">
                 Verify token: the value of <code className="rounded bg-slate-100 px-1">META_SOCIAL_VERIFY_TOKEN</code> in .env.local. Subscribe the Page object to{" "}
                 <i>messages, messaging_postbacks, message_echoes, feed, leadgen</i> and the Instagram object to <i>messages, comments</i>.
@@ -332,13 +368,13 @@ function AccountsInner() {
         </section>
       )}
 
-      {status?.connected && status.isOwner && (
+      {status?.facebook && status.isOwner && (
         <section className="rounded-2xl border border-rose-100 bg-white p-5">
           {!confirmOff ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="font-semibold text-slate-900">Disconnect Facebook & Instagram</p>
-                <p className="text-sm text-slate-500">Stops publishing, inbox, ads and lead sync. Leads and messages already in AllChat stay.</p>
+                <p className="text-sm text-slate-500">Stops publishing, inbox, ads and lead sync. Leads and messages already in AllChat stay.{igs.some((a) => a.instagramOnly) && " Instagram accounts you added without Facebook stay connected."}</p>
               </div>
               <button onClick={() => setConfirmOff(true)} className={btn.danger}>
                 <Unplug className="h-4 w-4" /> Disconnect
@@ -393,6 +429,7 @@ function AccountList({
   list,
   empty,
   onToggle,
+  onRemove,
   isOwner,
 }: {
   title: string;
@@ -400,6 +437,7 @@ function AccountList({
   list: SocialAccount[];
   empty: string;
   onToggle: (a: SocialAccount, v: boolean) => void;
+  onRemove: (a: SocialAccount) => void;
   isOwner: boolean;
 }) {
   return (
@@ -436,7 +474,13 @@ function AccountList({
                     <Webhook className="h-3 w-3" /> {a.webhookSubscribed ? "Live updates on" : "Live updates off"}
                   </span>
                 </p>
+                {a.instagramOnly && a.status === "ERROR" && <p className="mt-0.5 text-xs text-rose-600">Stopped working. Press Connect Instagram to connect it again.</p>}
               </div>
+              {isOwner && (
+                <button onClick={() => onRemove(a)} className={btn.ghost} aria-label={`Disconnect ${accountLabel(a)}`}>
+                  <Unplug className="h-3.5 w-3.5" /> Disconnect
+                </button>
+              )}
               <Toggle on={a.enabled} onChange={(v) => onToggle(a, v)} disabled={!isOwner} />
             </div>
           ))}

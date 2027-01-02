@@ -68,6 +68,7 @@ const OWNER_LINK: Record<string, string> = {
   "/ecommerce/categories": "/ecommerce/categories/list",
   "/ecommerce/catalogues": "/ecommerce/catalogues/list",
   "/ecommerce/orders/settings": "/ecommerce/orders",
+  "/ecommerce/shipping": "/ecommerce/orders",
   "/campaigns/edit": "/campaigns/list",
   "/dashboard/sheet-sync-manage": "/dashboard/sheet-sync-list",
 };

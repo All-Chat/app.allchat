@@ -887,6 +887,12 @@ Order Settings include:
 - Order number format
 - Status updates after 24 hours, which need an approved Utility template. Meta usually approves Utility templates within minutes
 
+SHIPPING APPS:
+You can book couriers for orders with Shiprocket, Delhivery, NimbusPost or iThink Logistics. You need your own account there, and the courier cost is taken from that account.
+To connect one, go to E-commerce -> Orders and open Shipping apps. Enter the login or key, then choose the pickup place.
+Then open a new or confirmed order and click Ship this order. Check the address, enter weight and size, see the prices and book the courier. You can print the label and cancel the parcel before pickup.
+AllChat checks where the parcel is every 2 hours. When it is picked up the order becomes Shipped, and when it arrives Delivered. The customer gets the WhatsApp update.
+
 AI AGENT:
 AI Agents are custom AI assistants that reply to your customers on WhatsApp using your own business information.
 
@@ -1190,7 +1196,22 @@ Social Media -> Content Calendar shows everything you scheduled, published or sa
 SOCIAL INBOX AND COMMENTS:
 Social Media -> Social Inbox shows the Messenger and Instagram direct messages of all your accounts in one place, and you can reply there.
 
-Social Media -> Comments lets you read, reply to, hide and delete comments on your posts, and send a person one private message.
+Social Media -> Comments lets you read, like, reply to, hide and delete comments on your posts, like your posts, and send a person one private message.
+
+HASHTAGS, INFLUENCERS, EVENTS AND PRODUCT TAGS:
+Social Tools -> Hashtag Search shows public Instagram posts with a hashtag (30 different hashtags in 7 days).
+
+Social Tools -> Influencers finds Instagram creators and asks them for partnership ads.
+
+Social Tools -> Instagram Events makes an event that people can ask a reminder for.
+
+In Create Post, "Tag products" puts products of your Instagram Shop on a photo or video.
+
+MESSENGER OFFERS AND UPDATES:
+Social Tools -> Messenger Offers & Updates. Offers go to people who asked for them, and Meta charges your ad account. Ask people in the Social Inbox with "Ask to get offers". Updates are for orders and appointments and use a template that Meta approves.
+
+SALES TRACKING:
+Social Tools -> Sales Tracking tells Meta which chats became a sale, so ads find more buyers. Only the account owner can switch it on. Paid WhatsApp orders of customers who came from an ad are sent by themselves; for Messenger and Instagram press "Add a sale or lead" in the Social Inbox.
 
 SOCIAL INSIGHTS:
 See how your Facebook Pages and Instagram accounts are growing, and which posts worked best.

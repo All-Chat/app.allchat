@@ -127,13 +127,23 @@ export const INTEGRATIONS: Integration[] = [
   },
   {
     id: "shiprocket", name: "Shiprocket", mark: "SR", color: "#7C3AED", category: "ecommerce",
-    description: "Automatic shipped, out-for-delivery and delivered messages with tracking links.",
-    powers: ["Order Status", "Tracking"], kind: "soon", popular: true,
+    description: "Compare couriers and book WhatsApp orders. Customers get shipped and delivered messages.",
+    powers: ["Book Parcels", "Tracking"], kind: "native", href: "/ecommerce/shipping", popular: true,
   },
   {
     id: "delhivery", name: "Delhivery", mark: "DL", color: "#E11D48", category: "ecommerce",
-    description: "Delivery status updates pushed to customers on WhatsApp.",
-    powers: ["Order Status", "Tracking"], kind: "soon",
+    description: "Book WhatsApp orders with Delhivery. Customers get shipped and delivered messages.",
+    powers: ["Book Parcels", "Tracking"], kind: "native", href: "/ecommerce/shipping",
+  },
+  {
+    id: "nimbuspost", name: "NimbusPost", mark: "NP", color: "#F59E0B", category: "ecommerce",
+    description: "Compare couriers and book WhatsApp orders. Customers get shipped and delivered messages.",
+    powers: ["Book Parcels", "Tracking"], kind: "native", href: "/ecommerce/shipping",
+  },
+  {
+    id: "ithink", name: "iThink Logistics", mark: "iT", color: "#2563EB", category: "ecommerce",
+    description: "Compare couriers and book WhatsApp orders. Customers get shipped and delivered messages.",
+    powers: ["Book Parcels", "Tracking"], kind: "native", href: "/ecommerce/shipping",
   },
 
   /* ---------------- Payments ---------------- */

@@ -3,6 +3,7 @@
  * Facebook Pages, Instagram, Meta Ads and Lead Ads for AllChat.
  *
  * - One Facebook login per AllChat account (the tenant owner; sub-users share it).
+ * - Instagram accounts can also be connected on their own, without a Facebook Page (Meta's "Unified Login").
  * - Tokens are stored encrypted and never sent to the browser.
  * - Every Graph call carries appsecret_proof.
  */
@@ -22,7 +23,13 @@ export const GRAPH_VERSION = process.env.META_GRAPH_API_VERSION || process.env.M
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
 /** Permissions asked for at login. Each one needs Advanced Access (App Review) for other businesses. */
-export const META_SCOPES: { scope: string; label: string; area: "Facebook" | "Instagram" | "Ads" | "Leads" | "Business" }[] = [
+export const META_SCOPES: {
+  scope: string;
+  label: string;
+  area: "Facebook" | "Instagram" | "Ads" | "Leads" | "Business";
+  /** Not approved for AllChat's Meta app yet: one such name in the login address makes the whole login fail. */
+  extra?: true;
+}[] = [
   { scope: "pages_show_list", label: "See the list of your Pages", area: "Facebook" },
   { scope: "pages_read_engagement", label: "Read Page posts and followers", area: "Facebook" },
   { scope: "pages_manage_posts", label: "Publish Page posts and videos", area: "Facebook" },
@@ -41,6 +48,17 @@ export const META_SCOPES: { scope: string; label: string; area: "Facebook" | "In
   { scope: "leads_retrieval", label: "Download Lead Ads submissions", area: "Leads" },
   { scope: "pages_manage_ads", label: "Use Page lead forms in ads", area: "Leads" },
   { scope: "business_management", label: "Read Business Manager assets", area: "Business" },
+  { scope: "instagram_manage_contents", label: "Delete Instagram posts", area: "Instagram", extra: true },
+  { scope: "instagram_manage_engagement", label: "Like Instagram posts and comments", area: "Instagram", extra: true },
+  { scope: "instagram_shopping_tag_products", label: "Tag products in Instagram posts", area: "Instagram", extra: true },
+  { scope: "catalog_management", label: "Read your product catalogue", area: "Business", extra: true },
+  { scope: "instagram_manage_upcoming_events", label: "Make Instagram events", area: "Instagram", extra: true },
+  { scope: "instagram_creator_marketplace_discovery", label: "Find influencers", area: "Instagram", extra: true },
+  { scope: "instagram_branded_content_ads_brand", label: "Ask influencers for partnership ads", area: "Instagram", extra: true },
+  { scope: "marketing_messages_messenger", label: "Send Messenger offers", area: "Facebook", extra: true },
+  { scope: "pages_utility_messaging", label: "Send Messenger updates", area: "Facebook", extra: true },
+  { scope: "instagram_manage_events", label: "Report sales from Instagram chats", area: "Instagram", extra: true },
+  { scope: "page_events", label: "Report sales from Messenger chats", area: "Facebook", extra: true },
 ];
 
 export class MetaError extends Error {
@@ -56,6 +74,17 @@ export class MetaError extends Error {
   /** The token was revoked, expired or the password changed. */
   get tokenInvalid() {
     return this.code === 190 || this.code === 102;
+  }
+}
+
+/** Runs a call that needs one of the newer permissions, and says so in plain words when Meta refuses for that reason. */
+export async function withPermission<T>(scope: string, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (e instanceof MetaError && (e.code === 3 || e.code === 10 || (e.code && e.code >= 200 && e.code < 300)))
+      throw new MetaError(`Meta didn't allow this. It needs the permission "${scope}": once Meta approves it for AllChat, connect the account again. (Meta says: ${e.message})`, 403, e.code, e.subcode);
+    throw e;
   }
 }
 
@@ -101,6 +130,10 @@ type GraphOpts = {
   method?: "GET" | "POST" | "DELETE";
   params?: Record<string, any>;
   body?: Record<string, any>;
+  /** Meta answers with ids as plain numbers here: keep them as text, long ones would be rounded */
+  longIds?: boolean;
+  /** WhatsApp tokens can be from another Meta app, so they are not signed with ours (like every other WhatsApp call) */
+  unsigned?: boolean;
 };
 
 /** Call the Graph API. Objects/arrays in params/body are sent as JSON strings, as Meta expects. */
@@ -111,7 +144,7 @@ export async function graph<T = any>(path: string, opts: GraphOpts = {}): Promis
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, enc(v));
   if (token) {
     url.searchParams.set("access_token", token);
-    const signed = await proof(token);
+    const signed = opts.unsigned ? null : await proof(token);
     if (signed) url.searchParams.set("appsecret_proof", signed);
   }
   let init: RequestInit = { method, cache: "no-store" };
@@ -124,7 +157,7 @@ export async function graph<T = any>(path: string, opts: GraphOpts = {}): Promis
   const text = await res.text();
   let data: any = {};
   try {
-    data = text ? JSON.parse(text) : {};
+    data = text ? JSON.parse(opts.longIds ? text.replace(/"(?:[^"\\]|\\.)*"|(?<![\d.])\d{15,}(?![\d.])/g, (m) => (m[0] === '"' ? m : `"${m}"`)) : text) : {};
   } catch {
     data = { raw: text };
   }
@@ -189,6 +222,11 @@ const META_PAGES: Record<string, string> = {
   "/social/inbox": "Social Media",
   "/social/comments": "Social Media",
   "/social/insights": "Social Media",
+  "/social/hashtags": "Social Tools",
+  "/social/influencers": "Social Tools",
+  "/social/events": "Social Tools",
+  "/social/messenger": "Social Tools",
+  "/social/sales": "Social Tools",
   "/meta-ads": "Meta Ads",
   "/meta-ads/create": "Meta Ads",
   "/meta-ads/performance": "Meta Ads",
@@ -315,13 +353,13 @@ export function metaRoute<A extends any[]>(fn: (actor: MetaActor, ...args: A) =>
           // Page tokens never expire, the user token does after ~60 days. Only the dead
           // user token marks the connection expired (that stops Ads + Refresh, not posting).
           const actor = await getMetaActor().catch(() => null);
-          const userDead = actor ? !(await userTokenAlive(actor.ownerId)) : false;
+          const userDead = actor && (await getConnection(actor.ownerId, false)) ? !(await userTokenAlive(actor.ownerId)) : false;
           if (actor && userDead) await MetaConnection.updateOne({ userId: actor.ownerId }, { status: "EXPIRED", lastError: err.message }).catch(() => {});
           return Response.json(
             {
               error: userDead
                 ? "Your Facebook login has expired. Click Reconnect in Social Media → Connected Accounts (takes one click, nothing is lost)."
-                : "Facebook no longer lets AllChat use this Page or Instagram account (password changed, access removed or admin role lost). Reconnect in Social Media → Connected Accounts.",
+                : "Meta no longer lets AllChat use this Page or Instagram account (password changed, access removed or admin role lost). Reconnect in Social Media → Connected Accounts.",
               reconnect: true,
             },
             { status: 409 }
@@ -378,7 +416,7 @@ export async function loginUrl(state: string, userId: string, base = appBaseUrl(
   u.searchParams.set("state", state);
   u.searchParams.set("response_type", "code");
   if (socialConfigId) u.searchParams.set("config_id", socialConfigId);
-  else u.searchParams.set("scope", META_SCOPES.map((s) => s.scope).join(","));
+  else u.searchParams.set("scope", META_SCOPES.filter((s) => !s.extra || process.env.META_EXTRA_SCOPES === "1").map((s) => s.scope).join(","));
   u.searchParams.set("auth_type", "rerequest");
   return u.toString();
 }
@@ -393,6 +431,96 @@ export async function exchangeCode(code: string, userId: string, base = appBaseU
   });
   markToken(long.access_token, appId);
   return { token: long.access_token, expiresAt: long.expires_in ? new Date(Date.now() + long.expires_in * 1000) : null };
+}
+
+// ---------------------------------------------------------------------------
+// Instagram without a Facebook Page ("Instagram API with Unified Login")
+// Same app, permissions and Graph host as above; the token belongs to the customer's business portfolio.
+// ---------------------------------------------------------------------------
+
+export async function instagramLoginUrl(state: string, userId: string, base = appBaseUrl()) {
+  const { appId, igConfigId } = await appCreds(userId);
+  if (!igConfigId) throw new MetaError("Instagram login is not set up yet. AllChat admin: put the configuration ID from Meta in META_INSTAGRAM_CONFIG_ID and restart AllChat.", 412);
+  const u = new URL(`https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`);
+  u.searchParams.set("client_id", appId);
+  u.searchParams.set("config_id", igConfigId);
+  u.searchParams.set("redirect_uri", oauthRedirectUri(base));
+  u.searchParams.set("state", state);
+  u.searchParams.set("response_type", "code");
+  u.searchParams.set("prompt", "login"); // always offer "Log in with Instagram", also to people signed in to Facebook
+  return u.toString();
+}
+
+const IG_FIELDS = "id,username,name,profile_picture_url,followers_count,media_count";
+const igProfile = (ig: any) => ({
+  name: ig.name || ig.username || "",
+  username: ig.username || "",
+  picture: ig.profile_picture_url || "",
+  followers: ig.followers_count || 0,
+  mediaCount: ig.media_count || 0,
+  status: "ACTIVE" as const,
+  lastError: null,
+});
+
+async function subscribeInstagram(igId: string, token: string) {
+  try {
+    await graph(`/${igId}/subscribed_apps`, { token, method: "POST", body: { subscribed_fields: "messages,comments" } });
+    return true;
+  } catch (e: any) {
+    console.warn(`[Meta] webhook subscribe failed for Instagram ${igId}:`, e?.message);
+    return false;
+  }
+}
+
+/** Finish an Instagram login: save every Instagram account the person shared. */
+export async function connectInstagram(ownerId: string, code: string, base = appBaseUrl()) {
+  const { appId, appSecret } = await appCreds(ownerId);
+  const { access_token: token } = await graph<{ access_token: string }>("/oauth/access_token", {
+    params: { client_id: appId, client_secret: appSecret, redirect_uri: oauthRedirectUri(base), code },
+  });
+  markToken(token, appId);
+  const me = await graph("/me", { token, params: { fields: "id" } });
+  const shared = await graphAll("/me/assigned_instagram_accounts", { token, params: { fields: "id,username", limit: 100 } }, 300);
+  if (!shared.length) throw new MetaError("No Instagram account was shared. It must be a Business or Creator account (Instagram app → Settings → Account type), not a personal one.");
+
+  const added: string[] = [];
+  const already: string[] = [];
+  for (const s of shared) {
+    const key = { userId: ownerId, platform: "instagram" as const, accountId: String(s.id) };
+    // Connected through its Facebook Page: leave it, ads need that Page
+    if (await MetaSocialAccount.exists({ ...key, igLoginId: null })) {
+      already.push(s.username);
+      continue;
+    }
+    const ig = await graph(`/${s.id}`, { token, params: { fields: IG_FIELDS } }).catch(() => s);
+    const webhookSubscribed = await subscribeInstagram(key.accountId, token);
+    await MetaSocialAccount.updateOne(
+      key,
+      { $set: { ...igProfile(ig), pageId: key.accountId, igLoginId: String(me.id), accessToken: seal(token), webhookSubscribed }, $setOnInsert: { enabled: true } },
+      { upsert: true }
+    );
+    added.push(ig.username || s.username);
+  }
+  await applyAccountLimit(ownerId);
+  return { added, already };
+}
+
+/** Reload the Instagram accounts that were connected without Facebook. One that stopped working is marked, the others go on. */
+export async function refreshInstagramLogins(ownerId: string) {
+  const list = await MetaSocialAccount.find({ userId: ownerId, igLoginId: { $ne: null } });
+  await Promise.all(
+    list.map(async (acc) => {
+      try {
+        const token = accountToken(acc);
+        const ig = await graph(`/${acc.accountId}`, { token, params: { fields: IG_FIELDS } });
+        acc.set({ ...igProfile(ig), webhookSubscribed: await subscribeInstagram(acc.accountId, token) });
+      } catch (e: any) {
+        acc.set({ status: "ERROR", lastError: e?.message || "Instagram did not answer." });
+      }
+      await acc.save();
+    })
+  );
+  return list.length;
 }
 
 const PAGE_FIELDS =
@@ -419,6 +547,7 @@ export async function saveLoginAndSync(ownerId: string, actorId: string, token: 
         declinedScopes: declined,
         status: "CONNECTED",
         lastError: null,
+        removedAccounts: [],
         connectedBy: actorId,
       },
     },
@@ -442,9 +571,12 @@ export async function syncAssets(ownerId: string) {
   }
   const pages = await graphAll("/me/accounts", { token, params: { fields: PAGE_FIELDS, limit: 100 } }, 300);
 
+  const removed = new Set(conn!.removedAccounts || []);
   const seen: string[] = [];
   const madeByApp = madeBy.get(token) || allchatAppId();
   for (const p of pages) {
+    const ig = p.instagram_business_account;
+    if (removed.has(p.id) && (!ig?.id || removed.has(ig.id))) continue;
     markToken(p.access_token, madeByApp); // Page tokens belong to the same app as the login
     const pageToken = seal(p.access_token);
     seen.push(`facebook:${p.id}`);
@@ -459,7 +591,7 @@ export async function syncAssets(ownerId: string) {
     } catch (e: any) {
       console.warn(`[Meta] webhook subscribe failed for page ${p.id}:`, e?.message);
     }
-    await MetaSocialAccount.updateOne(
+    if (!removed.has(p.id)) await MetaSocialAccount.updateOne(
       { userId: ownerId, platform: "facebook", accountId: p.id },
       {
         $set: {
@@ -478,14 +610,14 @@ export async function syncAssets(ownerId: string) {
       },
       { upsert: true }
     );
-    const ig = p.instagram_business_account;
-    if (ig?.id) {
+    if (ig?.id && !removed.has(ig.id)) {
       seen.push(`instagram:${ig.id}`);
       await MetaSocialAccount.updateOne(
         { userId: ownerId, platform: "instagram", accountId: ig.id },
         {
           $set: {
             pageId: p.id,
+            igLoginId: null,
             name: ig.name || ig.username,
             username: ig.username || "",
             picture: ig.profile_picture_url || "",
@@ -505,7 +637,7 @@ export async function syncAssets(ownerId: string) {
   }
 
   // Pages the person no longer manages are removed.
-  const existing = await MetaSocialAccount.find({ userId: ownerId }).select("platform accountId").lean();
+  const existing = await MetaSocialAccount.find({ userId: ownerId, igLoginId: null }).select("platform accountId").lean();
   const gone = existing.filter((a) => !seen.includes(`${a.platform}:${a.accountId}`)).map((a) => a._id);
   if (gone.length) await MetaSocialAccount.deleteMany({ _id: { $in: gone } });
 
@@ -532,10 +664,22 @@ export async function syncAssets(ownerId: string) {
   await applyAccountLimit(ownerId);
   const def = conn!.defaultAdAccountId && adAccounts.some((a) => a.id === conn!.defaultAdAccountId) ? conn!.defaultAdAccountId : adAccounts[0]?.id || null;
   await MetaConnection.updateOne({ userId: ownerId }, { $set: { adAccounts, defaultAdAccountId: def, lastSyncedAt: new Date() } });
-  return { pages: pages.length, adAccounts: adAccounts.length };
+  return { pages: pages.filter((p) => !removed.has(p.id)).length, adAccounts: adAccounts.length };
 }
 
-export async function disconnect(ownerId: string) {
+/** Disconnects one Page or Instagram account. The Facebook login and the other accounts stay. Null when it isn't connected. */
+export async function disconnectAccount(ownerId: string, accountId: string) {
+  const acc = await MetaSocialAccount.findOne({ userId: ownerId, accountId });
+  if (!acc) return null;
+  // Remembered first, so a Refresh at the same moment can't bring it back
+  if (!acc.igLoginId) await MetaConnection.updateOne({ userId: ownerId }, { $addToSet: { removedAccounts: accountId } });
+  await MetaSocialAccount.deleteOne({ _id: acc._id });
+  await applyAccountLimit(ownerId);
+  return acc;
+}
+
+/** Removes the Facebook login and its accounts. Instagram accounts connected on their own stay, unless `all`. */
+export async function disconnect(ownerId: string, all = false) {
   const conn = await MetaConnection.findOne({ userId: ownerId });
   if (conn) {
     try {
@@ -544,7 +688,7 @@ export async function disconnect(ownerId: string) {
       /* the token may already be dead; removing our copy is what matters */
     }
   }
-  await Promise.all([MetaConnection.deleteOne({ userId: ownerId }), MetaSocialAccount.deleteMany({ userId: ownerId })]);
+  await Promise.all([MetaConnection.deleteOne({ userId: ownerId }), MetaSocialAccount.deleteMany({ userId: ownerId, ...(all ? {} : { igLoginId: null }) })]);
 }
 
 // ---------------------------------------------------------------------------
@@ -578,6 +722,7 @@ export function publicAccount(a: any) {
     id: a.accountId,
     platform: a.platform,
     pageId: a.pageId,
+    instagramOnly: !!a.igLoginId,
     name: a.name,
     username: a.username,
     picture: a.picture,

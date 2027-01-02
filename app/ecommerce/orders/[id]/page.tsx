@@ -5,6 +5,7 @@
 import { use, useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import Sidebar from '@/components/Sidebar'
+import ShipOrder from '@/components/ecommerce/ShipOrder'
 import {
   AlertCircle,
   ArrowLeft,
@@ -472,6 +473,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               )}
             </div>
           </section>
+
+          <ShipOrder key={`${order.shipment?.state}-${order.address}`} order={order} onDone={load} />
 
           {/* shipping */}
           {(order.trackingNumber || order.trackingUrl) && (

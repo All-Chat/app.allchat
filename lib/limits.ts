@@ -57,6 +57,8 @@ const LABELS: Record<string, string> = {
   socialAccounts: "connected Pages / Instagram accounts",
   socialPosts: "social posts",
   socialReplies: "inbox and comment replies",
+  messengerOffers: "Messenger offers",
+  messengerUpdates: "Messenger updates",
   metaAdCampaigns: "Meta ad campaigns",
   leadWhatsApp: "Lead Ads WhatsApp messages",
   voiceNotes: "voice notes",

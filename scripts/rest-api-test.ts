@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { allNavLinks, categories } from "../components/navConfig";
 import { FEATURE_GROUPS, writtenOut } from "../lib/feature-list";
+import { DEFAULT_PLANS, planAccessLists } from "../lib/plan-features";
 import { LIMIT_RESOURCES } from "../lib/limitResources";
 import { apiGuidePdf, guideGroups } from "../lib/api-guide-pdf";
 import { DEFAULT_BRAND } from "../lib/brand";
@@ -44,6 +45,12 @@ for (const [old, pages] of [["category:Messaging", messaging], ["category:Contac
   for (const p of pages) assert.ok(closed.includes(p), `${p} opened by itself`);
   assert.deepEqual(closed.filter((p) => !(pages as readonly string[]).includes(p) && p !== "/dashboard/flows/responses"), []);
 }
+// "Social Tools" came out of Social Media: a plan without social closes both, a plan with it opens both again
+for (const p of ["/social/inbox", "/social/hashtags", "/social/sales"]) assert.ok(writtenOut(["category:Social Media"]).includes(p), `${p} opened by itself`);
+const [basic, , pro] = DEFAULT_PLANS;
+const shut = planAccessLists(basic, {});
+assert.ok(currentLocks(shut.hiddenSidebarLinks).includes("category:Social Tools"));
+assert.ok(!planAccessLists(pro, { hiddenSidebarLinks: currentLocks(shut.hiddenSidebarLinks) }).hiddenSidebarLinks.some((l) => l.includes("Social")));
 assert.deepEqual(effectiveSidebar({ hiddenSidebarLinks: ["category:Sheets"], removedSidebarLinks: ["category:Contacts"] }), { hiddenSidebarLinks: ["category:Sheets"], removedSidebarLinks: ["category:Customers", "/forms", "/forms/responses"] });
 // Every dropdown is short, and every page and limit can be switched in the admin panel
 for (const c of categories) assert.ok(c.items.length <= 7, `${c.title} has too many links`);

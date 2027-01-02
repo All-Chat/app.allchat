@@ -9,7 +9,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { decryptSecret } from "@/lib/totp";
 
-export type MetaApp = { appId: string; appSecret: string; configId: string; socialConfigId: string; ownerId: string | null };
+export type MetaApp = { appId: string; appSecret: string; configId: string; socialConfigId: string; igConfigId: string; ownerId: string | null };
 
 export const allchatAppId = () => process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || "";
 
@@ -18,6 +18,7 @@ export const allchatMetaApp = (): MetaApp => ({
   appSecret: process.env.META_APP_SECRET || "",
   configId: process.env.NEXT_PUBLIC_META_CONFIG_ID || "",
   socialConfigId: process.env.META_SOCIAL_CONFIG_ID || "",
+  igConfigId: process.env.META_INSTAGRAM_CONFIG_ID || "",
   ownerId: null,
 });
 
@@ -35,7 +36,8 @@ export async function metaAppForUser(userId: string): Promise<MetaApp> {
   if (!owner) return allchatMetaApp();
   const m = owner.whiteLabel.meta;
   // A secret that can't be read must show an error, not silently connect the client to AllChat's app
-  return { appId: m.appId, appSecret: decryptSecret(m.appSecretEnc), configId: m.configId, socialConfigId: m.socialConfigId || "", ownerId: String(owner._id) };
+  // shortcut: no Instagram-only login in a client's own app, add a field in the White Label tab when one asks for it
+  return { appId: m.appId, appSecret: decryptSecret(m.appSecretEnc), configId: m.configId, socialConfigId: m.socialConfigId || "", igConfigId: "", ownerId: String(owner._id) };
 }
 
 /** What the browser needs to open Meta's window. No secret. */

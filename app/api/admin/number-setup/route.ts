@@ -4,11 +4,15 @@
  * GET                                            all numbers, newest first
  * POST {action:"check", userId, numberId}        ask Meta what is already done
  * POST {action:"run", userId, numberId, step, pin?, again?}   run one step
+ * POST {action:"find", token, businessId}        numbers shared with that business
+ * POST {action:"assign", token, businessId, wabaId, phoneNumberId, userId | name + password}   give one to a user
  */
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { adminAccess, adminDenied } from "@/lib/platform-admin-server";
+import { AdminUsersError, createUser } from "@/lib/admin-users";
 import { connectDB } from "@/lib/mongodb";
+import { checkMove, findNumbers, giveNumber, MoveError } from "@/lib/number-move";
 import { checkNumber, publicSetup, runStep, SETUP_STEPS, type SetupStep } from "@/lib/number-setup";
 import User from "@/models/User";
 
@@ -33,6 +37,21 @@ export async function POST(req: Request) {
   const access = await adminAccess();
   if (access !== "ok") return NextResponse.json(adminDenied(access), { status: 403 });
   const b: any = await req.json().catch(() => ({}));
+  if (b.action === "find" || b.action === "assign") {
+    let made = "";
+    try {
+      await connectDB();
+      if (b.action === "find") return NextResponse.json({ success: true, found: await findNumbers(b.token, b.businessId) });
+      if (b.userId && !isId(b.userId)) return bad("Choose a user.");
+      const move = await checkMove(b); // before a user is made
+      if (!b.userId) made = (await createUser({ kind: "admin" }, { name: b.name, password: b.password }))._id;
+      return NextResponse.json({ success: true, ...(await giveNumber(made || b.userId, move)) });
+    } catch (e: any) {
+      const known = e instanceof MoveError || e instanceof AdminUsersError;
+      if (!known) console.error("[number-setup] bring a number:", e?.message);
+      return bad(`${known ? e.message : "Something went wrong. Try again."}${made ? " The new user was made, but has no number yet. Choose them under \"An existing user\"." : ""}`);
+    }
+  }
   if (!isId(b.userId) || !isId(b.numberId)) return bad("Number not found.", 404);
   await connectDB();
 

@@ -30,6 +30,8 @@ export interface SocialAccount {
   enabled: boolean;
   status: string;
   lastError?: string | null;
+  /** Connected with Instagram alone, without a Facebook Page */
+  instagramOnly?: boolean;
 }
 
 export interface AdAccount {
@@ -44,6 +46,10 @@ export interface AdAccount {
 
 export interface MetaStatus {
   connected: boolean;
+  /** A Facebook login is connected (ads and lead forms need it) */
+  facebook: boolean;
+  /** The login with Instagram alone is set up in AllChat's Meta app */
+  instagramLogin: boolean;
   status: "CONNECTED" | "EXPIRED" | "DISCONNECTED" | null;
   isOwner: boolean;
   user: { name: string; picture: string; id: string } | null;
@@ -160,6 +166,13 @@ export function useMetaStatus() {
     reload();
   }, [reload]);
   return { status, loading, error, reload, setStatus };
+}
+
+/** The chosen account of one platform (the first one until somebody chooses). */
+export function useAccount(status: MetaStatus | null, platform: Platform) {
+  const [id, setId] = useState<string | null>(null);
+  const accounts = (status?.accounts || []).filter((a) => a.enabled && a.platform === platform);
+  return { accounts, acc: accounts.find((a) => a.id === id) || accounts[0] || null, setId };
 }
 
 export type ToastFn = (message: string, type?: "success" | "error") => void;
@@ -297,8 +310,11 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: 
 /** Shown in place of a page when Facebook isn't connected (or the needed permission is missing). */
 export function ConnectPrompt({ status, need }: { status: MetaStatus | null; need?: "ads" | "leads" | "instagram" }) {
   const expired = status?.status === "EXPIRED";
+  const needsFacebook = need === "ads" || need === "leads";
   const missing =
-    status?.connected && need === "ads"
+    !status?.facebook
+      ? false
+      : status?.connected && need === "ads"
       ? !status.permissions.some((p) => p.area === "Ads" && p.granted)
       : status?.connected && need === "leads"
         ? !status.permissions.some((p) => p.scope === "leads_retrieval" && p.granted)
@@ -317,7 +333,7 @@ export function ConnectPrompt({ status, need }: { status: MetaStatus | null; nee
             </span>
           </div>
           <h2 className="text-xl font-bold text-slate-900">
-            {expired ? "Your Facebook connection expired" : missing ? "One more permission needed" : "Connect Facebook & Instagram"}
+            {expired ? "Your Facebook connection expired" : missing ? "One more permission needed" : needsFacebook ? "Connect Facebook" : "Connect Facebook & Instagram"}
           </h2>
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
             {expired
@@ -326,15 +342,27 @@ export function ConnectPrompt({ status, need }: { status: MetaStatus | null; nee
                 ? `Your Facebook login didn't allow ${need === "ads" ? "ad account access" : "Lead Ads access"}. Reconnect and keep that permission switched on.`
                 : "Log in with the Facebook account that manages your business Pages. Instagram professional accounts linked to those Pages are added automatically."}
           </p>
+          {!needsFacebook && !expired && (status?.instagramLogin || status?.setup) && status.isOwner && (
+            <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
+              No Facebook Page? Connect Instagram: posts, messages, comments and insights work without one. You need a Business or Creator account, and Meta asks you to choose your business portfolio.
+            </p>
+          )}
           {status && !status.isOwner ? (
             <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Only the account owner can connect Facebook. Ask them to do it from Social Media → Connected Accounts.</p>
           ) : (
-            <a href="/api/meta/auth/start" className={`${btn.fb} mt-6`}>
-              <FacebookIcon className="h-4 w-4" /> {expired || missing ? "Reconnect with Facebook" : "Continue with Facebook"}
-            </a>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a href="/api/meta/auth/start" className={btn.fb}>
+                <FacebookIcon className="h-4 w-4" /> {expired || missing ? "Reconnect with Facebook" : "Connect Facebook"}
+              </a>
+              {!needsFacebook && !expired && (status?.instagramLogin || status?.setup) && (
+                <a href="/api/meta/auth/start?with=instagram" className={btn.secondary}>
+                  <InstagramIcon className="h-4 w-4 text-pink-600" /> Connect Instagram
+                </a>
+              )}
+            </div>
           )}
           <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> AllChat never sees your Facebook password. Access tokens are stored encrypted.
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> AllChat never sees your password. Access tokens are stored encrypted.
           </p>
         </div>
         <ul className="space-y-3 self-center text-sm">
@@ -476,10 +504,10 @@ export function NoAccounts({ platform }: { platform?: Platform }) {
     <div className={card}>
       <EmptyState
         icon={Link2}
-        title={platform === "instagram" ? "No Instagram account linked" : "No Pages connected"}
+        title={platform === "instagram" ? "No Instagram account connected" : "No Pages connected"}
         text={
           platform === "instagram"
-            ? "Link your Instagram professional account to one of your Facebook Pages (Instagram app → Settings → Account type and tools), then refresh in Connected Accounts."
+            ? "Add your Instagram professional account in Connected Accounts."
             : "Your Facebook login didn't share any Pages. Reconnect and tick the Pages you want AllChat to manage."
         }
         action={

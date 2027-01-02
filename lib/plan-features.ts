@@ -2,6 +2,7 @@
  * The yearly plans (Basic, Growth, Pro) and what each one includes. Client-safe (no DB imports).
  * The admin can change prices and contents in Admin Panel → Plans; these are the starting values.
  */
+import { currentLocks } from "./sidebar-access";
 import { openLimit, type LimitResource, type LimitValue } from "@/lib/limitResources";
 
 type Feature = { id: string; label: string; category?: string; links: string[]; limits: LimitResource[]; reports?: string[] };
@@ -32,7 +33,7 @@ export const PLAN_FEATURES: Feature[] = [
   { id: "apps", label: "Integrations", links: ["/integrations"], limits: [] },
   { id: "telegram", label: "Telegram", category: "Telegram", links: ["/telegram", "/telegram/broadcasts", "/telegram/broadcasts/reports", "/telegram/settings"], limits: ["telegramBroadcasts", "telegramReplies"] },
   { id: "shop", label: "E-commerce", category: "E-commerce", links: ["/ecommerce/products/list", "/ecommerce/categories/list", "/ecommerce/catalogues/list", "/ecommerce/templates", "/ecommerce/whatsapp", "/ecommerce/orders", "/stores"], limits: ["products", "categories", "catalogues", "storeConnections", "storeMessages"] },
-  { id: "social", label: "Social media", category: "Social Media", links: ["/social/accounts", "/social/publish", "/social/calendar", "/social/inbox", "/social/comments", "/social/insights"], limits: ["socialAccounts", "socialPosts", "socialReplies", "commentWorkflows"] },
+  { id: "social", label: "Social media", category: "Social Media", links: ["/social/accounts", "/social/publish", "/social/calendar", "/social/inbox", "/social/comments", "/social/insights", "/social/hashtags", "/social/influencers", "/social/events", "/social/messenger", "/social/sales"], limits: ["socialAccounts", "socialPosts", "socialReplies", "commentWorkflows", "messengerOffers", "messengerUpdates"] },
   { id: "ads", label: "Meta ads", category: "Meta Ads", links: ["/meta-ads", "/meta-ads/create", "/meta-ads/performance", "/meta-ads/results", "/meta-ads/billing"], limits: ["metaAdCampaigns"] },
 ];
 
@@ -126,7 +127,7 @@ type Access = { hiddenSidebarLinks?: string[]; removedSidebarLinks?: string[]; h
 /** The user's menu and report buttons with this plan: what it includes opens, the rest is locked. Other choices of the admin stay. */
 export function planAccessLists(p: Plan, user: Access) {
   const parts = [
-    ...PLAN_FEATURES.map((f) => ({ in: p.features.includes(f.id), lock: f.category ? [`category:${f.category}`] : f.links, all: [...f.links, ...(f.category ? [`category:${f.category}`] : [])] })),
+    ...PLAN_FEATURES.map((f) => ({ in: p.features.includes(f.id), lock: f.category ? [`category:${f.category}`] : f.links, all: [...f.links, ...(f.category ? currentLocks([`category:${f.category}`]) : [])] })),
     { in: p.workflows !== 0, lock: ["/workflows"], all: ["/workflows"] },
     { in: p.tags !== 0, lock: ["/tags"], all: ["/tags"] },
   ];

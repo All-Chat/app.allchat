@@ -1,4 +1,5 @@
 import mongoose, { Schema } from "mongoose";
+import { dropOldModel } from "../lib/fresh-model";
 
 /**
  * Orders customers place from the WhatsApp cart (webhook message type "order").
@@ -83,6 +84,28 @@ const OrderSchema = new Schema(
     /* Fulfilment */
     trackingNumber: { type: String, default: "" },
     trackingUrl: { type: String, default: "" },
+    /** The parcel booked with a shipping app (lib/shipping/service.ts) */
+    shipment: {
+      type: new Schema(
+        {
+          app: String,
+          state: { type: String, enum: ["booking", "booked", "failed", "unsure", "cancelled"] },
+          attempt: Number,
+          ref: String, // our order number in the shipping app
+          bookedAt: Date,
+          awb: String,
+          courier: String,
+          label: String,
+          appOrderId: String,
+          parcelId: String,
+          price: Number,
+          status: String, // in the courier's words
+          checkAt: { type: Date, default: null }, // when to ask the courier next
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     internalNote: { type: String, default: "" },
 
     /* Stock */
@@ -97,9 +120,7 @@ const OrderSchema = new Schema(
 OrderSchema.index({ userId: 1, createdAt: -1 });
 OrderSchema.index({ userId: 1, phone: 1, createdAt: -1 });
 
-// Recompile if a long-running process cached the model before these fields existed.
-if (mongoose.models.Order && !mongoose.models.Order.schema.path("checkoutStep")) {
-  mongoose.deleteModel("Order");
-}
+OrderSchema.index({ "shipment.state": 1, "shipment.checkAt": 1 }, { partialFilterExpression: { "shipment.state": "booked" } });
+dropOldModel("Order", OrderSchema);
 
 export default mongoose.models.Order || mongoose.model("Order", OrderSchema);

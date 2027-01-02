@@ -15,6 +15,9 @@ export interface ISocialPostTarget {
   deletedAt?: Date | null;
 }
 
+/** A product from the Instagram shop shown on a photo (with a position) or a video (without). */
+export type ProductTag = { id: string; name: string; x?: number; y?: number };
+
 /** A post made in the AllChat publisher: drafted, scheduled or published to one or more accounts. */
 export interface ISocialPost {
   userId: string;
@@ -28,7 +31,7 @@ export interface ISocialPost {
   link?: string;
   firstComment?: string;
   /** tags: Instagram people tagged on this photo / video. x, y = position on a photo, 0–1 from the top left. */
-  media: { url: string; type: "image" | "video"; name?: string; tags?: { username: string; x?: number; y?: number }[] }[];
+  media: { url: string; type: "image" | "video"; name?: string; tags?: { username: string; x?: number; y?: number }[]; products?: ProductTag[] }[];
   targets: ISocialPostTarget[];
   status: "draft" | "scheduled" | "publishing" | "published" | "partial" | "failed";
   scheduledAt?: Date | null;
@@ -59,6 +62,7 @@ const MediaSchema = new Schema(
     type: { type: String, enum: ["image", "video"], required: true },
     name: { type: String, default: "" },
     tags: { type: [new Schema({ username: { type: String, required: true }, x: Number, y: Number }, { _id: false })], default: [] },
+    products: { type: [new Schema({ id: { type: String, required: true }, name: { type: String, default: "" }, x: Number, y: Number }, { _id: false, id: false })], default: [] },
   },
   { _id: false }
 );

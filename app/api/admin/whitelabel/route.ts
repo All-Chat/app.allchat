@@ -171,7 +171,7 @@ export async function POST(req: Request) {
       const own = !!(m?.appId && m?.appSecretEnc);
       if (!own && !currentDomain) return fail("Save a custom domain or their own Meta app first");
       if (!allchatAppId()) return fail("META_APP_ID is missing in .env.local", 500);
-      const app = own ? { appId: m.appId, appSecret: decryptSecret(m.appSecretEnc), configId: m.configId, socialConfigId: m.socialConfigId || "", ownerId: userId } : allchatMetaApp();
+      const app = own ? { appId: m.appId, appSecret: decryptSecret(m.appSecretEnc), configId: m.configId, socialConfigId: m.socialConfigId || "", igConfigId: "", ownerId: userId } : allchatMetaApp();
       const g = current.whiteLabel?.google;
       const [meta, google] = await Promise.all([
         connectMetaApp(app, currentDomain, body.replace === true),

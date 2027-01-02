@@ -10,7 +10,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Conversation list. ?platform=facebook|instagram &accountId= &status=open|done|unread &q= */
 export const GET = metaRoute(async (actor, req: Request) => {
-  requirePage(actor, "/social/inbox");
+  requirePage(actor, "/social/inbox", "/social/messenger", "/social/sales");
   const u = new URL(req.url);
   const q: any = { userId: actor.ownerId };
   const platform = u.searchParams.get("platform");

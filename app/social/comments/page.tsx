@@ -76,7 +76,7 @@ export default function CommentsPage() {
     <MetaPage
       icon={MessageCircle}
       title="Comments"
-      description="Read, reply to, hide and delete comments on your Facebook and Instagram posts."
+      description="Read, like, reply to, hide and delete comments on your Facebook and Instagram posts."
       status={status}
       loading={loading}
       wide
@@ -161,6 +161,7 @@ export default function CommentsPage() {
                 <>
                   <div className="flex items-start gap-3 border-b border-slate-100 px-4 py-3">
                     <p className="line-clamp-2 flex-1 text-sm text-slate-700">{post.text || "Post"}</p>
+                    <LikeButton key={post.id} accountId={accId!} target={{ objectId: post.id }} show={show} />
                     {post.permalink && (
                       <a href={post.permalink} target="_blank" rel="noreferrer" className={btn.ghost}>
                         Open <ExternalLink className="h-3 w-3" />
@@ -237,6 +238,7 @@ function CommentItem({ c, accountId, platform, show, reload, nested = false }: {
                   <Heart className="h-3 w-3" /> {c.likes}
                 </span>
               )}
+              <LikeButton accountId={accountId} target={{ commentId: c.id }} liked={c.liked} show={show} />
               {!nested && (
                 <button onClick={() => setReplying(replying === "public" ? false : "public")} className={btn.ghost}>
                   <Reply className="h-3.5 w-3.5" /> Reply
@@ -299,6 +301,28 @@ function CommentItem({ c, accountId, platform, show, reload, nested = false }: {
         <CommentItem key={r.id} c={r} accountId={accountId} platform={platform} show={show} reload={reload} nested />
       ))}
     </div>
+  );
+}
+
+/** Instagram doesn't tell which posts the account liked before, so there the button starts as "Like". */
+function LikeButton({ accountId, target, liked = false, show }: { accountId: string; target: { objectId?: string; commentId?: string }; liked?: boolean; show: any }) {
+  const [on, setOn] = useState(liked);
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await api("/api/meta/comments", { method: "PUT", json: { accountId, ...target, like: !on } });
+      setOn(!on);
+    } catch (e: any) {
+      show(e.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button onClick={toggle} disabled={busy} aria-pressed={on} className={btn.ghost}>
+      {busy ? <Spinner className="h-3.5 w-3.5" /> : <Heart className={`h-3.5 w-3.5 ${on ? "fill-rose-500 text-rose-500" : ""}`} />} {on ? "Liked" : "Like"}
+    </button>
   );
 }
 

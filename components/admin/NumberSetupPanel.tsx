@@ -3,6 +3,7 @@
 /** Admin Panel → Number Setup: one button per step, or all steps in order. AllChat admin only. */
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Circle, Loader2, Play, RefreshCw, Search } from "lucide-react";
+import BringNumber from "@/components/admin/BringNumber";
 import type { SetupRow, SetupStep, StepResult } from "@/lib/number-setup";
 
 const API = "/api/admin/number-setup";
@@ -50,6 +51,7 @@ export default function NumberSetupPanel() {
 
   return (
     <div className="space-y-3">
+      <BringNumber onDone={(phone) => { void call().then((d) => { setRows(d.numbers); setQ(phone); }).catch(() => {}); }} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

@@ -61,7 +61,7 @@ export const FEATURE_GROUPS: { label: string; features: Feature[] }[] = [
     { id: "stores", label: "Shopify and WooCommerce", what: "Order messages from their own store", links: ["/stores"], limits: ["storeConnections", "storeMessages"] },
   ] },
   { label: "Facebook and Instagram", features: [
-    { id: "social", label: "Social media", what: "Posts, messages and comments", links: ["/social/accounts", "/social/publish", "/social/calendar", "/social/inbox", "/social/comments", "/social/insights"], limits: ["socialAccounts", "socialPosts", "socialReplies", "commentWorkflows"] },
+    { id: "social", label: "Social media", what: "Posts, messages, comments, hashtags, influencers, events and sales tracking", links: ["/social/accounts", "/social/publish", "/social/calendar", "/social/inbox", "/social/comments", "/social/insights", "/social/hashtags", "/social/influencers", "/social/events", "/social/messenger", "/social/sales"], limits: ["socialAccounts", "socialPosts", "socialReplies", "commentWorkflows", "messengerOffers", "messengerUpdates"] },
     { id: "ads", label: "Meta ads", what: "Make and follow ads", links: ["/meta-ads", "/meta-ads/create", "/meta-ads/performance", "/meta-ads/results", "/meta-ads/billing"], limits: ["metaAdCampaigns"] },
     { id: "leadads", label: "Lead ads", what: "Leads from Facebook and Instagram forms", links: ["/lead-ads", "/lead-ads/forms", "/lead-ads/settings"], limits: ["leadWhatsApp"] },
   ] },

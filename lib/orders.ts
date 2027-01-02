@@ -30,6 +30,7 @@ import { COMMERCE_GRAPH_VERSION, resolveWhatsAppCredentials } from "@/lib/commer
 import { pushProductsToMeta } from "@/lib/catalog-sync";
 import { pointsForPayment, takeBackForOrder } from "@/lib/loyalty";
 import { withTrackedButtons } from "@/lib/link-tracking";
+import { trackOrder } from "@/lib/sales-tracking";
 
 export type OrderStatus = "NEW" | "CONFIRMED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
 
@@ -584,8 +585,9 @@ export async function markOrderPaid(orderId: string, paymentId: string | null, b
   return order;
 }
 
-/** Loyalty points for a paid order. Given once, also when it is paid online and delivered later. */
+/** Loyalty points for a paid order, and the sale for Meta. Once, also when it is paid online and delivered later. */
 async function orderPoints(order: any) {
+  await trackOrder(order);
   const from = await contextForOrder(order).catch(() => ({ userId: String(order.userId), phoneNumberId: "", token: "" }));
   await pointsForPayment({ from, phone: order.phone, name: order.customerName, amount: Number(order.total), kind: "order", id: order._id, label: `Order #${order.orderNumber}` });
 }

@@ -24,6 +24,8 @@ export interface IMetaConnection {
     amountSpent?: string;
   }[];
   defaultAdAccountId?: string | null;
+  /** Pages and Instagram accounts disconnected one by one: Refresh must not bring them back. A new Facebook login does. */
+  removedAccounts?: string[];
   status: "CONNECTED" | "EXPIRED" | "DISCONNECTED";
   lastError?: string | null;
   lastSyncedAt?: Date | null;
@@ -73,6 +75,7 @@ const MetaConnectionSchema = new Schema<IMetaConnection>(
       default: [],
     },
     defaultAdAccountId: { type: String, default: null },
+    removedAccounts: { type: [String], default: [] },
     status: { type: String, enum: ["CONNECTED", "EXPIRED", "DISCONNECTED"], default: "CONNECTED", index: true },
     lastError: { type: String, default: null },
     lastSyncedAt: { type: Date, default: null },

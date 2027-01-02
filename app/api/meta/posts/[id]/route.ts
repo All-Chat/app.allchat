@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { handOver } from "@/lib/work/hand-over";
 import SocialPost from "@/models/SocialPost";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
-import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan, requireLimit, countUsage } from "@/lib/meta-social";
+import { metaRoute, MetaError, graph, accountToken, requirePage, requireCan, requireLimit, countUsage, withPermission } from "@/lib/meta-social";
 import { validatePost } from "@/lib/meta-publish";
 
 export const runtime = "nodejs";
@@ -139,7 +139,8 @@ export const DELETE = metaRoute(async (actor, req: Request, { params }: Ctx) => 
       continue;
     }
     try {
-      await graph(`/${t.remoteId}`, { token: accountToken(acc), method: "DELETE" });
+      const del = () => graph(`/${t.remoteId}`, { token: accountToken(acc), method: "DELETE" });
+      await (t.platform === "instagram" ? withPermission("instagram_manage_contents", del) : del());
       t.status = "deleted";
       t.remoteId = null;
       t.permalink = null;

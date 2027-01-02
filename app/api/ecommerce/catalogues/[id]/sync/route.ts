@@ -8,10 +8,9 @@ import { getServerSession } from "next-auth";
 import { connectDB } from "@/lib/mongodb";
 import { authOptions } from "@/lib/auth";
 
-import User from "@/models/User";
 import Catalogue from "@/models/Catalogue";
 import Product from "@/models/Product";
-import { explainMetaError, syncOneProduct } from "@/lib/catalog-sync";
+import { catalogAccessForUser, explainMetaError, syncOneProduct } from "@/lib/catalog-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -132,51 +131,16 @@ export async function POST(
       );
     }
 
-    // 3. Fetch Meta Business ID and access token.
+    // 3. The customer's own Meta Business ID and access token, from the database.
     // IMPORTANT: User.metaCatalogId is NOT used as the destination.
-    const metaUser = await User.findById(userId).select(
-      "metaCatalogBusinessId whatsappNumbers wabaId whatsappPhoneNumberId whatsappAccessToken"
-    );
-
-    if (!metaUser) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "User account not found.",
-        },
-        { status: 404 }
-      );
-    }
-
-    const businessId = String(
-      metaUser.metaCatalogBusinessId || ""
-    ).trim();
-
-    const whatsappNumbers = Array.isArray(metaUser.whatsappNumbers)
-      ? metaUser.whatsappNumbers
-      : [];
-
-    const matchingWhatsappNumber = businessId
-      ? whatsappNumbers.find(
-          (number: any) =>
-            String(number.businessId || "").trim() === businessId &&
-            String(number.whatsappAccessToken || "").trim()
-        )
-      : null;
-
-    const accessToken = String(
-      process.env.META_CATALOG_ACCESS_TOKEN ||
-        matchingWhatsappNumber?.whatsappAccessToken ||
-        metaUser.whatsappAccessToken ||
-        ""
-    ).trim();
+    const { token: accessToken, businessId } = await catalogAccessForUser(userId);
 
     if (!accessToken) {
       return NextResponse.json(
         {
           success: false,
           message:
-            "Meta access token is missing. Please reconnect your WhatsApp Business account or configure META_CATALOG_ACCESS_TOKEN.",
+            "Meta access token is missing. Please connect your WhatsApp number in Settings.",
         },
         { status: 400 }
       );

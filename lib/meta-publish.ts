@@ -6,8 +6,8 @@
 import { handOver } from "@/lib/work/hand-over";
 import MetaSocialAccount from "@/models/MetaSocialAccount";
 import SocialPost, { ISocialPost } from "@/models/SocialPost";
-import { graph, accountToken, GRAPH_VERSION, MetaError, IG_CAPTION_MAX, IG_HASHTAG_MAX, hashtagCount } from "@/lib/meta-social";
-import { IG_COLLAB_MAX, IG_MENTION_MAX, IG_PEOPLE_MAX, mentionCount } from "@/lib/ig-limits";
+import { graph, accountToken, GRAPH_VERSION, MetaError, IG_CAPTION_MAX, IG_HASHTAG_MAX, hashtagCount, withPermission } from "@/lib/meta-social";
+import { IG_COLLAB_MAX, IG_MENTION_MAX, IG_PEOPLE_MAX, IG_PRODUCTS_TOTAL, igProductMax, mentionCount } from "@/lib/ig-limits";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -114,7 +114,8 @@ async function igWaitReady(containerId: string, token: string) {
 
 async function igContainer(igId: string, token: string, body: Record<string, any>) {
   try {
-    const r = await graph(`/${igId}/media`, { token, method: "POST", body });
+    const make = () => graph(`/${igId}/media`, { token, method: "POST", body });
+    const r = await (body.product_tags ? withPermission("instagram_shopping_tag_products", make) : make());
     return r.id as string;
   } catch (e: any) {
     if (body.user_tags && e instanceof MetaError && /tag|user/i.test(e.message))
@@ -128,6 +129,11 @@ function userTags(m: Media): Record<string, any> {
   const tags = (m.tags || []).slice(0, IG_PEOPLE_MAX);
   if (!tags.length) return {};
   return { user_tags: tags.map((t) => (m.type === "image" ? { username: t.username, x: t.x ?? 0.5, y: t.y ?? 0.5 } : { username: t.username })) };
+}
+
+function productTags(m: Media): Record<string, any> {
+  if (!m.products?.length) return {};
+  return { product_tags: m.products.map((p) => (m.type === "image" ? { product_id: p.id, x: p.x ?? 0.5, y: p.y ?? 0.5 } : { product_id: p.id })) };
 }
 
 async function publishInstagram(igId: string, token: string, post: ISocialPost): Promise<Result> {
@@ -147,7 +153,7 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
     const m = media.find((x) => x.type === "video");
     if (!m) throw new MetaError("A reel needs a video.");
     const cover = opts.coverUrl ? { cover_url: opts.coverUrl } : opts.thumbOffset ? { thumb_offset: opts.thumbOffset } : {};
-    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...cover, ...extra, ...userTags(m) });
+    container = await igContainer(igId, token, { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...cover, ...extra, ...userTags(m), ...productTags(m) });
   } else if (media.length > 1) {
     const children: string[] = [];
     for (const m of media.slice(0, 10)) {
@@ -155,8 +161,8 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
         igId,
         token,
         m.type === "image"
-          ? { image_url: m.url, is_carousel_item: true, ...(alt ? { alt_text: alt } : {}), ...userTags(m) }
-          : { media_type: "VIDEO", video_url: m.url, is_carousel_item: true }
+          ? { image_url: m.url, is_carousel_item: true, ...(alt ? { alt_text: alt } : {}), ...userTags(m), ...productTags(m) }
+          : { media_type: "VIDEO", video_url: m.url, is_carousel_item: true, ...productTags(m) }
       );
       if (m.type === "video") await igWaitReady(c, token);
       children.push(c);
@@ -168,8 +174,8 @@ async function publishInstagram(igId: string, token: string, post: ISocialPost):
       igId,
       token,
       m.type === "image"
-        ? { image_url: m.url, caption, ...(alt ? { alt_text: alt } : {}), ...extra, ...userTags(m) }
-        : { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra, ...userTags(m) }
+        ? { image_url: m.url, caption, ...(alt ? { alt_text: alt } : {}), ...extra, ...userTags(m), ...productTags(m) }
+        : { media_type: "REELS", video_url: m.url, caption, share_to_feed: opts.shareToFeed !== false, ...extra, ...userTags(m), ...productTags(m) }
     );
   }
 
@@ -238,10 +244,19 @@ export async function publishDuePosts() {
   return due.length;
 }
 
+const at = (n: any) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(1, Number(n))) : 0.5);
+
+/** Products once per post; a position only on photos. */
+function cleanProducts(m: any, max: number, seen: Set<string>) {
+  let n = 0;
+  return (Array.isArray(m.products) ? m.products : [])
+    .map((p: any) => ({ id: String(p?.id || ""), name: String(p?.name || "").slice(0, 150), ...(m.type === "image" ? { x: at(p?.x), y: at(p?.y) } : {}) }))
+    .filter((p: any) => /^\d{1,40}$/.test(p.id) && n < max && !seen.has(p.id) && seen.add(p.id) && ++n);
+}
+
 /** Usernames once each; a position only on photos. */
 function cleanTags(m: any) {
   const seen = new Set<string>();
-  const at = (n: any) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(1, Number(n))) : 0.5);
   return (Array.isArray(m.tags) ? m.tags : [])
     .map((t: any) => ({ username: String(t?.username || "").replace(/^@/, "").trim().toLowerCase(), ...(m.type === "image" ? { x: at(t?.x), y: at(t?.y) } : {}) }))
     .filter((t: any) => /^[a-z0-9._]{1,30}$/.test(t.username) && !seen.has(t.username) && seen.add(t.username))
@@ -251,10 +266,17 @@ function cleanTags(m: any) {
 /** Clean and check a post before saving. Returns the errors that block publishing. */
 export function validatePost(body: any, accounts: any[]) {
   const postType = ["feed", "reel", "story", "video"].includes(body.postType) ? body.postType : "feed";
-  const media = (Array.isArray(body.media) ? body.media : [])
-    .filter((m: any) => m && /^https:\/\//.test(m.url) && ["image", "video"].includes(m.type))
-    .slice(0, 10)
-    .map((m: any) => ({ url: String(m.url), type: m.type, name: String(m.name || "").slice(0, 120), tags: cleanTags(m) }));
+  const files = (Array.isArray(body.media) ? body.media : []).filter((m: any) => m && /^https:\/\//.test(m.url) && ["image", "video"].includes(m.type)).slice(0, 10);
+  const igCount = accounts.filter((a) => a.platform === "instagram").length;
+  const seenProducts = new Set<string>();
+  const media = files.map((m: any) => ({
+    url: String(m.url),
+    type: m.type,
+    name: String(m.name || "").slice(0, 120),
+    tags: cleanTags(m),
+    products: postType === "story" || !igCount ? [] : cleanProducts(m, igProductMax(files.length), seenProducts),
+  }));
+  const productCount = media.reduce((n: number, m: any) => n + m.products.length, 0);
   const caption = String(body.caption || "");
   const captions = {
     facebook: String(body.captions?.facebook || "").slice(0, 63206),
@@ -276,6 +298,8 @@ export function validatePost(body: any, accounts: any[]) {
   const hasIG = accounts.some((a) => a.platform === "instagram");
 
   if (!accounts.length) errors.push("Choose at least one Page or Instagram account.");
+  if (productCount > IG_PRODUCTS_TOTAL) errors.push(`You can tag up to ${IG_PRODUCTS_TOTAL} products in one post.`);
+  if (productCount && igCount > 1) errors.push("Products belong to one Instagram shop, so choose only that Instagram account.");
   if (hasIG) {
     if (!media.length) errors.push("Instagram needs a photo or video.");
     if (igCaption.length > IG_CAPTION_MAX) errors.push(`Instagram captions can be at most ${IG_CAPTION_MAX} characters.`);
